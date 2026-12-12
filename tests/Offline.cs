@@ -1,0 +1,466 @@
+using System.IO.Compression;
+using System.Text.Json;
+using Rf4Hub;
+using static Scenarios;
+using static Rf4Hub.Guard;
+using static System.IO.Path;
+
+internal sealed class Offline
+{
+    private readonly string temp = Combine(GetTempPath(), "rf4-hub-offline-" + NewId());
+    private string Root => Combine(temp, "library");
+    private static FileRecord Put(string root, string rel, string text)
+    {
+        var f = Disk.Child(root, rel);
+        Directory.CreateDirectory(GetDirectoryName(f)!);
+        File.WriteAllText(f, text);
+        return new(rel, new FileInfo(f).Length, Disk.Sha(f));
+    }
+
+    private static Package Add(Vault v, string type, params (string Path, string Text)[] entries)
+    {
+        var id = NewId();
+        var files = entries.Select(x => Put(v.PackagePath(id), x.Path, x.Text)).ToList();
+        var p = new Package(id, type, "1.0.0", type, Disk.Digest(files), files.Sum(x => x.Bytes), Now(), "4.0.25034");
+        Disk.Write(Combine(v.Location("packages", id), "index.json"), files);
+        v.State.Packages.Add(p);
+        return p;
+    }
+
+    private static Setup Prepare(Vault v)
+    {
+        string id = NewId();
+        var game = Put(v.BasePath(id), "rf4_x64.exe", "stub only - never executed");
+        var b = new ClientBase(id, "4.0.25034", "test-build", "test", "private", "test", Now(), game.Bytes, 0, 1);
+        Disk.Write(Combine(v.Location("bases", id), "index.json"), new[] { game });
+        v.State.Bases.Add(b);
+        var srv = Add(v, "server", ("bin/launcher.exe", "not a program"), ("config.yaml", "launcher: {}\n"),
+            ("server_data/static.sqlite3", "fixture"));
+        var fw = Add(v, "framework", ("winhttp.dll", "stub"));
+        v.Commit();
+        return new(b.Id, srv.Id, fw.Id, "CN", "info", []);
+    }
+    private Package Mod(Vault v, string name, string[]? deps = null, string[]? after = null)
+    {
+        var dir = Combine(temp, "mods", name);
+        Disk.Write(Combine(dir, "mod.json"), new
+        {
+            id = name,
+            name,
+            version = "1.0",
+            gameVersion = "4.0.25034",
+            apiVersion = "0.8.0",
+            dependencies = deps ?? [],
+            loadAfter = after ?? [],
+            client = new
+            {
+                enabled = true,
+                entry = "ui.txt"
+            },
+            settings = new
+            {
+                zoom = "1",
+                password = "0",
+                folder = "private"
+            }
+        });
+        Put(dir, "ui.txt", "data");
+        return v.ImportMod(dir, new());
+    }
+    private void DiagnosticChecks()
+    {
+        string root = Combine(temp, "logs-check");
+        var server = Combine(root, "server", "logs", "gameserver.log");
+        var client = Combine(root, "client", "BepInEx", "LogOutput.log");
+        var player = Combine(root, "Player.log");
+        Directory.CreateDirectory(GetDirectoryName(server)!);
+        Directory.CreateDirectory(GetDirectoryName(client)!);
+        var since = DateTime.UtcNow.AddSeconds(-1);
+        File.WriteAllText(server, "level=ERROR mod=demo.a stale\n");
+        var watcher = new LogWatch("test", root, player,
+            new(Now(), "4", "v1", "0.8.0", [new("demo.a", "1.0")], [], false));
+        File.WriteAllText(player, "OFCM native overlay failed: System.InvalidProgramException\n");
+        File.SetLastWriteTimeUtc(player, since.AddMinutes(-5));
+        Expect(watcher.Sample(since, true, false, true) == null, "ignore unrelated previous sessions");
+        File.WriteAllText(client, "[Error  : OFCM] [demo.a] MissingMethodException secret=1234\n" +
+            "[Error  : OFCM] [unknown] demo.a C:/private\n" +
+            "[Warning: HarmonyX] AccessTools.GetTypesFromAssembly: UnityEngine.CoreModule ReflectionTypeLoadException\n" +
+            "[Warning: HarmonyX] AccessTools.GetTypes");
+        var first = watcher.Sample(since, true, false, true)!;
+        Expect(first.Findings.Length == 3 && first.Findings.Single(x => x.ModId == "demo.a").ExceptionType == "MissingMethodException",
+            "only an enabled exact logger ID identifies the author");
+        Expect(watcher.Saved(), "first warning notifies");
+        File.AppendAllText(client, "FromAssembly: UnityEngine.CoreModule ReflectionTypeLoadException\n");
+        File.AppendAllText(server, "level=ERROR mod=demo.a secret=1234\n");
+        File.AppendAllText(player, "OFCM native overlay failed: System.InvalidProgramException\n");
+        var final = watcher.Sample(null, true, true, true)!;
+        var report = JsonSerializer.Serialize(final);
+        Expect(!report.Contains("secret") && !report.Contains("private") && !report.Contains("unknown") &&
+            final.Findings.Single(x => x.Code == "unity-types").Count == 2 &&
+            final.Findings.Single(x => x.Code == "overlay-il").Count == 1 &&
+            final.Findings.Any(x => x.Source == "gameserver.log" && x.ModId == "demo.a") &&
+            !watcher.Saved(), "incremental grouped summary excludes private values and avoids duplicate notifications");
+    }
+
+    public void Run()
+    {
+        Directory.CreateDirectory(temp);
+        try
+        {
+            var appearance = Combine(temp, "appearance");
+            using (var v = new Vault(appearance))
+            {
+                Expect(v.State.Preferences.Theme == "morning", "fresh library starts in daylight");
+                Disk.Write(Combine(appearance, "library.json"),
+                    new { schema = 2, preferences = new { theme = "dusk", compact = true, keepBackups = 5 } });
+                v.Reload();
+                Expect(v.State.Preferences is { Theme: "morning", Compact: true, KeepBackups: 5 },
+                    "dark-only library starts in daylight without losing other preferences");
+                v.Preferences(v.State.Preferences with { Theme = "dusk" });
+            }
+            using (var v = new Vault(appearance))
+            {
+                Expect(v.State.Preferences is { Theme: "dusk", Compact: true, KeepBackups: 5 },
+                    "explicit dark selection survives restart");
+                Fails(() => v.Preferences(v.State.Preferences with { Theme = "invalid" }), "reject unknown palette");
+            }
+            DiagnosticChecks();
+            ArchiveChecks();
+            ReuseChecks();
+            LinkChecks();
+            string id;
+            Setup target;
+            using (var v = new Vault(Root))
+            {
+                Fails(() => { using var other = new Vault(Root); }, "single writer per library");
+                var setup = Prepare(v);
+                string bad = Combine(temp, "empty-server");
+                Disk.Write(Combine(bad, "mod.json"), new
+                {
+                    id = "demo.incomplete",
+                    version = "1.0",
+                    apiVersion = "0.8.0",
+                    server = new
+                    {
+                        enabled = true
+                    }
+                });
+                Fails(() => v.ImportMod(bad, new()), "reject empty server part before deploying");
+                var a = Mod(v, "demo.a", ["demo.b"]);
+                var b = Mod(v, "demo.b");
+                var c = Mod(v, "demo.c", ["demo.a"]);
+                var cycle = Mod(v, "cycle", after: ["cycle"]);
+                Fails(() => v.CheckPlan(setup with { Mods = [new(a.Id)] }), "missing required mod");
+                Fails(() => v.CheckPlan(setup with { Mods = [new(cycle.Id)] }), "circular load order");
+                Fails(() => v.CheckPlan(setup with { Strict = true }), "strict negotiation needs both frameworks");
+                Fails(() => v.CheckPlan(setup with { FrameworkId = "", Mods = [new(b.Id)] }), "no framework on stock profile");
+                Fails(() => v.CheckPlan(setup with { Mods = [new(a.Id), new(b.Id), new(b.Id)] }), "duplicate IDs");
+                target = setup with
+                {
+                    LogLevel = "debug",
+                    Mods = [new(a.Id), new(b.Id, true, new() { { "zoom", "2" }, { "password", "1234" }, { "folder", @"C:\private" } }), new(c.Id)]
+                };
+                var share = v.ExportPlan(target, true);
+                Expect(v.ResolvePlan(share).Setup.LogLevel == "debug", "profile preserves managed log level");
+                var text = JsonSerializer.Serialize(share, Disk.Json);
+                Expect(!text.Contains("1234") && !text.Contains("private") && text.Contains("zoom"), "export excludes secret and path settings");
+                Expect(v.ResolvePlan(share with
+                {
+                    ServerHash = "different"
+                }).Missing.Count == 1, "pinning by digest");
+                var w = v.Create("离线 · 小湖", 1, setup, new());
+                id = w.Id;
+                v.CheckWorld(id, new(), true);
+                var log = Combine(v.WorldPath(id), "server", "logs", "launcher.log");
+                Directory.CreateDirectory(GetDirectoryName(log)!);
+                var localService = new LiveState(id, "service", true, ["launcher"], [], null);
+                var idle = new LiveState(null, "idle", false, [], [], null);
+                v.CaptureDiagnostics(localService);
+                File.AppendAllText(log, "level=ERROR 初始化失败: 表归属校验失败: ofcm_schema_migrations\nseed.exe 初始化失败: exit status 1\n全部进程就绪\n");
+                Expect(v.CaptureDiagnostics(idle) == null && v.Diagnostics(id).Length == 0, "no warning for recovered seed");
+                for (int attempt = 0; attempt < 4; attempt++)
+                {
+                    v.CaptureDiagnostics(localService);
+                    File.AppendAllText(log, "level=ERROR failed secret=1234\n");
+                    v.CaptureDiagnostics(idle);
+                }
+                Expect(v.Diagnostics(id) is { Length: 3 } history && history.All(r => r.Findings.Single().Count == 1),
+                    "retain only the last three affected sessions, no stale logs");
+                var reference = v.State.Base(setup.BaseId);
+                v.State.Bases[0] = reference with
+                {
+                    Channel = "steam-win64",
+                    Proof = "depot"
+                };
+                Fails(() => v.Start(id, new()), "Steam environment is rejected before service startup");
+                Fails(() => v.Login(id, new(), true), "reopening login cannot launch Steam environment");
+                v.State.Bases[0] = reference;
+                var pending = new LiveState(id, "game", true, ["rf4_x64"], [], null, true, DateTime.UtcNow, true);
+                v.RememberGame(pending);
+                Expect(v.State.World(id).LastRun == null, "short process appearance is not a completed startup");
+                Expect(!Vault.ExitHint("Steamworks not running\nLocale initialization failed [personal]").Contains("personal") &&
+                    Vault.ExitHint("Steamworks not running\nLocale initialization failed").Contains("Steam"), "early exit prefers first cause and strips raw data");
+                var config = Combine(v.WorldPath(id), "server", "config.yaml");
+                var local = File.ReadAllText(config);
+                Configuration.Server(config, config, Configuration.GameExe(Combine(temp, "old", "worlds", id)),
+                    setup, false);
+                Configuration.Rebase(v.WorldPath(id), setup, false);
+                Expect(Configuration.Get(Configuration.Load(config),"launcher","game_path")==Configuration.GameExe(v.WorldPath(id)),
+                    "relocating a managed environment follows its original world id");
+                File.WriteAllText(config,local);
+                File.WriteAllText(config, local.Replace("127.0.0.1:9401", "0.0.0.0:9401"));
+                Fails(() => v.CheckWorld(id, new(), false), "configuration drift rejected before launch");
+                File.WriteAllText(config, local);
+                Fails(() => v.Create(w.Name, 0, setup, new()), "name collisions");
+                v.Enqueue(id, target);
+                Fails(() => v.ReleaseItem(c.Id), "queue retains referenced packages");
+                Fails(() => v.Enqueue(id, target), "duplicate pending task");
+                var scan = v.Scan("", false, null, new(), MakeExternal());
+                Expect(scan.Service is { Launcher: true, HasData: true, Standard: true }, "server-only read-only discovery");
+                v.Register(scan, "现有存档");
+            }
+            QueueAndSaves(id, target);
+            TestRecovery(id);
+        }
+        finally
+        {
+            Disk.Remove(GetTempPath(), temp);
+        }
+    }
+    private string MakeExternal()
+    {
+        var dir = Combine(temp, "external");
+        Put(dir, "bin/launcher.exe", "not a program");
+        Put(dir, "config.yaml", "sqlite:\n  path: data/rf4server.db\n");
+        Put(dir, "data/rf4server.db", "SQLite format 3\0Test database");
+        return dir;
+    }
+    private void QueueAndSaves(string id, Setup target)
+    {
+        using var v = new Vault(Root);
+        Expect(v.State.Pending.Single().WorldId == id, "pending task survives restart");
+        v.Change(id, target, new());
+        v.CheckWorld(id, new(), false);
+        Expect(v.State.Pending.Count == 0 && v.State.Snapshots.Count == 1, "confirmed change creates a snapshot and clears queue");
+        v.Undo(v.State.Snapshots.First().Id, new());
+        Expect(v.State.World(id).Setup.Mods.Count == 0, "undo restores previous mod set");
+        var migrated = v.Create("旧档", 0, target, new(), external: v.State.Externals.Single().Id);
+        var db = Configuration.Db(v.WorldPath(migrated.Id));
+        using (var held = File.Open(db, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            Fails(() => v.Backup(migrated.Id, new()), "exclusive file lock prevents inconsistent backup");
+        var saved = v.Backup(migrated.Id, new());
+        var automatic = Put(v.WorldPath(migrated.Id), "server/data/.backups/a.db", new string('A', 9100));
+        Put(v.WorldPath(migrated.Id), "server/logs/gameserver.log", new string('Z', 4300));
+        var extra = v.Backup(migrated.Id, new());
+        var usage = v.MeasureSpace(new()).History;
+        Expect(usage.Backups.Count == 2 && usage.Backups.ContainsKey(saved.Id) && usage.Backups.ContainsKey(extra.Id)
+            && saved.Digest == extra.Digest && usage.NextBackup[migrated.Id] == saved.Bytes &&
+            usage.Snapshots[id] > 0 && usage.ServerArchives > 0 && usage.Logs > 0,
+            "full backups counted separately from config, logs and nested server archives");
+        v.RemoveBackup(extra.Id, extra.Name);
+        var retained = v.MeasureSpace(new()).History;
+        Expect(retained.Backups.Count == 1 && retained.Backups[saved.Id] == usage.Backups[saved.Id] &&
+            File.Exists(Combine(v.WorldPath(migrated.Id), automatic.Path)) && retained.NextBackup[migrated.Id] == saved.Bytes,
+            "remeasure after removing one copy preserves other backups and active progress");
+        var next = v.Create("副本", 1, saved.Setup, new(), restore: saved.Id);
+        var hash = Disk.Sha(db);
+        File.AppendAllText(Configuration.Db(v.WorldPath(next.Id)), "changed in copy");
+        Expect(Disk.Sha(db) == hash && Disk.Sha(Combine(temp, "external", "data", "rf4server.db")) == hash, "migration and restore use private databases");
+        var pure = target with { FrameworkId = "", Mods = [], KeepPureServer = true };
+        var enhanced = Add(v,"enhanced",("bin/launcher.exe","test enhanced"),("server_data/static.sqlite3","fixture"));
+        var root = v.WorldPath(migrated.Id);
+        var loader = Combine(root,"client","winhttp.dll");
+        var bin = Combine(root,"server","bin","launcher.exe");
+        v.Change(migrated.Id,pure,new());
+        Expect(!File.Exists(loader) && !Directory.Exists(Combine(root,"client","BepInEx")),"pure client removes runtime");
+        Fails(()=>v.Change(migrated.Id,pure with { ServerId=enhanced.Id },new()),"protected server cannot be enhanced");
+        var enhancedSetup = pure with { ServerId=enhanced.Id, KeepPureServer=false };
+        v.Change(migrated.Id,enhancedSetup,new());
+        Expect(File.ReadAllText(bin)=="test enhanced" && v.State.Backups.Any(x=>x.WorldId==migrated.Id && !x.Setup.HasClient),
+            "server switch replaces executable and backs up existing progress");
+        var broken = Add(v,"server",("bin/other.exe","wrong executable"));
+        Fails(()=>v.Change(migrated.Id,pure with {ServerId=broken.Id},new()),"unexpected layout rolls back staged switch");
+        Expect(!File.Exists(Combine(root,"server","bin","other.exe")) && v.State.World(migrated.Id).Setup.ServerId==enhanced.Id,
+            "failed switch restores prior setup and files");
+        v.Change(migrated.Id,target,new());
+        Expect(File.Exists(loader) && File.ReadAllText(bin)=="not a program" && Disk.Sha(db)==hash &&
+            !File.ReadAllText(Combine(root,"server","config.yaml")).Contains("ofcm:"),
+            "both sides can switch independently and preserve the save");
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        try
+        {
+            v.VerifyBase(target.BaseId, new(null, cancellation.Token));
+            throw new Exception("not cancelled");
+        }
+        catch (OperationCanceledException) { }
+        Expect(v.State.Base(target.BaseId).Healthy, "cancelled verification preserves last known state");
+        var ext = v.State.Externals.Single();
+        v.Forget(ext.Id);
+        Expect(File.Exists(Combine(temp, "external", "config.yaml")), "forgetting external leaves source intact");
+    }
+    private void LinkChecks()
+    {
+        if (!OperatingSystem.IsWindows() || new DriveInfo(GetPathRoot(temp)!).DriveFormat != "NTFS") return;
+        using var v = new Vault(Combine(temp,"linked-library"));
+        var source = Combine(temp,"independent");
+        string rel = "rf4_x64_Data/scene.resource";
+        var original = Disk.Child(source, rel);
+        Directory.CreateDirectory(GetDirectoryName(original)!);
+        var data = new byte[1048576];
+        var sha = Convert.ToHexStringLower(System.Security.Cryptography.SHA1.HashData(data));
+        File.WriteAllBytes(original,data);
+        var record = v.ReferenceAsset(original, new(rel,data.Length,sha),new(),0,data.Length);
+        var id = NewId();
+        Disk.Write(Combine(v.Location("bases", id),"index.json"), new[] { record });
+        v.State.Schema = 3;
+        v.State.Bases.Add(new(id,"fixture","test", Standalone.Channel,source,"package",Now(),data.Length,data.Length,1,Linked:true));
+        var w = new World(NewId(),"test",0,new(id,"","","CN","info",[]),Now(),Shared:data.Length);
+        v.State.Worlds.Add(w);
+        v.Commit();
+        var target = Disk.Child(Combine(v.WorldPath(w.Id),"client"),rel);
+        Expect(v.VerifyBase(id,new()).Healthy && !File.Exists(target),"external data remains outside the idle library");
+        v.ActivateAssets(w,new());
+        Expect(Disk.Sha(target)==record.Sha256 && v.HoldingLinks,"linked checkout");
+        Expect(v.MeasureSpace(new()).ExternalBytes == data.Length, "runtime links excluded from Hub allocation");
+        bool blocked = false;
+        try { using var write = File.OpenWrite(target); }
+        catch (IOException) { blocked = true; }
+        Expect(blocked, "write through active link blocked");
+        v.ReturnAssets();
+        Expect(!File.Exists(target) && !v.HoldingLinks && File.Exists(original),"unlink preserves original");
+        File.Move(original,original+".away");
+        Fails(()=>v.ActivateAssets(w,new()),"missing original stops checkout");
+        v.ReturnAssets();
+        File.Move(original+".away",original);
+        var linkedBase = v.State.Base(id);
+        var managed = v.ChangeStorage(id,false,null,new());
+        File.Move(original,original+".away");
+        Expect(!managed.Linked && v.VerifyBase(id,new()).Healthy && v.State.World(w.Id).Setup.BaseId == id,
+            "managed conversion survives removal of the original, preserving environment references");
+        Fails(()=>v.ChangeStorage(id,true,source,new()),"invalid source cannot replace a managed copy");
+        Expect(!v.State.Base(id).Linked && v.VerifyBase(id,new()).Healthy,"failed conversion preserves managed copy");
+        File.Move(original+".away",original);
+        v.State.Worlds.Clear();
+        v.ReleaseItem(id);
+        Disk.Write(Combine(v.Location("bases",id),"index.json"),new[] { record });
+        v.State.Bases.Add(linkedBase);
+        v.Commit();
+        v.ReleaseItem(id);
+        Expect(File.Exists(original) && Disk.Sha(original)==record.Sha256,"releasing linked base never deletes source");
+    }
+    private void ReuseChecks()
+    {
+        if (!OperatingSystem.IsWindows() || new DriveInfo(GetPathRoot(temp)!).DriveFormat != "NTFS")
+            return;
+        using var v = new Vault(Combine(temp, "asset-workspace"));
+        v.State.Schema = 1; // exercise migration of the original hard-link layout
+        var origin = Combine(temp, "original.asset");
+        string path = "rf4_x64_Data/scene.resource";
+        string id = NewId();
+        var data = new byte[1048576];
+        File.WriteAllBytes(origin, data);
+        SteamDepot.Entry Item() => new(path, data.Length, Convert.ToHexStringLower(System.Security.Cryptography.SHA1.HashData(data)));
+        var first = v.MaterializeAsset(origin, Disk.Child(v.BasePath(id), path), Item(), [], new(), 0, data.Length);
+        Expect(first.Shared, "private copy received NTFS write protection");
+        Disk.Write(Combine(v.Location("bases", id), "index.json"), new[] { first });
+        v.State.Bases.Add(new(id, "fixture", "1", "local", "fixture", "depot", Now(), data.Length, data.Length, 1));
+        var pool = v.ProtectedAssets();
+        var second = v.MaterializeAsset(origin, Combine(v.Root, "second.asset"), Item(), pool, new(), 0, data.Length);
+        Expect(second.Shared && v.MeasureSpace(new()).Reused == data.Length, "matched asset reused across builds");
+        var partial = v.MeasureSpace(new());
+        Expect(partial.Idle < data.Length && partial.IdleItems[id] == partial.Idle, "retained link excludes shared bytes from cleanup");
+        var other = NewId();
+        Directory.CreateDirectory(v.BasePath(other));
+        File.Move(Combine(v.Root, "second.asset"), Combine(v.BasePath(other), "shared.asset"));
+        v.State.Bases.Add(new(other, "fixture", "2", "local", "fixture", "depot", Now(), data.Length, data.Length, 1));
+        var all = v.MeasureSpace(new());
+        Expect(all.Idle == partial.Idle + data.Length && all.IdleItems[other] == 0, "all idle links together release physical bytes exactly once");
+        data[0] = 1;
+        File.WriteAllBytes(origin, data);
+        var third = v.MaterializeAsset(origin, Combine(v.Root, "changed.asset"), Item(), pool, new(), 0, data.Length);
+        Expect(third.Sha256 != first.Sha256 && v.MeasureSpace(new()).Reused == data.Length, "same size, changed content is private");
+        Fails(() => v.MaterializeAsset(origin, Combine(v.Root, "bad"), Item() with { Sha1 = "other" }, pool, new(), 0, data.Length),
+            "new build proof is mandatory even for equal length assets");
+        Disk.Write(Combine(v.Location("bases", other), "index.json"), new[] { second });
+        var src = Disk.Child(v.BasePath(id), path);
+        var dest = Disk.Child(v.BasePath(other), path);
+        Directory.CreateDirectory(GetDirectoryName(dest)!);
+        File.Move(Combine(v.BasePath(other), "shared.asset"), dest);
+        var w = new World(NewId(), "pool", 0, new(id, "", "", "CN", "info", []), Now(), Shared: first.Bytes);
+        v.State.Worlds.Add(w);
+        var target = Disk.Child(Combine(v.WorldPath(w.Id), "client"), path);
+        Directory.CreateDirectory(GetDirectoryName(target)!);
+        File.Copy(origin, target);
+        Fails(v.CompactAssets, "unrelated file at an expected alias prevents migration");
+        Expect(v.State.Schema == 1 && File.Exists(src) && File.Exists(dest), "preflight is read only");
+        File.Move(target, target + ".private");
+        Expect(SharedAssets.Link(src, target), "legacy client links the base");
+        v.CompactAssets();
+        Expect(v.MeasureSpace(new()).Reused == 0 && v.MeasureSpace(new()).PooledSavings == data.Length * 2L,
+            "Explorer counts one physical resource across two bases and a world");
+        using var cancel = new CancellationTokenSource();
+        cancel.Cancel();
+        try
+        {
+            v.ActivateAssets(w, new Work(token: cancel.Token));
+        }
+        catch (OperationCanceledException) { }
+        v.Reload();
+        Expect(File.Exists(v.ReadBaseFile(id, first)) && !File.Exists(target), "cancelled checkout is recoverable");
+        v.ActivateAssets(w, new());
+        v.Reload();
+        Expect(Disk.Sha(target) == first.Sha256 && v.ReadBaseFile(other, second) == target, "active world owns the shared bytes after restart");
+        v.ReturnAssets();
+        Expect(!File.Exists(target) && Disk.Sha(v.ReadBaseFile(id, first)) == first.Sha256, "return restores pool without duplicate paths");
+        v.ReleaseItem(other);
+        Expect(File.Exists(v.ReadBaseFile(id, first)), "removing a donor keeps referenced assets");
+    }
+    private void ArchiveChecks()
+    {
+        foreach (var name in new[] { "../escape", "/abs", "nested:alt", "a/../b", "AUX.txt", "a//b" })
+            Fails(() => Disk.Child(temp, name), "invalid path " + name);
+        foreach (var files in new[] { new[] { "ok", "../escape" }, new[] { "first", "FIRST" } })
+        {
+            var zip = Combine(temp, NewId() + ".zip");
+            using (var archive = ZipFile.Open(zip, ZipArchiveMode.Create))
+            {
+                foreach (var rel in files)
+                {
+                    using var entry = archive.CreateEntry(rel).Open();
+                    entry.WriteByte(1);
+                }
+            }
+            var output = Combine(temp, NewId());
+            Fails(() => Archives.Unpack(zip, output, new()), "reject unsafe archive before extraction");
+            Expect(!Directory.Exists(output), "nothing unpacked");
+        }
+    }
+    private void TestRecovery(string id)
+    {
+        string stage, root, hash;
+        using (var v = new Vault(Root))
+        {
+            root = v.WorldPath(id);
+            hash = Disk.Sha(Combine(root, "server", "config.yaml"));
+            stage = v.Location("staging", NewId());
+            // The process stopped after its on-disk swap, before library.json.
+            var old = Combine(stage, "old", "server");
+            Directory.CreateDirectory(old);
+            File.Move(Combine(root, "server", "config.yaml"), Combine(old, "config.yaml"));
+            Put(root, "server/config.yaml", "partial");
+            Put(root, "server/temporary", "added by stopped task");
+            Put(stage, "new/server/temporary.added", "");
+            Disk.Write(Combine(stage, "operation.json"), new
+            {
+                worldId = id,
+                commitId = NewId(),
+                entries = new[] { "server/config.yaml", "server/temporary" }
+            });
+        }
+        using var reopened = new Vault(Root);
+        Expect(!Directory.Exists(stage) && !File.Exists(Combine(root, "server", "temporary")) &&
+            hash == Disk.Sha(Combine(root, "server", "config.yaml")), "restart rolled back interrupted file swap");
+        reopened.CheckWorld(id, new(), true);
+    }
+}

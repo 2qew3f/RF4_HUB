@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 150" fill="none" stroke="#ffdc9d" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+<title>归帆</title>
+<defs><radialGradient id="light"><stop stop-color="#ffad55" stop-opacity=".7"/><stop offset="1" stop-color="#ffad55" stop-opacity="0"/></radialGradient>
+<path id="fir" d="M0 0-10 31-4 28-16 52-9 48-20 72 0 68 21 72 9 46 16 51 4 28 10 31Z"/></defs>
+<g fill="#97cfc3" stroke="none" opacity=".73"><use href="#fir" transform="translate(68 20) scale(1.45)"/><use href="#fir" transform="translate(44 64) scale(.88)"/><use href="#fir" transform="translate(277 13) scale(1.57)"/><use href="#fir" transform="translate(300 48) scale(1.1)"/></g>
+<path opacity=".65" d="M95 24h9m-4-5v10m-3 8h2m36-25h6m-3-3v6M38 134h44m149 5h53m-30-12h54"/>
+<ellipse fill="url(#light)" stroke="none" cx="187" cy="92" rx="117" ry="74"/>
+<path fill="#d68d62" d="M79 97q74 9 178-12l-29 31H99Z"/><path d="M91 106q58 10 151-7m-80-4V29l58 53-58 7m-9-50L110 92h42Zm10-8 21-9-21-5M65 123h161m-119 8h149m-100 7h33"/><path fill="#ffd68e" d="M170 45v36l38-5Z"/>
+</svg>

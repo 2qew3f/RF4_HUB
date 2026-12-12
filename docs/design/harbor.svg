@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 280" preserveAspectRatio="xMaxYMid slice">
+<title>暮湾 · RF4 Hub</title>
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#24445d"/><stop offset=".5" stop-color="#849d9c"/><stop offset=".85" stop-color="#f7c287"/><stop offset="1" stop-color="#ed9866"/></linearGradient>
+<linearGradient id="water" x2="0" y2="1"><stop stop-color="#d2aa82"/><stop offset=".3" stop-color="#547684"/><stop offset="1" stop-color="#163347"/></linearGradient>
+<radialGradient id="glow"><stop stop-color="#ffd685" stop-opacity=".8"/><stop offset="1" stop-color="#ffd685" stop-opacity="0"/></radialGradient>
+<linearGradient id="fade"><stop stop-color="#122733"/><stop offset=".23" stop-color="#122733" stop-opacity=".8"/><stop offset=".62" stop-color="#122733" stop-opacity="0"/></linearGradient>
+<path id="pine" d="M0 0 -7 24 -4 22 -12 39 -6 37 -16 56 -8 52 -21 78 -2 73 -2 87 2 87 2 73 19 78 10 54 16 56 6 36 10 39 4 21 7 24Z"/>
+<g id="wood"><use href="#pine" transform="translate(0 11) scale(.87)"/><use href="#pine" x="18"/><use href="#pine" transform="translate(39 23) scale(.74)"/><use href="#pine" transform="translate(52 11) scale(.88)"/></g>
+</defs>
+<path fill="url(#sky)" d="M0 0H680V180H0z"/><circle cx="428" cy="101" r="104" fill="url(#glow)"/><circle cx="428" cy="101" r="30" fill="#ffebbb"/>
+<path d="M316 73h86l-23-5-24 2-17-2zm131 20h102l-38-4-16 1-12-4zM226 54h99l-21-4-45 1z" fill="#fff3ce" opacity=".33"/>
+<path d="M0 143 185 67 260 141 355 109 381 121 427 141 489 123 553 78 608 102 680 55V184H0Z" fill="#756e73"/>
+<path d="M0 154 96 127 232 98 306 143 373 149 422 162 545 122 680 103V181H0Z" fill="#455965"/>
+<g fill="#2a4652"><path d="M0 162 310 141 416 175 482 164 575 137 680 117V183H0Z"/>
+<use href="#wood" transform="translate(330 125) scale(.43)"/><use href="#wood" transform="translate(370 146) scale(.25)"/><use href="#wood" transform="translate(469 143) scale(.3)"/><use href="#wood" transform="translate(502 120) scale(.5)"/><use href="#wood" transform="translate(543 91) scale(.7)"/></g>
+<path d="M0 178H680V280H0z" fill="url(#water)"/>
+<path stroke="#ffdc9f" stroke-width="2" opacity=".81" d="M393 182h62m-47 5h61m-74 4h44m-21 5h27m-55 5h53m-31 8h21m-38 8h65m-45 6h33m-19 7h15m-34 11h25"/>
+<path stroke="#adc7c8" opacity=".45" d="M296 190h75m-20 18h32m-94 8h55m-21 20h80m32 16h36m15-45h32m-29 31h94m-105 26h66"/>
+<g fill="#102b39"><use href="#wood" transform="translate(591 88) scale(1.18)"/><use href="#wood" transform="translate(649 44) scale(1.7)"/>
+<path d="M498 183 680 168V280H538l47-27 64-33-108-23z"/>
+<path d="M518 180v-33l24-20 22 18 24 2v34Z"/><path d="m508 151 33-30h37l23 30h-44l-16-19-20 19zm65-27v-16h7v25z"/>
+<path d="M479 198h131v6H479zm7-10h5v28h-5zm33 3h5v22h-5zm41-1h5v30h-5z"/></g>
+<path fill="#ffcb76" d="M526 153h9v13h-9zm11 0h8v13h-8zm26 2h14v10h-14z"/><circle cx="537" cy="160" r="29" fill="url(#glow)" opacity=".45"/>
+<path fill="none" stroke="#243e49" stroke-width="2" d="M336 87q7 0 12 5 4-8 12-7m-6-16q6-2 10 3 4-6 9-5m-59 12q6-1 9 3 4-6 9-5"/>
+<path fill="url(#fade)" d="M0 0H680V280H0z"/></svg>

@@ -1,0 +1,52 @@
+# 参与维护
+
+先定位一个玩家场景，描述使用的版本、操作、原结果和预期变化。代码入口见[架构说明](docs/architecture.md)，发版前参考[检查清单](docs/acceptance.md)。
+
+## 开发与检查
+
+Windows x64、[global.json](global.json) 指定的 .NET 10 SDK、PowerShell 7.2+。桌面检查需要可交互的 Windows 桌面和 Edge WebView2。
+
+~~~powershell
+./scripts/prepare-samples.ps1      # 开发版需要三个随附示例时运行，发布脚本自动执行
+./scripts/check.ps1                 # 锁定还原、编译、合成数据回归
+./scripts/check.ps1 -Desktop        # 加上独立空库桌面检查
+dotnet run --project app -- --workspace "D:\Hub Dev\My Library"
+./scripts/build.ps1 -SelfTest       # 生成程序、ZIP、SHA-256 并复验发布版
+~~~
+
+首次运行时选择空目录。测试目录和分发包写在 artifacts/ 与 dist/。发布脚本从新建的暂存目录取文件，本机 workspace.txt 仅用于定位本地测试资料库。Windows CI 只执行离线回归与打包，实际游戏和个人资料在本机验收。
+
+## 可选集成检查
+
+使用专用测试库，运行前退出这份库的桌面窗口。下列命令按需使用。示例中的路径应替换为本机位置。
+
+~~~powershell
+$library = 'D:\Hub QA\library'
+dotnet run --project tests -- download
+dotnet run --project tests -- verify $library
+dotnet run --project tests -- space $library
+dotnet run --project tests -- replica $library
+dotnet run --project tests -- ui $library artifacts/dotnet/bin/RF4Hub/debug_win-x64/RF4Hub.exe
+dotnet run --project tests -- bench $library dist/RF4-Hub/RF4Hub.exe
+~~~
+
+- download 在临时目录真实下载社区发布包，取消一次后重试。verify 读取全部受管文件并更新检查记录，space 按物理文件标识统计。
+- replica、ui、bench 对应单独的本机联调。它们在同卷建临时资料库，按已锁定的组件重新创建环境，结束后清理。需要支持受保护硬链接的 NTFS 和足够磁盘空间。replica 使用真实社区程序、临时端口和新建的测试存档。ui 使用调试版，通过界面执行变更和撤销。bench 使用发布版，补齐十套环境并连续启动五次。
+- 按上游锁准备增强模拟器工作目录、双端 Remote Shop 测试环境后，可执行 `./scripts/check-overlay.ps1 -Simulator <增强工作目录> -World <双端环境目录> -Go <go.exe>`。测试通过 Go overlay 加载，数据库和身份在测试内创建。
+
+## 界面与翻译
+
+界面文字通过 `tr` 读取，[词表](app/web/translations.js) 以中文原文为键。同步更新英文、法文和俄文，保留变量和用户输入；检查[宽窄窗口及插画](docs/design/README.md)。
+
+## 评审材料
+
+| 改动 | 提供的证据 |
+| --- | --- |
+| 客户端构建或校验策略 | [关键清单与复核记录](catalog/clients/README.md)、渠道和构建、本地工具输出、独立来源范围 |
+| 体验、交互和插图 | [设计规范](docs/design/README.md)、真实的宽窄窗口预览、失败和返回路径；附示例数据截图 |
+| 社区组件 | 固定上游来源、支持版本、原版和增强版的独立验收、回退方法 |
+| 资料库或存档 | 旧索引兼容性、空间不足、文件占用、中断恢复、进度保留 |
+
+保持 [README](README.md) 和[玩家指南](docs/guide.md)的链接可用。素材提交矢量原件和程序实际使用的三张 WebP；需要重新渲染封面时，用装有 playwright-core 与 Chrome 的 Node 环境运行 `node scripts/render-covers.cjs`。截图只留关键场景。仓库中使用示例路径，避免附带真实游戏、存档、账号、证书和原始日志。
+
+随附示例在 scripts/prepare-samples.ps1 固定社区源码提交与 SHA-256。首次构建需获取源码与 NuGet 依赖；可用 -Archive 指定同一摘要的本地源包。升级时同步检查 core/Hub.Core.csproj、scripts/build.ps1、integrations/ModCatalog.cs 的版本与资源名称，更新 notices 来源说明和名录。用 samples-check 配合专用 Provision 测试环境验证双端部署与还原，再执行带 -SelfTest 的发布构建。

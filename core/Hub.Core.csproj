@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <SamplesDir>../artifacts/ofcm-samples/82389e5b5248c7a5b8c7a4e35cae099238defd4f</SamplesDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="YamlDotNet" Version="18.1.1" />
+    <EmbeddedResource Include="$(SamplesDir)/community.ofcm.remote-shop-1.0.0.zip" Condition="Exists('$(SamplesDir)/community.ofcm.remote-shop-1.0.0.zip')" LogicalName="Samples.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(SamplesDir)/community.ofcm.map-teleport-1.0.0.zip" Condition="Exists('$(SamplesDir)/community.ofcm.map-teleport-1.0.0.zip')" LogicalName="Samples.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(SamplesDir)/community.ofcm.skip-intro-1.3.1.zip" Condition="Exists('$(SamplesDir)/community.ofcm.skip-intro-1.3.1.zip')" LogicalName="Samples.%(Filename)%(Extension)" />
+    <Compile Include="../integrations/**/*.cs" LinkBase="Integrations" />
+    <None Include="../catalog/**/*.json" Link="catalog/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+</Project>

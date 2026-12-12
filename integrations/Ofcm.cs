@@ -1,0 +1,192 @@
+using System.Text.RegularExpressions;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
+namespace Rf4Hub;
+
+public sealed partial class Vault
+{
+    public const string OfcmVersion = "0.8.0";
+    private const string GameVersion = "4.0.25034";
+    internal static string ApiVersion(string library)
+    {
+        // Read the assembly constant without loading or executing any plug-in.
+        using var stream = File.OpenRead(library);
+        using var pe = new PEReader(stream);
+        Require(pe.HasMetadata, "无法读取 OFCM 接口信息。");
+        var meta = pe.GetMetadataReader();
+        foreach (var item in meta.TypeDefinitions)
+        {
+            var type = meta.GetTypeDefinition(item);
+            if (meta.GetString(type.Namespace) != "Rf4.Ofcm.Api" || meta.GetString(type.Name) != "OfcmApi")
+                continue;
+            foreach (var f in type.GetFields())
+            {
+                var field = meta.GetFieldDefinition(f);
+                if (meta.GetString(field.Name) != "CurrentVersion" || field.GetDefaultValue().IsNil)
+                    continue;
+                var c = meta.GetConstant(field.GetDefaultValue());
+                if (c.TypeCode == ConstantTypeCode.String)
+                    return Encoding.Unicode.GetString(meta.GetBlobBytes(c.Value));
+            }
+        }
+        throw new HubError("无法确认 OFCM API 版本。");
+    }
+    public Package ImportFramework(string source, Work work)
+    {
+        source = Disk.Input(source);
+        using var stage = new Stage(this);
+        if (File.Exists(source))
+        {
+            var extract = Combine(stage.Path, "zip");
+            Archives.Unpack(source, extract, work);
+            source = extract;
+        }
+        source = Archives.FindRoot(source, "BepInEx/core");
+        string folder = Combine(stage.Path, "record"), output = Combine(folder, "files");
+        var list = new List<FileRecord>();
+        void Add(string path)
+        {
+            var rel = Disk.Rel(source, path);
+            list.Add(Disk.Transfer(path, Disk.Child(output, rel), rel, work, "导入 OFCM 运行库"));
+        }
+        foreach (var rel in new[] { "BepInEx/core", "BepInEx/interop", "dotnet", "BepInEx/unity-libs" })
+        {
+            var dir = Disk.Child(source, rel);
+            if (Directory.Exists(dir))
+                foreach (var f in Disk.Files(dir))
+                    Add(f);
+        }
+        foreach (var rel in new[]{"winhttp.dll","doorstop_config.ini",".doorstop_version",
+            "BepInEx/plugins/OFCM/Rf4.Ofcm.Api.dll","BepInEx/plugins/OFCM/Rf4.Ofcm.BepInEx.dll","BepInEx/plugins/OFCM/Rf4.Ofcm.Core.dll"})
+        {
+            var path = Disk.Child(source, rel);
+            if (File.Exists(path))
+                Add(path);
+            else
+                Require(rel == ".doorstop_version", "框架中缺少 " + rel);
+        }
+        foreach (var essential in new[] { "BepInEx/core/BepInEx.Unity.IL2CPP.dll", "BepInEx/interop/UnityEngine.CoreModule.dll", "dotnet/coreclr.dll" })
+            Require(File.Exists(Disk.Child(output, essential)), "请提供带本地互操作组件的完整 OFCM 目录，缺少 " + essential);
+        var actual = ApiVersion(Combine(output, "BepInEx/plugins/OFCM/Rf4.Ofcm.Api.dll"));
+        Require(actual == OfcmVersion, "此版本支持 OFCM " + OfcmVersion + "，所选接口为 " + actual + "。");
+        var entry = System.Reflection.AssemblyName.GetAssemblyName(Combine(output, "BepInEx/plugins/OFCM/Rf4.Ofcm.BepInEx.dll"));
+        Require(entry.Name == "Rf4.Ofcm.BepInEx", "不是 OFCM 客户端运行库。");
+        Require(File.ReadLines(Combine(output, "doorstop_config.ini")).Any(line => Regex.IsMatch(line,
+            @"^\s*target_assembly\s*=\s*BepInEx[\\/]core[\\/]BepInEx\.Unity\.IL2CPP\.dll\s*$", RegexOptions.IgnoreCase)),
+            "框架入口与 BepInEx IL2CPP 不一致。");
+        return FinishPackage(folder, list, "framework", OfcmVersion, "OFCM 客户端", GameVersion, "local", work);
+    }
+
+    public Package ImportMod(string path, Work work, CommunityMod? expected = null)
+    {
+        path = Disk.Input(path);
+        using var stage = new Stage(this);
+        if (File.Exists(path))
+        {
+            if (CI.Equals(GetFileName(path), "mod.json"))
+                path = GetDirectoryName(path)!;
+            else
+            {
+                Require(new FileInfo(path).Length <= 256L << 20, "Mod ZIP 不能超过 256 MiB。");
+                var folder = Combine(stage.Path, "zip");
+                Archives.Unpack(path, folder, work, 512L << 20);
+                path = folder;
+            }
+        }
+        bool bundle = Directory.Exists(Combine(path,"Mods","OFCM"));
+        if (!bundle) path = Archives.FindRoot(path, "mod.json");
+        Require(!Disk.Inside(path, stage.Path), "请单独选择 Mod 根目录。");
+        var output = Combine(stage.Path, "record");
+        var files = Combine(output, "files");
+        var list = Disk.CopyTree(path, files, work, "暂存本地 Mod", p => CI.Equals(GetFileName(p), ".git"));
+        Require(list.Count(f => CI.Equals(GetFileName(f.Path), "mod.json")) == 1, "一次只导入一个 Mod。");
+        var folderRel = GetDirectoryName(list.Single(f => CI.Equals(GetFileName(f.Path), "mod.json")).Path) ?? "";
+        var mod = ReadMod(bundle ? Disk.Child(files, folderRel) : files, list);
+        if (bundle)
+        {
+            Require(mod.Client && !mod.Server && folderRel.Replace('\\','/') == BundleRoot(mod),
+                "组合包须包含单个客户端 MOD 和与其标识一致的目录。");
+            foreach (var f in list)
+                Require(f.Path.StartsWith(BundleRoot(mod)+"/", StringComparison.Ordinal) || IsCompanion(f.Path),
+                    "组合包含有未支持的路径：" + f.Path);
+            mod = mod with { ClientBundle = true };
+        }
+        Require(expected == null || (mod.Id == expected.Id && mod.Version == expected.Version),
+            "发布包的 MOD 标识或版本与社区名录不同，未导入。");
+        return FinishPackage(output, list, "mod", mod.Version, mod.Name, mod.GameVersion, expected?.Repo ?? "local", work, mod);
+    }
+
+    internal static ModInfo ReadMod(string dir, List<FileRecord> files)
+    {
+        var data = Disk.Read<JsonElement>(Combine(dir, "mod.json"), 1048576);
+        static string Text(JsonElement elem, string key, string fallback = "") =>
+            elem.ValueKind == JsonValueKind.Object && elem.TryGetProperty(key, out var child) ? child.GetString() ?? fallback : fallback;
+        static bool Flag(JsonElement elem, string key, bool def = false) =>
+            elem.ValueKind == JsonValueKind.Object && elem.TryGetProperty(key, out var child) ? child.GetBoolean() : def;
+        static string[] ArrayOf(JsonElement elem, string key) =>
+            elem.ValueKind == JsonValueKind.Object && elem.TryGetProperty(key, out var child) ?
+                child.EnumerateArray().Select(x => x.GetString() ?? "").ToArray() : [];
+        static bool Valid(string value) => Regex.IsMatch(value, "^[a-z0-9][a-z0-9._-]{2,127}$") && !value.EndsWith('.');
+        var id = Text(data, "id");
+        Require(Valid(id), "Mod ID 为空或格式无效。");
+        Disk.Child(dir, id);
+        var name = Text(data, "name", id);
+        var version = Text(data, "version");
+        Require(!string.IsNullOrWhiteSpace(version) && version.Length <= 60 && name.Length <= 100, "Mod 缺少版本或名称过长。");
+        var deps = ArrayOf(data, "dependencies");
+        var after = ArrayOf(data, "loadAfter");
+        Require(deps.Concat(after).All(Valid), "依赖 ID 格式不正确。");
+        bool client = data.TryGetProperty("client", out var c) && c.ValueKind == JsonValueKind.Object && Flag(c, "enabled", true);
+        bool server = data.TryGetProperty("server", out var s) && s.ValueKind == JsonValueKind.Object && Flag(s, "enabled", true);
+        Require(client || server, "清单没有启用的客户端或服务端部分。");
+        Require(Text(data, "scope", "player").Trim().ToLowerInvariant() is "" or "player" or "global", "Mod 作用域应为 player 或 global。");
+        if (server)
+        {
+            Require(Flag(s, "enabled"), "服务端清单需要明确声明 enabled: true。");
+            Require(Text(s, "protocol").Trim() is "" or "ofcm.mod.v1", "服务端扩展协议与当前 OFCM 不匹配。");
+            Require(!string.IsNullOrWhiteSpace(Text(s, "entry")) || ArrayOf(s, "contentFiles").Any(x => !string.IsNullOrWhiteSpace(x)) ||
+                !string.IsNullOrWhiteSpace(Text(s, "configWireDirectory")), "服务端 Mod 缺少入口、内容文件或配置资源目录。");
+            Require(!s.TryGetProperty("stateSchemaVersion", out var schema) || schema.GetInt32() >= 0, "服务端数据版本不能为负数。");
+            var expectedHash = Text(s, "expectedClientContentHash").Trim();
+            Require(expectedHash.Length == 0 || Regex.IsMatch(expectedHash, "^[a-fA-F0-9]{64}$"), "服务端声明的客户端内容摘要格式不正确。");
+        }
+        var paths = new List<string>();
+        foreach (var side in new[] { c, s })
+        {
+            foreach (var key in new[] { "entry", "nativeEntry" })
+            {
+                string entry = Text(side, key);
+                if (entry.Length > 0)
+                    paths.Add(entry);
+            }
+            paths.AddRange(ArrayOf(side, "contentFiles"));
+        }
+        if (data.TryGetProperty("shared", out var share))
+        {
+            Require(!share.TryGetProperty("contractVersion", out var contractVersion) || contractVersion.GetInt32() >= 0, "共享契约版本不能为负数。");
+            string contract = Text(share, "contractFile", "shared/contract.json");
+            if (contract.Length > 0)
+                paths.Add(contract);
+            paths.AddRange(ArrayOf(share, "files"));
+        }
+        foreach (var entry in paths)
+            Require(File.Exists(Disk.Child(dir, entry)), "Mod 缺少清单声明的文件：" + entry);
+        var wire = Text(s, "configWireDirectory");
+        string? wireHash = null;
+        if (wire.Length > 0)
+        {
+            var root = Disk.Child(dir, wire);
+            Require(File.Exists(Combine(root, "index.json")) && Enumerable.Range(1, 9).All(i => File.Exists(Combine(root, $"type_{i}.bin"))),
+                "服务端配置资源不完整。");
+            wireHash = Disk.Digest(files.Where(x => Disk.Inside(root, Disk.Child(dir, x.Path)))
+                .Select(x => x with { Path = Disk.Rel(root, Disk.Child(dir, x.Path)) }));
+        }
+        var settings = data.TryGetProperty("settings", out var values) ?
+            values.Deserialize<Dictionary<string, string>>(Disk.Json) ?? [] : new Dictionary<string, string>();
+        var native = c.ValueKind == JsonValueKind.Object && c.EnumerateObject().Any(p =>
+            p.Name.Equals("native", StringComparison.OrdinalIgnoreCase) || p.Name.Contains("patch", StringComparison.OrdinalIgnoreCase) || p.Name.Contains("managedScenes", StringComparison.OrdinalIgnoreCase));
+        return new(id, name, version, Text(data, "apiVersion"), Text(data, "gameVersion", "*"), client, server,
+            server && Flag(s, "required"), deps, after, ArrayOf(c, "capabilities").Concat(ArrayOf(s, "capabilities")).Distinct().ToArray(),
+            paths.ToArray(), wireHash, native, Flag(data, "enabled", true), settings);
+    }
+}

@@ -1,0 +1,66 @@
+[
+  {
+    "id": "community.ofcm.remote-shop",
+    "name": "OFCM Remote Shop Sample",
+    "author": "OFCM Team",
+    "repo": "https://github.com/OpenFisherCommunity/OFCM",
+    "version": "1.0.0",
+    "apiVersion": "0.8.0",
+    "sides": [
+      "client",
+      "server-content"
+    ],
+    "categories": [
+      "shop"
+    ],
+    "description": "在游戏内打开远程商店，购买请求由服务端处理。"
+  },
+  {
+    "id": "community.ofcm.map-teleport",
+    "name": "OFCM Map Teleport Sample",
+    "author": "OFCM Team",
+    "repo": "https://github.com/OpenFisherCommunity/OFCM",
+    "version": "1.0.0",
+    "apiVersion": "0.8.0",
+    "sides": [
+      "client",
+      "server-content"
+    ],
+    "categories": [
+      "tool",
+      "map"
+    ],
+    "description": "从地图选择传送位置，并保存常用地点。"
+  },
+  {
+    "id": "community.ofcm.skip-intro",
+    "name": "OFCM Skip Intro",
+    "author": "OFCM Team",
+    "repo": "https://github.com/OpenFisherCommunity/OFCM",
+    "version": "1.3.1",
+    "apiVersion": "0.8.0",
+    "sides": [
+      "client"
+    ],
+    "categories": [
+      "tool",
+      "ui"
+    ],
+    "description": "跳过启动动画，直接进入登录画面。"
+  },
+  {
+    "id": "community.privateliang.rf4lens",
+    "name": "RF4 Lens",
+    "author": "PrivateLiang",
+    "repo": "https://github.com/PrivateLiang/rf4-lens-mod",
+    "version": "0.6.4",
+    "apiVersion": "0.8.0",
+    "sides": [
+      "client"
+    ],
+    "categories": [
+      "tool"
+    ],
+    "description": "按 F8 查看离线场景、组件与类型信息。"
+  }
+]

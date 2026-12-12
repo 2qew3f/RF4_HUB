@@ -1,0 +1,15 @@
+* text=auto
+*.cs text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.svg text eol=lf
+*.png binary
+*.ico binary
+*.ps1 text eol=crlf
+
+*.webp binary
+*.json text eol=lf
+*.go text eol=lf
+*.md text eol=lf
+*.html text eol=lf
+*.csproj text eol=lf

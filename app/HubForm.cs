@@ -1,0 +1,284 @@
+using System.Text.Json;
+using System.Diagnostics;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+namespace Rf4Hub;
+
+internal sealed partial class HubForm : Form
+{
+    private Vault vault;
+    private AdminWindow? adminWindow;
+    private readonly Dictionary<string, long> checkpoints = new();
+    private void Mark(string name)
+    {
+        if (Program.CheckStartup)
+            checkpoints[name] = Program.Startup.ElapsedMilliseconds;
+    }
+    private const string Origin = "https://hub.rf4.local";
+    private readonly WebView2 view;
+    private readonly System.Windows.Forms.Timer pulse = new() { Interval = 3200 };
+    private CancellationTokenSource? operation;
+    private string? liveJson;
+    private LiveState? previousLive;
+    private DateTime nextReturnAttempt;
+    private bool terminating, checking;
+    private BrowserCache? browserCache;
+    private readonly HashSet<string> picks = new(StringComparer.OrdinalIgnoreCase);
+    public HubForm(Vault store)
+    {
+        vault = store;
+        Mark("library");
+        Text = "RF4 Hub";
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        BackColor = ColorTranslator.FromHtml(store.State.Preferences.Theme switch
+        {
+            "cabin" => "#faf4e9",
+            "bay" => "#eff5fd",
+            "blossom" => "#faf3f6",
+            "lake" => "#0c171f",
+            "pine" => "#0b191a",
+            "dusk" => "#1a1821",
+            _ => "#edf6f2"
+        });
+        StartPosition = FormStartPosition.CenterScreen;
+        AutoScaleMode = AutoScaleMode.Dpi;
+        MinimumSize = new Size(760, 530);
+        Size = new Size(LogicalToDeviceUnits(1330), LogicalToDeviceUnits(850));
+        var workArea = Screen.PrimaryScreen!.WorkingArea;
+        Width = Math.Min(Width, workArea.Width);
+        Height = Math.Min(Height, workArea.Height);
+        bool invisible = Program.CheckStartup;
+#if DEBUG
+        invisible |= TestMode;
+#endif
+        if (invisible)
+        {
+            StartPosition = FormStartPosition.Manual;
+            Location = new Point(-5800, 60);
+            ShowInTaskbar = false;
+            ClientSize = new Size(1350, 810);
+        }
+        view = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor, AllowExternalDrop = false };
+        Controls.Add(view);
+        pulse.Tick += async (_, _) => await Pulse();
+        FormClosing += (_, e) =>
+        {
+            if (operation != null)
+            {
+                e.Cancel = true;
+                if (MessageBox.Show(this, UiText("任务仍在进行。取消后会在可中断的步骤停止，已完成的操作会保留。",
+                    "Stop at the next safe point? Completed work will be kept.",
+                    "Arrêter dès que possible ? Les opérations terminées seront conservées.",
+                    "Остановить задачу при первой возможности? Выполненные действия сохранятся."),
+                    UiText("返回还是取消？","Cancel task?","Annuler la tâche ?","Отменить задачу?"),
+                    MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK)
+                    operation?.Cancel();
+            }
+            else
+            {
+                if (vault.HoldingLinks && e.CloseReason == CloseReason.UserClosing)
+                {
+                    try { vault.ReturnAssets(); }
+                    catch (Exception ex) when (ex is HubError or IOException or UnauthorizedAccessException)
+                    {
+                        e.Cancel = true;
+                        MessageBox.Show(this, UiText("链接模式需要保持 Hub 打开。请先退出游戏和本地服务，再关闭 Hub。","Exit the game and local services before closing Hub in linked mode.","Quittez le jeu et les services avant de fermer Hub.","Завершите игру и службы перед закрытием Hub.") + "\n" + ex.Message,
+                            UiText("保护原游戏资源","Linked files","Fichiers liés","Связанные файлы"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        return;
+                    }
+                }
+                terminating = true;
+                pulse.Stop();
+            }
+        };
+        FormClosed += (_, _) =>
+        {
+            pulse.Dispose();
+            view.Dispose();
+            browserCache?.Dispose();
+            vault.Dispose();
+        };
+    }
+    protected override async void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        try
+        {
+            browserCache = BrowserCache.Rent();
+            var directory = browserCache.Folder;
+            Mark("window");
+            var env = await CoreWebView2Environment.CreateAsync(null, directory);
+            Mark("environment");
+            await view.EnsureCoreWebView2Async(env);
+            Mark("browser");
+            var core = view.CoreWebView2;
+            browserCache.SetOwner(core.BrowserProcessId);
+            core.Settings.AreDefaultContextMenusEnabled = false;
+            core.Settings.AreDevToolsEnabled = false;
+            core.Settings.IsStatusBarEnabled = false;
+            core.Settings.AreHostObjectsAllowed = false;
+            core.Settings.IsPasswordAutosaveEnabled = false;
+            core.Settings.IsGeneralAutofillEnabled = false;
+            core.SetVirtualHostNameToFolderMapping("hub.rf4.local", Path.Combine(AppContext.BaseDirectory, "web"),
+                CoreWebView2HostResourceAccessKind.DenyCors);
+            core.NavigationStarting += (_, nav) => nav.Cancel = nav.Uri != Origin + "/index.html";
+            core.NewWindowRequested += (_, request) => request.Handled = true;
+            core.PermissionRequested += (_, p) => p.State = CoreWebView2PermissionState.Deny;
+            core.DownloadStarting += (_, download) => download.Cancel = true;
+            core.WebMessageReceived += Receive;
+            Mark("navigation");
+            core.Navigate(Origin + "/index.html");
+            if (Program.CheckStartup)
+            {
+                await CheckStartup();
+                Close();
+                return;
+            }
+            pulse.Start();
+#if DEBUG
+            if (TestMode)
+                await Smoke();
+#endif
+        }
+        catch (Exception ex)
+        {
+            if (terminating)
+                return;
+            if (Program.CheckStartup)
+            {
+                Environment.ExitCode = 3;
+                try
+                {
+                    File.WriteAllText(Path.Combine(vault.Root, "reports", "startup-error.txt"), ex.ToString());
+                }
+                catch (IOException) { }
+                Close();
+                return;
+            }
+#if DEBUG
+            if (TestMode)
+            {
+                SaveFailure(ex);
+                Close();
+                return;
+            }
+#endif
+            MessageBox.Show(this, "无法初始化桌面窗口，请检查 Microsoft Edge WebView2 运行时。\n" + ex.Message,
+                "RF4 Hub", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            Close();
+        }
+    }
+    private void Send(object message)
+    {
+        if (!terminating && !view.IsDisposed)
+            view.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(message, Disk.Json));
+    }
+    private async Task Pulse()
+    {
+        if (operation != null || checking || terminating)
+            return;
+        checking = true;
+        try
+        {
+            var store = vault;
+            var current = await Task.Run(store.Runtime);
+            if (operation != null || terminating || store != vault) return;
+            var update = await Task.Run(() => store.CaptureDiagnostics(current));
+            if (operation != null || terminating || store != vault)
+                return;
+            if (update != null) Send(new { type = "diagnostic", update });
+            if (adminWindow is { IsDisposed: false } panel && (current.Panel == null || current.WorldId != panel.WorldId))
+                panel.Close();
+            // Keep the resource in the client while any of its processes
+            // can still need it, including map changes and OFCL reconnects.
+            if (!current.Busy && vault.State.ResourceWorld != null && DateTime.UtcNow >= nextReturnAttempt)
+            {
+                operation = new CancellationTokenSource();
+                try
+                {
+                    await Task.Run(vault.ReturnAssets);
+                    nextReturnAttempt = default;
+                }
+                catch (Exception) { nextReturnAttempt = DateTime.UtcNow.AddMinutes(1); }
+                finally { operation.Dispose(); operation = null; }
+            }
+            var json = JsonSerializer.Serialize(current);
+            if (json == liveJson)
+                return;
+            liveJson = json;
+            var prior = previousLive;
+            pulse.Interval = current.Status == "joining" || current.Launching ? 650 : 3200;
+            JobEvent? notice = null;
+            if (prior?.Launching == true && current.GameSince != prior.GameSince)
+                notice = vault.RecordEarlyExit(prior);
+            if (current.Status == "game" && !current.Launching && (prior?.Launching == true || prior?.GameSince != current.GameSince))
+                vault.RememberGame(current);
+            previousLive = current;
+            var lastRun = current.WorldId == null ? null : vault.State.World(current.WorldId).LastRun;
+            Send(new
+            {
+                type = "live",
+                current,
+                notice,
+                lastRun
+            });
+        }
+        catch (Exception) { liveJson = null; }
+        finally { checking = false; }
+    }
+    private string UiText(string zh, string en, string fr, string ru)
+    {
+        var language = vault.State.Preferences.Language;
+        if (string.IsNullOrEmpty(language)) language = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+        return language switch { "en" => en, "fr" => fr, "ru" => ru, _ => zh };
+    }
+    private string? Pick(string kind)
+    {
+        if (kind == "folder")
+        {
+            using var folder = new FolderBrowserDialog { Description = UiText("选择本地目录","Choose a folder","Choisir un dossier","Выберите папку"), UseDescriptionForTitle = true };
+            if (folder.ShowDialog(this) != DialogResult.OK)
+                return null;
+            picks.Add(folder.SelectedPath);
+            return folder.SelectedPath;
+        }
+        using var dialog = new OpenFileDialog
+        {
+            CheckFileExists = true,
+            Multiselect = false,
+            Filter = kind switch
+            {
+                "plan" => UiText("RF4 Hub 方案","RF4 Hub preset","Profil RF4 Hub","Профиль RF4 Hub") + "|*.rf4profile;*.json",
+                "manifest" => UiText("Steam 本机清单","Steam manifest","Manifeste Steam","Манифест Steam") + "|*.manifest",
+                "go" => UiText("Go 工具链","Go","Go","Go") + "|go.exe",
+                "mod" => UiText("Mod 包或清单","Mod or manifest","Mod ou manifeste","Мод или манифест") + "|*.zip;mod.json",
+                _ => UiText("ZIP 压缩包","ZIP","ZIP","ZIP") + "|*.zip"
+            }
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return null;
+        picks.Add(dialog.FileName);
+        return dialog.FileName;
+    }
+    private string Chosen(string path)
+    {
+        Guard.Require(picks.Contains(path), "请通过本机选择窗口确认路径。");
+        return path;
+    }
+    private bool SaveAs(object data, bool plan)
+    {
+        using var dialog = new SaveFileDialog
+        {
+            Filter = plan ? UiText("RF4 Hub 方案","RF4 Hub preset","Profil RF4 Hub","Профиль RF4 Hub") + "|*.rf4profile" : UiText("诊断摘要","Diagnostics","Diagnostic","Диагностика") + "|*.json",
+            FileName = plan ? "RF4-Profile.rf4profile" : "RF4-Hub-Report.json",
+            AddExtension = true,
+            OverwritePrompt = true
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return false;
+        Guard.Require(!Disk.Inside(vault.Root, dialog.FileName), "请将导出文件保存在资料库之外。");
+        Disk.Write(dialog.FileName, data);
+        return true;
+    }
+}

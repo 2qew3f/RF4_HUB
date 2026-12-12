@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 740" preserveAspectRatio="none">
+  <defs>
+    <path id="fir" d="M0 0l-23 4 13-24-9 4 13-28-9 4 11-31-6 3L0-111 10-68 5-71 17-41 9-45 21-14 12-19 24 4Z"/>
+    <g id="grove">
+      <use href="#fir" transform="translate(0 8) scale(.7 1)"/>
+      <use href="#fir" transform="translate(25 3) scale(.57 .72)"/>
+      <use href="#fir" transform="translate(44 8) scale(.7 1.22)"/>
+      <use href="#fir" transform="translate(64 5) scale(.41 .56)"/>
+      <use href="#fir" transform="translate(80 6) scale(.54 .84)"/>
+    </g>
+    <path id="gull" d="M0 0q12 0 18 6Q26-4 40-5 25-1 19 11 11 3 0 0"/>
+  </defs>
+  <g opacity=".56">
+    <use href="#gull" x="992" y="102"/>
+    <use href="#gull" transform="translate(1077 88) scale(.65)"/>
+    <use href="#gull" transform="translate(1043 138) scale(.48)"/>
+    <use href="#gull" transform="translate(973 81) scale(.55)"/>
+  </g>
+  <path opacity=".26" d="M0 323 102 291 204 327 275 310 399 346 493 318 565 335 680 290 824 331 914 276 982 258 1082 190 1102 198 1117 193 1207 246 1302 204 1400 228V541H0Z"/>
+  <path opacity=".34" d="M0 350 106 329 251 390 397 372 562 429 625 412 684 421 822 381 893 386 1013 344 1082 365 1154 316 1233 298 1337 224 1400 197V543H0Z"/>
+  <path opacity=".35" d="M0 395Q201 403 461 506L717 544H0ZM1400 298Q1182 439 1051 457T674 545H1400Z"/>
+  <path opacity=".2" d="M0 549H1400V740H0Z"/>
+  <g opacity=".81">
+    <path d="M0 456Q164 505 212 528L420 553 297 569 338 575 0 603ZM1400 418Q1289 505 1152 538L987 562 1165 570 1129 578 1400 599Z"/>
+    <use href="#grove" transform="translate(-10 471) scale(1.18)"/>
+    <use href="#grove" transform="translate(87 503) scale(.88)"/>
+    <use href="#grove" transform="translate(151 522) scale(.61)"/>
+    <use href="#grove" transform="translate(203 538) scale(.33)"/>
+    <use href="#grove" transform="translate(1115 550) scale(.42)"/>
+    <use href="#grove" transform="translate(1153 541) scale(.68)"/>
+    <use href="#grove" transform="translate(1201 528) scale(1 .9)"/>
+    <use href="#grove" transform="translate(1267 503) scale(1 1.38)"/>
+    <use href="#grove" transform="translate(1342 469) scale(1.55 1.86)"/>
+  </g>
+  <path stroke="black" stroke-linecap="round" stroke-width="3" opacity=".37" d="M340 606h141m87 42h75m-21 34h123m45-74h92m-235 0h32m69-38h114m-92 85h93m95 24h114m-79-60h196m-69 23h238M0 634h148m65 59h187"/>
+</svg>

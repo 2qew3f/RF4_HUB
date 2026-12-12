@@ -1,0 +1,105 @@
+using System.Text.RegularExpressions;
+using System.Security.Cryptography;
+
+namespace Rf4Hub;
+
+public sealed partial class Vault
+{
+    public record ModAsset(long AssetId, string Name, string Tag, long Bytes, string Sha256, string? BundledCommit = null);
+
+    // Only load pinned samples embedded by our release build. Community catalog
+    // updates must never select a different version or execute a build script.
+    private static readonly Lazy<Dictionary<string, ModAsset>> SampleAssets = new(() =>
+    {
+        var results = new Dictionary<string, ModAsset>();
+        var assembly = typeof(Vault).Assembly;
+        foreach (var key in new[] { "community.ofcm.remote-shop-1.0.0", "community.ofcm.map-teleport-1.0.0", "community.ofcm.skip-intro-1.3.1" })
+        {
+            var file = key + ".zip";
+            using var stream = assembly.GetManifestResourceStream("Samples." + file);
+            if (stream == null)
+                continue;
+            results[key] = new(0, file, "OFCM · " + FrameworkPin[..7], stream.Length,
+                Convert.ToHexStringLower(SHA256.HashData(stream)), FrameworkPin);
+        }
+        return results;
+    });
+    public static ModAsset? Sample(CommunityMod item) =>
+        item.Repo.TrimEnd('/') == "https://github.com/OpenFisherCommunity/OFCM" &&
+        item.ApiVersion == OfcmVersion && item.Sides.Contains("client") &&
+        item.Sides.Any(x => x.StartsWith("server", StringComparison.Ordinal)) == (item.Id != "community.ofcm.skip-intro")
+            ? SampleAssets.Value.GetValueOrDefault(item.Id + "-" + item.Version) : null;
+
+    public Dictionary<string, ModAsset> BundledMods() => State.Community
+        .Where(x => Sample(x) != null).DistinctBy(x => x.Id).ToDictionary(x => x.Id, x => Sample(x)!);
+
+    private CommunityMod Listed(string id)
+    {
+        var item = State.Community.SingleOrDefault(m => m.Id == id);
+        Require(item != null && ValidRepo(item.Repo) && Regex.IsMatch(item.Repo,
+            @"^https://github\.com/[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+/?$"), "请刷新社区名录后重试。");
+        return item!;
+    }
+    private static string AuthorApi(CommunityMod item) =>
+        "https://api.github.com/repos" + new Uri(item.Repo).AbsolutePath.TrimEnd('/') + "/releases";
+
+    public async Task<List<ModAsset>> FindModAssets(string id, Work work)
+    {
+        var item = Listed(id);
+        if (Sample(item) is { } sample)
+            return [sample];
+        work.Report("查询作者发布的 ZIP");
+        using var timer = CancellationTokenSource.CreateLinkedTokenSource(work.Token);
+        timer.CancelAfter(TimeSpan.FromSeconds(18));
+        using var response = await Http.GetAsync(AuthorApi(item) + "?per_page=30", HttpCompletionOption.ResponseHeadersRead, timer.Token);
+        response.EnsureSuccessStatusCode();
+        await response.Content.LoadIntoBufferAsync(6 << 20, timer.Token);
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(timer.Token));
+        var results = new List<ModAsset>();
+        foreach (var release in doc.RootElement.EnumerateArray())
+        {
+            if (release.GetProperty("draft").GetBoolean())
+                continue;
+            var tag = release.GetProperty("tag_name").GetString() ?? "";
+            foreach (var file in release.GetProperty("assets").EnumerateArray())
+            {
+                var name = file.GetProperty("name").GetString() ?? "";
+                var size = file.GetProperty("size").GetInt64();
+                if (!name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || size is <= 0 or > (256L << 20))
+                    continue;
+                if (!Regex.IsMatch(tag + " " + name, @"(?<![0-9.])" + Regex.Escape(item.Version) + @"(?![0-9]|\.[0-9])"))
+                    continue;
+                if (!file.TryGetProperty("digest", out var d) || d.GetString() is not string digest ||
+                    !Regex.IsMatch(digest, "^sha256:[0-9a-f]{64}$"))
+                    continue;
+                results.Add(new(file.GetProperty("id").GetInt64(), name, tag, size, digest[7..]));
+            }
+        }
+        return results;
+    }
+
+    public async Task<Package> AcquireMod(string id, ModAsset selected, Work work)
+    {
+        var item = Listed(id);
+        Require((await FindModAssets(id, work)).Contains(selected), "发布文件发生变化，请重新选择。");
+        using var stage = new Stage(this);
+        var path = Combine(stage.Path, "download.zip");
+        Disk.Space(Root, selected.Bytes);
+        if (selected.BundledCommit != null)
+        {
+            work.Report("提取随附示例 · " + item.Name);
+            using var input = typeof(Vault).Assembly.GetManifestResourceStream("Samples." + selected.Name)
+                ?? throw new HubError("随附示例不可用，请重新解压 Hub。");
+            await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            await input.CopyToAsync(output, work.Token);
+        }
+        else
+        {
+            var release = new ServerRelease(item.Version, "", selected.Name, selected.Bytes, selected.Sha256);
+            await Fetch(AuthorApi(item) + "/assets/" + selected.AssetId, path, release, work, "下载 MOD");
+        }
+        Require(new FileInfo(path).Length == selected.Bytes && Disk.Sha(path) == selected.Sha256,
+            "作者发布包校验失败，已停止导入。");
+        return ImportMod(path, work, item);
+    }
+}

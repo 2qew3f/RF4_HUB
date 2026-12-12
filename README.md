@@ -1,0 +1,42 @@
+![RF4 Hub · Windows 便携版，支持多环境管理、双端 MOD 和存档迁移](docs/design/banner.png)
+
+# RF4 Hub
+
+在 Windows 上管理 RF4 本地离线环境。用同一份游戏资源，分别玩纯净版、尝试 MOD，或测试自己的搭配。每个环境独立保存进度和配置。
+
+[使用指南](docs/guide.md) · [参与维护](CONTRIBUTING.md) · [项目结构](docs/architecture.md) · [发布检查](docs/acceptance.md)
+
+## 第一次游玩
+
+需要 Windows 10/11 x64、WebView2 和自备的 RF4 **4.0.25034** 游戏文件。首次准备本地服务或下载组件时需要联网。
+
+1. 将 Windows x64 便携包完整解压到可写目录，打开 `RF4Hub.exe`。
+2. 选择 Steam 的 `RussianFishing4` 或独立版的 `Game` 目录。核对版本和预计占用，确认导入。
+3. 新建环境。初次体验可直接选纯净版。确认预览后，Hub 会准备所需组件。启动环境，在社区登录器中登录本地服务。
+
+## 日常使用
+
+![RF4 Hub 首页，使用示例环境展示继续游戏、环境配置和常用操作](docs/design/desktop.png)
+
+| 想做什么 | 去哪里 |
+| --- | --- |
+| 保存或尝试 MOD | 在「MOD 中心」下载，在「我的环境 → 环境配置」启用。客户端和服务端可分别切换增强版。 |
+| 换环境继续玩 | 在「存档与备份」选择迁移。默认按角色迁入，整服替换和新建副本需另选。 |
+| 节省磁盘空间 | 在「资料库」查看共享资源和备份占用。同一 NTFS 卷可按提示链接原目录。 |
+| 更换语言或配色 | 右上角切换中文、English、Français、Русский；「设置与帮助」提供七套主题。 |
+
+更新时先关闭环境和 Hub，保留 `Library`、`Config` 和链接的原游戏目录。详见[使用指南](docs/guide.md)。
+
+## 从源码构建
+
+安装 [指定的 .NET SDK](global.json) 和 PowerShell 7.2+，在项目根目录运行：
+
+```powershell
+./scripts/build.ps1 -SelfTest
+```
+
+脚本还原依赖、编译三个社区示例、运行测试，并在 `dist/` 生成便携包和 SHA-256 校验文件。[开发与检查](CONTRIBUTING.md)列出了各步骤的独立入口。
+
+## 许可与来源
+
+Hub 原创代码采用 [MIT](LICENSE)。本项目面向本机离线模拟器，遵循 [OFCM 使用边界](https://github.com/OpenFisherCommunity/OFCM/blob/main/docs/SECURITY.md)。游戏本体由玩家自备，社区服务端及 MOD 由各自项目维护。见[第三方声明](docs/third-party.md)。

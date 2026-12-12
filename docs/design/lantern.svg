@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 150" fill="none" stroke="#ffdc9d" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+<title>灯下热茶</title>
+<defs><radialGradient id="light"><stop stop-color="#ffad55" stop-opacity=".7"/><stop offset="1" stop-color="#ffad55" stop-opacity="0"/></radialGradient>
+<path id="fir" d="M0 0-10 31-4 28-16 52-9 48-20 72 0 68 21 72 9 46 16 51 4 28 10 31Z"/></defs>
+<g fill="#97cfc3" stroke="none" opacity=".73"><use href="#fir" transform="translate(68 20) scale(1.45)"/><use href="#fir" transform="translate(44 64) scale(.88)"/><use href="#fir" transform="translate(277 13) scale(1.57)"/><use href="#fir" transform="translate(300 48) scale(1.1)"/></g>
+<path opacity=".65" d="M95 24h9m-4-5v10m-3 8h2m36-25h6m-3-3v6M38 134h44m149 5h53m-30-12h54"/>
+<ellipse fill="url(#light)" stroke="none" cx="187" cy="92" rx="117" ry="74"/>
+<path d="M183 68c-29-78 70-73 41 0M168 69q-8 38 7 53m58-53q8 38-7 53"/><path fill="#da8d53" d="M167 69h66l-18-14h-30zm7 49h54l6 11h-66Z"/><rect x="181" y="70" width="38" height="47" rx="12" fill="#ffd58b"/><path fill="#d0764f" d="M195 112q-12-7 3-26 0 11 6 8 12 13 1 18Z"/><path d="m181 77 38 36m0-36-38 36M80 123h77m-23-22q24-6 16 8-3 5-16 6"/><path fill="#bd8766" d="M90 92h45q1 25-8 31H99Q90 116 90 92Z"/><path d="M100 85q-8-7 0-16t0-16m16 30q-8-6 1-14t0-16M91 99h42M103 129h31M155 136h77"/>
+</svg>

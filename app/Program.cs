@@ -1,0 +1,131 @@
+using System.Security.Cryptography;
+using System.Text;
+namespace Rf4Hub;
+
+internal static class Program
+{
+    internal static readonly System.Diagnostics.Stopwatch Startup = System.Diagnostics.Stopwatch.StartNew();
+    internal static bool CheckStartup { get; private set; }
+    internal static string Profile { get; private set; } = "";
+    internal static string Pointer => Path.Combine(Profile, "library.txt");
+    internal static string DefaultRoot => Path.Combine(AppContext.BaseDirectory, "Library");
+    internal static bool BesideHub(string path) =>
+        StringComparer.OrdinalIgnoreCase.Equals(Disk.Canonical(path), Disk.Canonical(DefaultRoot));
+
+    private static void Writable(string folder)
+    {
+        Disk.NoLinks(folder);
+        Directory.CreateDirectory(folder);
+        using var probe = new FileStream(Path.Combine(folder, Guid.NewGuid().ToString("N") + ".tmp"),
+            FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+    }
+    private static bool Interactive => !CheckStartup && Environment.GetEnvironmentVariable("RF4HUB_UI_CHECK") != "1";
+    private static string? ChooseLibrary(string reason)
+    {
+        using var dialog = new FolderBrowserDialog
+        {
+            Description = reason + "  选择现有资料库，或选择一个位置新建 RF4 Hub Library。",
+            UseDescriptionForTitle = true
+        };
+        if (dialog.ShowDialog() != DialogResult.OK)
+            return null;
+        return File.Exists(Path.Combine(dialog.SelectedPath, ".hub")) ? dialog.SelectedPath :
+            Path.Combine(dialog.SelectedPath, "RF4 Hub Library");
+    }
+    internal static void SaveLocation(string root)
+    {
+        var stored = Disk.Inside(AppContext.BaseDirectory, root) ? Path.GetRelativePath(AppContext.BaseDirectory, root) : root;
+        string tmp = Pointer + "." + Guid.NewGuid().ToString("N");
+        try
+        {
+            File.WriteAllText(tmp, stored);
+            File.Move(tmp, Pointer, true);
+        }
+        finally { File.Delete(tmp); }
+    }
+    private static Vault? Open(string? cli)
+    {
+        string app = AppContext.BaseDirectory;
+        Profile = Path.Combine(app, "Config");
+        if (cli != null)
+        {
+            // CLI tests run in a separate profile, including tests of the packed executable.
+            var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(cli))))[..16];
+            Profile = Path.Combine(Path.GetTempPath(), "RF4Hub-Sessions", key);
+            Writable(Profile);
+            return new Vault(cli);
+        }
+        bool readOnly = false;
+        try { Writable(Profile); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            readOnly = true;
+            var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(app.ToUpperInvariant())))[..16];
+            Profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RF4 Hub", "Instances", key);
+            Writable(Profile);
+        }
+        var legacy = Path.Combine(app, "workspace.txt");
+        var locator = File.Exists(Pointer) ? Pointer : File.Exists(legacy) ? legacy : null;
+        string? selected = DefaultRoot;
+        bool remember = false;
+        if (locator != null)
+        {
+            Disk.NoLinks(locator);
+            selected = Path.GetFullPath(File.ReadAllText(locator).Trim(), app);
+            if (!File.Exists(Path.Combine(selected, ".hub")))
+            {
+                if (!Interactive) throw new HubError("原资料库不可用。");
+                selected = ChooseLibrary("原资料库不可用，请重新定位。");
+                remember = true;
+            }
+        }
+        else if (readOnly)
+        {
+            if (!Interactive) throw new HubError("程序目录不可写。");
+            selected = ChooseLibrary("程序目录不可写。");
+            remember = true;
+        }
+        while (selected != null)
+        {
+            Vault store;
+            try { store = new Vault(selected); }
+            catch (Exception ex) when (Interactive && ex is IOException or UnauthorizedAccessException or HubError)
+            {
+                selected = ChooseLibrary(ex.Message);
+                remember = true;
+                continue;
+            }
+            try
+            {
+                if (remember) SaveLocation(store.Root);
+                return store;
+            }
+            catch { store.Dispose(); throw; }
+        }
+        return null;
+    }
+    [STAThread]
+    private static void Main(string[] args)
+    {
+        Startup.Start();
+        CheckStartup = args is ["--check-startup"] or ["--check-startup", "--workspace", _];
+        if (CheckStartup)
+            args = args[1..];
+        ApplicationConfiguration.Initialize();
+        try
+        {
+            string? cli = args.Length == 2 && args[0] == "--workspace" ? args[1] : null;
+            using var vault = Open(cli);
+            if (vault == null) return;
+            using var window = new HubForm(vault);
+            Application.Run(window);
+        }
+        catch (Exception ex)
+        {
+            Environment.ExitCode = 2;
+            if (CheckStartup || Environment.GetEnvironmentVariable("RF4HUB_UI_CHECK") == "1")
+                return;
+            MessageBox.Show("无法打开 RF4 Hub。\n" + ex.Message, "RF4 Hub", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+}

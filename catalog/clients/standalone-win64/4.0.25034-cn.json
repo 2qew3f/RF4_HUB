@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "platform": "standalone-win64",
+  "gameVersion": "4.0.25034",
+  "buildId": "cn-25034-65bf62963b34",
+  "review": "candidate",
+  "scope": "key-files",
+  "product": "rf4",
+  "fileCount": 206,
+  "payloadBytes": 44430806650,
+  "files": [
+    {
+      "path": "rf4_x64.exe",
+      "bytes": 681400,
+      "sha256": "f01d36ce2a140c1c2775deeb3fe47ea4fbecb59c995b89993fdaa25afcbc6bb4"
+    },
+    {
+      "path": "GameAssembly.dll",
+      "bytes": 90041160,
+      "sha256": "8a6d9e6c1375d03cbd215881bb2f1e92be3b4a8a34a990eb7c9f4a7379344971"
+    },
+    {
+      "path": "baselib.dll",
+      "bytes": 423864,
+      "sha256": "d26e5c3fe854dfbd7282eaa377e467c2fb7b15b8ca8d6f89a0d6e8a4ecfecfed"
+    },
+    {
+      "path": "UnityPlayer.dll",
+      "bytes": 31010232,
+      "sha256": "e0cde8d966676ce20b1aef5695b2cda5dbb3ec3e16e82beaa2b92d6dc41943fe"
+    },
+    {
+      "path": "UnityCrashHandler64.exe",
+      "bytes": 1185192,
+      "sha256": "a76ba1f83d325fd246b652395ce46b1f311e77e60cf4e23e9b16d0f24d24e94e"
+    },
+    {
+      "path": "rf4_x64_Data/boot.config",
+      "bytes": 181,
+      "sha256": "29926b49e1dd1c33fe53e2e176afe2e024b6d1c89d794c8e31f725382a1c44f7"
+    },
+    {
+      "path": "rf4_x64_Data/globalgamemanagers",
+      "bytes": 2581396,
+      "sha256": "ea2ba659d56d95daab0699c406ff848b92b32832c2b3c69c824a08f4412aa68b"
+    },
+    {
+      "path": "rf4_x64_Data/globalgamemanagers.assets",
+      "bytes": 992632,
+      "sha256": "33b8d37083c8a8a334ee0b730ed580e0f5679e905bd12f0777936d1cf1d48db7"
+    },
+    {
+      "path": "rf4_x64_Data/Plugins/x86_64/lib_burst_generated.dll",
+      "bytes": 756152,
+      "sha256": "7ea9be50381609105f55d57945de8df49851e2de889646b2868aab5bd33f9b35"
+    },
+    {
+      "path": "package.conf",
+      "bytes": 22728,
+      "sha256": "65bf62963b3469fd47a1e03288b8b5a3cb876be411e587f8f95820f193448c13"
+    }
+  ]
+}

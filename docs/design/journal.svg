@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 150" fill="none" stroke="#ffdc9d" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+<title>手写日志</title>
+<defs><radialGradient id="light"><stop stop-color="#ffad55" stop-opacity=".7"/><stop offset="1" stop-color="#ffad55" stop-opacity="0"/></radialGradient>
+<path id="fir" d="M0 0-10 31-4 28-16 52-9 48-20 72 0 68 21 72 9 46 16 51 4 28 10 31Z"/></defs>
+<g fill="#97cfc3" stroke="none" opacity=".73"><use href="#fir" transform="translate(68 20) scale(1.45)"/><use href="#fir" transform="translate(44 64) scale(.88)"/><use href="#fir" transform="translate(277 13) scale(1.57)"/><use href="#fir" transform="translate(300 48) scale(1.1)"/></g>
+<path opacity=".65" d="M95 24h9m-4-5v10m-3 8h2m36-25h6m-3-3v6M38 134h44m149 5h53m-30-12h54"/>
+<ellipse fill="url(#light)" stroke="none" cx="187" cy="92" rx="117" ry="74"/>
+<path fill="#955843" d="M81 62q47-19 92-2 40-24 88-16v76q-41-6-87 13-53-14-93-3Z"/><path fill="#edbe8a" d="M87 53q36-17 86 0 42-21 81-17v77q-42-4-81 14-44-13-86-5Z"/><path d="M173 53v74m-72-60q28-8 55 0m-55 10q28-8 55 0m-55 12q28-8 55 0m-55 11q18-5 37-3m55 10q23-11 44-9"/><path fill="#ac694b" d="M222 39v50l10-12 8 7V37Z"/><circle fill="#ffdc99" cx="201" cy="76" r="10"/>
+</svg>

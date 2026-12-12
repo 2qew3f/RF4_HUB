@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 150" fill="none" stroke="#ffdc9d" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+<title>灯塔守望</title>
+<defs><radialGradient id="light"><stop stop-color="#ffad55" stop-opacity=".7"/><stop offset="1" stop-color="#ffad55" stop-opacity="0"/></radialGradient>
+<path id="fir" d="M0 0-10 31-4 28-16 52-9 48-20 72 0 68 21 72 9 46 16 51 4 28 10 31Z"/></defs>
+<g fill="#97cfc3" stroke="none" opacity=".73"><use href="#fir" transform="translate(68 20) scale(1.45)"/><use href="#fir" transform="translate(44 64) scale(.88)"/><use href="#fir" transform="translate(277 13) scale(1.57)"/><use href="#fir" transform="translate(300 48) scale(1.1)"/></g>
+<path opacity=".65" d="M95 24h9m-4-5v10m-3 8h2m36-25h6m-3-3v6M38 134h44m149 5h53m-30-12h54"/>
+<ellipse fill="url(#light)" stroke="none" cx="187" cy="92" rx="117" ry="74"/>
+<path fill="#c88f6a" d="M169 124 181 61h32l12 63Z"/><path fill="#f4c787" d="m180 72 34-6 3 12-40 9zm-6 29 45-11 3 12-50 13Z"/><path fill="#fdcd73" d="M182 42h31v16h-31Z"/><path d="M174 61h47m-46-19 22-16 23 16m-23-18v-9m-7 29v13m13-12v12m-35-5-72 11m72-19-53-6m104 10 60-12m-57 18 44 9"/><path d="M113 130q33-22 53-13m62 3q19-3 42 10m-154 6h128M91 118h32m-45 6h21"/>
+</svg>

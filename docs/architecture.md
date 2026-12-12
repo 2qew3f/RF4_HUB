@@ -1,0 +1,115 @@
+# RF4 Hub 架构与维护边界
+
+Hub 使用 Windows Forms + WebView2，本机核心使用 .NET 10。页面、插图和样式均来自程序目录，Hub 自身无需本地 HTTP 服务。模拟器、OFCL、OFCM 使用各自的官方项目来源，Hub 仅编排本机离线环境。
+
+## 便携目录与外部资源
+
+每份程序独立使用 Config/library.txt，程序目录内记录相对路径。显式 --workspace、当前 Config 中的选择、开发用 workspace.txt 和程序旁 Library 依次生效。搬家后只在保留同一环境 ID 和标准后缀时更新登录路径。
+
+[链接模式](../core/LinkedAssets.cs)仅接收同一 NTFS 卷上完整核验的游戏资源。[切换存放方式](../core/ChangeStorage.cs) 校验大资源后更新原记录，保留引用，只释放无其他使用者的托管资源。资料库首次启用时升级到 schema 3，外部文件排除在托管池、供体和清理候选之外。连接前锁定源文件，解除时按卷及文件标识核对。中断后重新打开资料库时，活动环境重新锁定，离线环境解除链接。
+
+## 渠道和管理后台
+
+[独立版](../integrations/Standalone.cs) 使用已登记的 package.conf，逐项核对载荷。兼容的 Steam 目录也可作为来源，SteamSource 仅记录来源，部署只取清单中的本地游戏文件。启动与交接登录仍校验本地布局。旧 Steam 环境可以作为复制来源。最近游玩记录以进程启动时间为准，前 12 秒为启动阶段；过早退出时只对新近日志末尾做分类。
+
+[状态读取](../integrations/Controller.cs) 按需检查本机 OFCL 返回的客户端路径、区域、进程和后台就绪状态。独立[管理窗口](../app/AdminWindow.cs) 使用单独的私密浏览器配置，不注册 Hub 消息桥。使用社区原版页面。
+
+## 从界面跟到文件
+
+| 入口 | 负责什么 | 更改时一起检查 |
+| --- | --- | --- |
+| [Program](../app/Program.cs)、[HubForm](../app/HubForm.cs) | 资料库定位、窗口、进度、进程状态轮询 | 首次使用、切换资料库、不同 DPI、关闭窗口时的任务 |
+| [web](../app/web/) | 导航、创建和确认、Mod、诊断、存档及清理 | 纯净、仅客户端、仅服务端、双端四种组合 |
+| [Bridge](../app/Bridge.cs) | 校验消息源，限制操作、路径和链接，后台派发任务 | 路径经系统选择器确认，页面输入在核心重新检查 |
+| [Vault](../core/Vault.cs)、[Models](../core/Models.cs) | 独占写入、索引、变更日志、重启恢复 | 旧库兼容和提交失败路径 |
+| [Clients](../core/Clients.cs)、[SteamDepot](../integrations/SteamDepot.cs) | 关键哈希、构建证明、附加组件、外部登记 | 候选和已复核来源分开，外部原件只读 |
+| [SharedAssets](../core/SharedAssets.cs)、[Reuse](../core/Reuse.cs)、[Space](../core/Space.cs) | 写保护、文件复用、按物理标识去重 | NTFS 权限拒绝、链接失败、同长度不同内容 |
+| [Planning](../core/Planning.cs)、[Ofcm](../integrations/Ofcm.cs) | 方案、运行端、依赖、冲突、清单解析 | 试装与直接启用走同一规则 |
+| [Worlds](../core/Worlds.cs)、[Integrity](../core/Integrity.cs)、[Repair](../core/Repair.cs) | 新建、调整、撤销、检查、修复 | 可写数据与回滚目录边界 |
+| [Saves](../core/Saves.cs)、[Maintenance](../core/Maintenance.cs) | 停服复制、校验、按备份新建、引用与移除 | 数据库及 WAL、备份丢失、空间不足 |
+| [Community](../integrations/Community.cs)、[Build](../integrations/Build.cs) | 完整包、社区名录、锁定上游构建 | SHA-256、版本变动、可重试与离线使用 |
+| [Runtime](../integrations/Runtime.cs)、[Join](../integrations/Join.cs)、[Session](../integrations/Session.cs) | 社区进程归属、登录交接、最近一次协商 | 真实路径、端口占用、控制中心和登录器分工 |
+
+## 存档迁移
+
+[界面](../app/web/migration.js)默认选择 SQL。[角色迁入](../core/PlayerTransfer.cs)只替换允许的进度字段；[整服迁移](../core/SaveMigration.cs)使用临时库试迁。原地写入前确认目标并备份已有存档。只有「新建环境副本」计入额外环境的空间。变更时检查 [MigrationChecks](../tests/MigrationChecks.cs)。
+
+## 资料库布局
+
+相对的便携路径按程序所在位置解析。
+
+~~~text
+<library>/
+  .hub, .lock, library.json     格式标识、独占锁、已提交索引
+  bases/<id>/                  files/ + index.json
+  packages/<id>/               files/ + index.json
+  worlds/<id>/
+    client/                    游戏、可选客户端框架及 Mods/OFCM
+    client-files.json          快速检查使用的大小和时间记录
+    server/                    此环境的控制中心、登录器与本地服务
+      data/                    进度及关联文件
+      ofcm-mods/               增强服务端的扩展
+  saves/<id>/                  一份进度副本及校验记录
+  staging/<id>/                正在准备的新文件、切换记录及旧文件
+  recovery/<id>/               成功修复后留给玩家的原文件
+  downloads/                   SHA-256 命名的 ZIP 与断点
+  reports/                     本机检查结果和构建记录
+~~~
+
+环境名只用于界面。受管路径采用 GUID，所有包内相对路径都经 [Disk.Child](../core/Storage.cs) 检查。备份、搭配快照和待确认任务同样持有组件引用。删除登记只删除索引，删除受管环境要先确保存档处于可备份状态。
+
+## 文件变更与中断恢复
+
+- **新建**：先校验搭配、输入与可用空间，再到 staging 准备完整目录，最后改名并写索引。若在目录改名与索引写入之间断电，可能出现一份未登记目录。保留原件，在清点前不要直接删除。
+- **调整**：受管路径准备好后写 operation.json。逐项移走旧内容、换入新内容，最后把搭配快照与环境一起提交。出错时按相反顺序归位。重开时以索引中是否存在对应提交标识判断应回滚还是完成收尾。
+- **修复**：另建同一版本的完整树，备份标准存档，交换受管程序和配置，重新核对，保留旧目录在 recovery。数据库所在的 server/data 从头到尾留在原处。
+- **备份**：按目录和进程归属确认已停止，锁住标准进度集，确认 SQLite 文件头与文件集合稳定，复制并重读校验。备份为文件级副本，校验摘要判断内容一致性。恢复使用对应的原始搭配，在新目录再次核对。
+- **共享**：[资源池](../core/ResourcePool.cs) 按 SHA-256 和相对路径定位经清单核验、具备 NTFS 写保护的资源。索引格式 2 在启动前先记录使用环境，再用同卷改名将资源交给它；归还后才清空使用记录。每个文件可由这两个位置恢复。切换、修复和移除环境前先归还资源，所有进程退出后桌面端自动归还。程序、配置、存档和 Mod 始终独立。
+- **旧库升级**：先对照卷号和文件编号验证所有候选硬链接，确认后写入整理中标记并逐项集中，重开时续做。遇到未知的独立文件保留并停止。旧客户端会拒绝格式 2。维护者可用 `dotnet run --project tests -- compact <资料库路径>` 执行同一迁移并复查各环境。
+
+## 上游与启动交接
+
+社区正式版按发布记录、游戏适配版本、文件长度及 SHA-256 收录。首次使用的离线参考位于 [stable.json](../catalog/servers/stable.json)。下载中断保留 .part，若上游拒绝 Range 则重新获取。新版本可并存，现有环境继续引用原有摘要。
+
+增强版使用 [OFCM 服务端 Overlay](https://github.com/OpenFisherCommunity/OFCM/blob/main/docs/SERVER_OVERLAY.md) 的锁定提交。当前锁见 Build.cs；构建步骤在单独工作目录中完成，先核对补丁、执行 Go 测试，再编译。增强版和社区原版属于不同组件。升级锁时需一并复验 OFCM API、游戏版本、适配的完整包、协商正反例、数据库迁移副本与登录交接。
+
+1. 先排除已有游戏及端口冲突。核对当前环境的受管程序和本地回环地址。
+2. OFCL 的 launcher.exe 使用本环境 config.yaml 启动服务控制中心。等同一环境下的 gameserver 和 gateway 就绪，再交给随包的 join.exe。该登录器优先读取自己旁边的 join.json，Hub 在交接前绑定对应的游戏路径、本机连接和匹配的社区配置。
+3. 用户在 OFCL 完成登录。Hub 只观察进程路径和运行状态，真实游戏进程通过启动阶段后才更新最近游玩记录。关闭窗口和切图都不作为结束游戏的信号。OFCL 监督子进程及处理 Windows 全局设置。
+4. 客户端与服务端配置见 [Configuration](../integrations/Configuration.cs)。诊断按需读取最近 512 KiB 的 OFCM 日志，仅识别固定状态，不把原始日志放入分享文件。
+
+## 版本维护规则
+
+变更数据模型时，给新增字段提供旧库可用的默认值。若文件语义发生改变，应提升 schema、保留旧库并编写迁移验证。受管版本升级通过创建新环境完成。更新界面时同步维护[预览图](design/README.md)和[检查清单](acceptance.md)。
+
+## 按端切换
+
+客户端由 FrameworkId 决定，服务端由 ServerId 指向的包类型决定。KeepPureServer 是环境与搭配方案中的显式约束。切换仅在本地环境停服后提交；前端预览影响范围，Plan 复核锁定、版本及依赖。切换服务端限同一发行版本，复用或构建独立组件包，仅替换受管程序和配置；保留证书、账号、数据目录。Change 在交换日志的事务内复核新布局，失败回滚。
+
+随附名录来自 [社区索引](https://github.com/OpenFisherCommunity/OFCM/blob/main/community-mods/mods.json)，保留项目标识、作者与版本并简写介绍。刷新由用户发起。[发布包适配](../integrations/ModCatalog.cs) 限定作者仓库的发行附件并校验摘要、版本与标识。[组合包](../core/ModBundles.cs) 仅支持单个客户端清单及独立插件、工具子目录，检查路径归属和冲突。
+
+## 确认后准备
+
+新建和修改共用 Setup 草稿。@stock:、@enhanced、@client、@mod: 仅在预览中表达意图。PreviewInstall 结合已安装组件、离线来源和发布元数据生成步骤。创建、应用、排队前，Bridge 复核预览对应的库、环境和选择，Provision 准备缺项，将意图替换为真实包 ID，再按实际清单执行 CheckPlan。失败时保留已校验的组件，重试先刷新计划。环境文件仍由 Create 或 Change 分阶段写入。
+
+BuildTools.cs 固定工具包版本、长度和 SHA-256。优先使用标准安装目录中的 Git，缺少时获取 MinGit。默认获取私有 Go，解压到构建临时目录。中文（中国大陆）系统未设置 GOPROXY 时优先用 goproxy.cn，回退 proxy.golang.org，沿用上游 go.sum 校验。离线客户端包仅存于用户自己的资料库 components 目录。
+
+## 环境启停
+
+[Lifecycle.cs](../integrations/Lifecycle.cs) 在 OFCL 返回本环境路径和区域后，核对服务状态、进程 PID 和程序路径。针对纯净版 v0.1.13 和增强版 v0.1.13+5cdae93 的已有存档，仅当本次 seed 初始化报告未登记 ofcm_schema_migrations 时，调用控制中心的启动全部操作一次。其他初始化错误保留诊断，Hub 不改库表。关闭环境仅针对匹配目录下的游戏、登录器和控制中心；最后等待 OFCL 监督的服务退出，再归还资源。
+
+## 社区示例
+
+发布构建从锁定的 OFCM 源码生成三个样例压缩包，作为核心程序集的资源发布。ModCatalog 使用仓库地址、标识、版本、API 和运行端筛选随附资源。符合条件的条目从内嵌流提取，其他条目走作者发布页。两条路径都校验摘要，交给 ImportMod 核对清单后存入资料库。环境预览将随附项计为零下载，保留部署空间估算。
+
+## 运行异常与反馈
+
+[Diagnostics.cs](../integrations/Diagnostics.cs) 按环境服务进程的生命周期增量读取四份本地服务日志，以及本次游戏的 BepInEx 和 Unity 日志。Unity 日志由本机多个客户端共用，只有观测到本环境游戏启动时才读取，检测到其他游戏实例时跳过。每轮每个文件最多读取尾部 256 KiB，每次运行最多记录 32 组。高频相同异常合并，连续写盘至少间隔 15 秒，环境关闭时再收尾。
+
+每个环境在自己的 diagnostics.json 中保留最多三份异常摘要。分类器只输出预定义标记及匹配已启用 MOD 的结构化 ID；新增规则要覆盖缺少归属证据及敏感字段的反例。界面使用异常发生时的组件及 MOD 版本，按社区名录查询作者。玩家预览并复制单项摘要，或导出预览过的完整诊断报告。
+
+## 备份与快照的空间口径
+
+[Space.cs](../core/Space.cs) 在文件标识去重的同一轮扫描中，按磁盘分配字节统计备份目录（含校验索引）、当前进度、服务端自有备份、环境日志、修复保留目录和仅有历史引用的组件。各项均是资料库总量的一部分。读取不到分配信息时以文件长度估算。下一份备份使用存档源文件的逻辑长度，沿用 [Saves.cs](../core/Saves.cs) 的备份子目录排除规则。
+
+快照按逐条序列化的 UTF-8 字节数估算；它们属于 library.json，不能另加到核算总量。进度相同标记比较同一环境中备份时记录的文件摘要，不代替恢复前的完整性校验。数量提醒使用既有 KeepBackups 设置，旧值 0 对应默认 10 份。提醒不改变备份或恢复行为。

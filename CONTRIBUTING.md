@@ -6,6 +6,8 @@
 
 Windows x64、[global.json](global.json) 指定的 .NET 10 SDK、PowerShell 7.2+。桌面检查需要可交互的 Windows 桌面和 Edge WebView2。
 
+请安装 global.json 指定的精确版本。SDK 补丁版本会影响打包工具的依赖；升级 SDK 时请一并更新锁文件，并在 Windows 上验证还原和打包。
+
 ~~~powershell
 ./scripts/prepare-samples.ps1      # 开发版需要三个随附示例时运行，发布脚本自动执行
 ./scripts/check.ps1                 # 锁定还原、编译、合成数据回归

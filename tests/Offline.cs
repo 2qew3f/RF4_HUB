@@ -102,11 +102,82 @@ internal sealed class Offline
             !watcher.Saved(), "incremental grouped summary excludes private values and avoids duplicate notifications");
     }
 
+    private void CheckOfcmPackages()
+    {
+        const string game = "4.0.25034";
+        var dir = Combine(temp, "distribution");
+        var path = Combine(dir, "ofcm-package.json");
+        OfcmInventory Read() => OfcmInventory.Open(dir, game)!;
+        var host = Put(dir, "winhttp.dll", "host");
+        var tool = Put(dir, "tools/ofcm/ofcm.exe", "ignored");
+        Expect(Read() == null, "loose OFCM installation without inventory");
+        Disk.Write(path, new { schema = 1, target = "Sdk" });
+        using (var vault = new Vault(Combine(temp, "framework-test")))
+        {
+            try
+            {
+                vault.ImportFramework(dir, new());
+                throw new InvalidOperationException("SDK imported as framework");
+            }
+            catch (HubError e)
+            {
+                Expect(e.Message.Contains("SDK") && vault.State.Packages.Count == 0,
+                    "SDK identified before searching for runtime assemblies");
+            }
+        }
+
+        static object Entry(FileRecord file, string component) => new { file.Path, file.Bytes, file.Sha256, component };
+        void Write(object[] files, string mode = "local", string version = game) => Disk.Write(path, new
+        {
+            schema = 1, target = mode == "local" ? "Client" : "Staging", platform = "win-x64",
+            gameVersion = version, apiVersion = Vault.OfcmVersion, files,
+            framework = new { schema = 1, interop = mode, bepInExVersion = "6.0.0-be.793+dbc82f0", unityVersion = "2022.3.62f3" }
+        });
+        var runtime = Entry(host, "framework");
+        Write([runtime, Entry(tool, "playerTools")]);
+        Fails(() => Read(), "Client needs local interop");
+        var unity = Put(dir, "BepInEx/interop/UnityEngine.CoreModule.dll", "unity");
+        Fails(() => Read(), "incomplete local interop");
+        var gameDll = Put(dir, "BepInEx/interop/Assembly-CSharp.dll", "game");
+        var client = Read();
+        client.Verify([host, unity, gameDll]);
+        Fails(() => client.Verify([host, tool]), "player tool excluded from framework");
+        Fails(() => client.Verify([host with { Bytes = 42 }]), "wrong framework file size");
+        Fails(() => client.Verify([host with { Sha256 = tool.Sha256 }]), "modified framework file");
+        Fails(() => client.Verify([]), "missing indexed framework file");
+        Fails(() => client.Verify([host, host with { Path = "dotnet/extra.dll" }]), "unlisted framework file");
+        Write([runtime, Entry(unity, "interop"), Entry(gameDll, "interop")], "bundled");
+        var staged = Read();
+        staged.Verify([host, unity, gameDll]);
+        Fails(() => staged.Verify([host, unity]), "bundled interop must match inventory");
+        Write([runtime, Entry(tool, "framework")]);
+        Fails(() => Read(), "package cannot promote player tools to runtime");
+        Write([runtime, Entry(host with { Path = "WinHTTP.dll" }, "framework")]);
+        Fails(() => Read(), "case-insensitive duplicate");
+        Write([runtime, Entry(tool with { Path = "../other" }, "playerTools")]);
+        Fails(() => Read(), "inventory path outside package");
+        Write([runtime], version: "0.0.0");
+        Fails(() => Read(), "incompatible OFCM game version");
+        Write([runtime], "bundled");
+        Fails(() => Read(), "false bundled interop declaration");
+        Disk.Write(path, new
+        {
+            schema = 1, target = "Client", platform = "win-x64", gameVersion = game, apiVersion = Vault.OfcmVersion,
+            files = new[] { new { host.Path, host.Sha256 } }
+        });
+        var legacy = Read();
+        legacy.Verify([host, unity]);
+        Fails(() => legacy.Verify([host with { Sha256 = tool.Sha256 }]), "legacy inventory still checks hashes");
+        File.WriteAllText(path, "{");
+        Fails(() => Read(), "damaged OFCM inventory cannot fall back to loose import");
+    }
+
     public void Run()
     {
         Directory.CreateDirectory(temp);
         try
         {
+            CheckOfcmPackages();
             var appearance = Combine(temp, "appearance");
             using (var v = new Vault(appearance))
             {

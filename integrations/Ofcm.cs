@@ -41,7 +41,8 @@ public sealed partial class Vault
             Archives.Unpack(source, extract, work);
             source = extract;
         }
-        source = Archives.FindRoot(source, "BepInEx/core");
+        source = Archives.FindRoot(source, "BepInEx/core", "ofcm-package.json");
+        var inventory = OfcmInventory.Open(source, GameVersion);
         string folder = Combine(stage.Path, "record"), output = Combine(folder, "files");
         var list = new List<FileRecord>();
         void Add(string path)
@@ -49,15 +50,14 @@ public sealed partial class Vault
             var rel = Disk.Rel(source, path);
             list.Add(Disk.Transfer(path, Disk.Child(output, rel), rel, work, "导入 OFCM 运行库"));
         }
-        foreach (var rel in new[] { "BepInEx/core", "BepInEx/interop", "dotnet", "BepInEx/unity-libs" })
+        foreach (var rel in OfcmInventory.Directories)
         {
             var dir = Disk.Child(source, rel);
             if (Directory.Exists(dir))
                 foreach (var f in Disk.Files(dir))
                     Add(f);
         }
-        foreach (var rel in new[]{"winhttp.dll","doorstop_config.ini",".doorstop_version",
-            "BepInEx/plugins/OFCM/Rf4.Ofcm.Api.dll","BepInEx/plugins/OFCM/Rf4.Ofcm.BepInEx.dll","BepInEx/plugins/OFCM/Rf4.Ofcm.Core.dll"})
+        foreach (var rel in OfcmInventory.Files)
         {
             var path = Disk.Child(source, rel);
             if (File.Exists(path))
@@ -65,6 +65,7 @@ public sealed partial class Vault
             else
                 Require(rel == ".doorstop_version", "框架中缺少 " + rel);
         }
+        inventory?.Verify(list);
         foreach (var essential in new[] { "BepInEx/core/BepInEx.Unity.IL2CPP.dll", "BepInEx/interop/UnityEngine.CoreModule.dll", "dotnet/coreclr.dll" })
             Require(File.Exists(Disk.Child(output, essential)), "请提供带本地互操作组件的完整 OFCM 目录，缺少 " + essential);
         var actual = ApiVersion(Combine(output, "BepInEx/plugins/OFCM/Rf4.Ofcm.Api.dll"));

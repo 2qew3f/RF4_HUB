@@ -73,11 +73,14 @@ public sealed partial class Vault
             {
                 var local = Disk.Input(path);
                 if (build && InteropOnly(local)) return local;
-                if (MatchesClient(local, manual, build)) return local;
+                if (!manual && !MatchesClient(local, false, build)) continue;
+                OfcmInventory.Preview(local,GameVersion,build);
+                return local;
             }
             catch (Exception e) when (e is IOException or HubError or UnauthorizedAccessException or
                 InvalidDataException or ArgumentException or InvalidOperationException or BadImageFormatException)
             {
+                if (manual) throw e as HubError ?? new HubError("无法读取客户端运行库，请检查目录权限或 ZIP 是否完整。");
                 // An obsolete optional pack must not mask the next valid source.
             }
         }
@@ -136,7 +139,9 @@ public sealed partial class Vault
             Require(version == GameVersion, "当前版本缺少匹配的客户端增强组件。");
             var client = wantsClient ? Pick(s.ClientRevision) : null;
             var available = client == null ? InstalledClient(version) : Built("framework", client);
-            var path = available == null ? ClientSource(source, s.BaseId, wantsClient) : "";
+            var path = "";
+            try { if (available == null) path=ClientSource(source,s.BaseId,wantsClient); }
+            catch (HubError ex) { failures.Add(ex.Message); }
             if (InteropOnly(path))
             {
                 var cached = File.Exists(CachedTool(BepRuntime)) && new FileInfo(CachedTool(BepRuntime)).Length == BepRuntime.Bytes;
@@ -146,7 +151,7 @@ public sealed partial class Vault
             steps.Add(new(ClientIntent, "客户端 · MOD 增强版 " + OfcmVersion,
                 available != null ? "已就绪" : path.Length == 0 ? "缺少本地组件" :
                 wantsClient ? "下载源码并构建" : "复用本地组件", 0, path, Revision:client));
-            if (available == null && path.Length == 0)
+            if (available == null && path.Length == 0 && failures.Count==0)
                 failures.Add(string.IsNullOrWhiteSpace(source)
                     ? "客户端增强需要匹配的本机运行组件。可在这里指定已有增强客户端或离线包。"
                     : "所选客户端组件不完整或版本不匹配，请重新选择。");

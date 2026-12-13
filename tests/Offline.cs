@@ -148,6 +148,131 @@ internal sealed class Offline
         Expect(updates.Recent() == null, "expire update result");
     }
 
+    private void CheckOfcmPackages()
+    {
+        const string game = "4.0.25034";
+        var dir = Combine(temp, "distribution");
+        var path = Combine(dir, "ofcm-package.json");
+        OfcmInventory Read() => OfcmInventory.Open(dir, game)!;
+        var host = Put(dir, "winhttp.dll", "host");
+        var tool = Put(dir, "tools/ofcm/ofcm.exe", "ignored");
+        Expect(Read() == null, "loose OFCM installation without inventory");
+        Disk.Write(path, new { schema = 1, target = "Sdk" });
+        using (var vault = new Vault(Combine(temp, "framework-test")))
+        {
+            try
+            {
+                vault.ImportFramework(dir, new());
+                throw new InvalidOperationException("SDK imported as framework");
+            }
+            catch (HubError e)
+            {
+                Expect(e.Message.Contains("SDK") && vault.State.Packages.Count == 0,
+                    "SDK identified before searching for runtime assemblies");
+            }
+        }
+
+        static object Entry(FileRecord file, string component) => new { file.Path, file.Bytes, file.Sha256, component };
+        void Write(object[] files, string mode = "local", string version = game, string[]? requiredInterop = null) => Disk.Write(path, new
+        {
+            schema = 1, target = mode == "local" ? "Client" : "Staging", platform = "win-x64",
+            gameVersion = version, apiVersion = Vault.OfcmVersion, files,
+            framework = new { schema = 1, interop = mode, requiredInterop, bepInExVersion = "6.0.0-be.793+dbc82f0", unityVersion = "2022.3.62f3" }
+        });
+        var runtime = Entry(host, "framework");
+        string[] required = ["UnityEngine.CoreModule.dll", "Assembly-CSharp.dll", "Il2Cppmscorlib.dll"];
+        Write([runtime], requiredInterop: required);
+        var clientZip = Combine(temp, "public-client.zip");
+        ZipFile.CreateFromDirectory(dir, clientZip);
+        foreach (var source in new[] { dir, clientZip })
+        {
+            try
+            {
+                OfcmInventory.Preview(source, game);
+                throw new InvalidOperationException("Missing local interop was accepted");
+            }
+            catch (HubError e)
+            {
+                Expect(required.All(dll => e.Message.Contains("BepInEx/interop/" + dll)),
+                    "all missing interop paths in one preview for " + GetFileName(source));
+            }
+        }
+        Write([runtime, Entry(tool, "playerTools")]);
+        Fails(() => Read(), "Client needs local interop");
+        var unity = Put(dir, "BepInEx/interop/UnityEngine.CoreModule.dll", "unity");
+        Fails(() => Read(), "incomplete local interop");
+        var gameDll = Put(dir, "BepInEx/interop/Assembly-CSharp.dll", "game");
+        var client = Read();
+        client.Verify([host, unity, gameDll]);
+        Fails(() => client.Verify([host, tool]), "player tool excluded from framework");
+        Fails(() => client.Verify([host with { Bytes = 42 }]), "wrong framework file size");
+        Fails(() => client.Verify([host with { Sha256 = tool.Sha256 }]), "modified framework file");
+        Fails(() => client.Verify([]), "missing indexed framework file");
+        Fails(() => client.Verify([host, host with { Path = "dotnet/extra.dll" }]), "unlisted framework file");
+        Write([runtime, Entry(unity, "interop"), Entry(gameDll, "interop")], "bundled");
+        var staged = Read();
+        staged.Verify([host, unity, gameDll]);
+        Fails(() => staged.Verify([host, unity]), "bundled interop must match inventory");
+        Write([runtime, Entry(tool, "framework")]);
+        Fails(() => Read(), "package cannot promote player tools to runtime");
+        Write([runtime, Entry(host with { Path = "WinHTTP.dll" }, "framework")]);
+        Fails(() => Read(), "case-insensitive duplicate");
+        Write([runtime, Entry(tool with { Path = "../other" }, "playerTools")]);
+        Fails(() => Read(), "inventory path outside package");
+        Write([runtime], version: "0.0.0");
+        Fails(() => Read(), "incompatible OFCM game version");
+        Write([runtime], "bundled");
+        Fails(() => Read(), "false bundled interop declaration");
+        Disk.Write(path, new
+        {
+            schema = 1, target = "Client", platform = "win-x64", gameVersion = game, apiVersion = Vault.OfcmVersion,
+            files = new[] { new { host.Path, host.Sha256 } }
+        });
+        var legacy = Read();
+        legacy.Verify([host, unity]);
+        Fails(() => legacy.Verify([host with { Sha256 = tool.Sha256 }]), "legacy inventory still checks hashes");
+        Write([runtime], requiredInterop: ["../unexpected.dll"]);
+        Fails(() => Read(), "reject paths in interop requirements");
+        Write([runtime], requiredInterop: ["Il2Cppmscorlib.dll"]);
+        Fails(() => Read(), "additional local interop is required");
+        var incomplete = Combine(temp, "incomplete.zip");
+        ZipFile.CreateFromDirectory(dir, incomplete, CompressionLevel.Fastest, true);
+        Fails(() => OfcmInventory.Preview(incomplete, game), "incomplete wrapped ZIP");
+        Put(dir, "BepInEx/interop/Il2Cppmscorlib.dll", "interop");
+        Fails(() => OfcmInventory.Preview(dir, game), "incomplete framework directory");
+        foreach (var file in OfcmInventory.Essential.Concat(OfcmInventory.Files))
+            if (!File.Exists(Disk.Child(dir, file))) Put(dir, file, "stub");
+        Fails(() => OfcmInventory.Preview(dir, game), "required files must be indexed");
+        var entries = OfcmInventory.Essential.Concat(OfcmInventory.Files).Where(p => !p.StartsWith("BepInEx/interop/"))
+            .Select(p => Entry(Put(dir, p, "stub"), "framework")).ToArray();
+        Write(entries, requiredInterop: ["Il2Cppmscorlib.dll"]);
+        OfcmInventory.Preview(dir, game);
+        var complete = Combine(temp, "complete.zip");
+        ZipFile.CreateFromDirectory(dir, complete, CompressionLevel.Fastest, true);
+        OfcmInventory.Preview(complete, game);
+        Write([runtime, Entry(unity, "interop"), Entry(gameDll, "interop")], "bundled", requiredInterop: ["Il2Cppmscorlib.dll"]);
+        Fails(() => Read(), "bundled requirements must also be indexed");
+        Disk.Write(path, new { schema = 1, target = "Sdk" });
+        var sdk = Combine(temp, "sdk.zip");
+        ZipFile.CreateFromDirectory(dir, sdk);
+        using (var vault = new Vault(Combine(temp, "preview-library")))
+        {
+            var setup = Prepare(vault) with { FrameworkId = Vault.ClientIntent };
+            vault.State.Packages.RemoveAll(p => p.Kind == "framework");
+            ChangeSet Preview(string input) => vault.PreviewInstall(setup, null, input, new()).GetAwaiter().GetResult();
+            var before = vault.State.Packages.Count;
+            Expect(Preview(sdk).Blocks.Any(x => x.Contains("SDK")), "preview blocks SDK selection");
+            Expect(Preview(incomplete).Blocks.Any(x => x.Contains("Il2Cppmscorlib.dll")), "preview names missing interop");
+            Expect(Preview(complete).Blocks.Count == 0 && vault.State.Packages.Count == before,
+                "preview reads wrapped ZIP without importing");
+            var broken = Combine(temp, "broken.zip");
+            File.WriteAllText(broken, "not a zip");
+            Expect(Preview(broken).Blocks.Count > 0, "bad archive produces preview block");
+        }
+        File.WriteAllText(path, "{");
+        Fails(() => Read(), "damaged OFCM inventory cannot fall back to loose import");
+    }
+
     public void Run()
     {
         Directory.CreateDirectory(temp);
@@ -207,6 +332,7 @@ internal sealed class Offline
             Expect(EnvironmentActions.Resolve(world, game, true, live) is { Current: true, Primary: "login", Panel: true } &&
                 EnvironmentActions.Resolve(world with { Id = "b" }, game, true, live) is { Current: false, Primary: "blocked" },
                 "only the running environment can offer login and stop");
+            CheckOfcmPackages();
             CheckHubReleases();
             DiagnosticChecks();
             ArchiveChecks();

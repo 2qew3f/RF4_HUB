@@ -52,7 +52,8 @@ public sealed partial class Vault
             Archives.Unpack(source, extract, work);
             source = extract;
         }
-        source = Archives.FindRoot(source, "BepInEx/core");
+        source = Archives.FindRoot(source, "BepInEx/core", "ofcm-package.json");
+        var inventory=OfcmInventory.Open(source,GameVersion);
         string folder = Combine(stage.Path, "record"), output = Combine(folder, "files");
         var list = new List<FileRecord>();
         void Add(string path)
@@ -60,23 +61,32 @@ public sealed partial class Vault
             var rel = Disk.Rel(source, path);
             list.Add(Disk.Transfer(path, Disk.Child(output, rel), rel, work, "导入 OFCM 运行库"));
         }
-        foreach (var rel in new[] { "BepInEx/core", "BepInEx/interop", "dotnet", "BepInEx/unity-libs" })
+        foreach (var rel in OfcmInventory.Directories)
         {
             var dir = Disk.Child(source, rel);
             if (Directory.Exists(dir))
                 foreach (var f in Disk.Files(dir))
                     Add(f);
         }
-        foreach (var rel in BootstrapFiles.Append(".doorstop_version"))
+        foreach (var rel in OfcmInventory.Files)
         {
-            if (buildSource != null && rel.StartsWith("BepInEx/")) continue;
+            if (buildSource != null && inventory == null && rel.StartsWith("BepInEx/")) continue;
             var path = Disk.Child(source, rel);
             if (File.Exists(path))
                 Add(path);
             else
                 Require(rel == ".doorstop_version", "框架中缺少 " + rel);
         }
-        foreach (var essential in RuntimeFiles)
+        inventory?.Verify(list);
+        if (inventory!=null && buildSource!=null)
+        {
+            foreach(var f in list.Where(f=>f.Path.StartsWith("BepInEx/plugins/")).ToArray())
+            {
+                File.Delete(Disk.Child(output,f.Path));
+                list.Remove(f);
+            }
+        }
+        foreach (var essential in OfcmInventory.Essential)
             Require(File.Exists(Disk.Child(output, essential)), "请提供带本地互操作组件的完整 OFCM 目录，缺少 " + essential);
         if (buildSource != null)
         {

@@ -4,9 +4,8 @@ namespace Rf4Hub;
 
 internal static class Archives
 {
-    public static void Unpack(string path, string dest, Work work, long max = 2L << 30, int maxEntries = 12000)
+    internal static long CheckEntries(ZipArchive archive, string dest, long max = 2L << 30, int maxEntries = 12000)
     {
-        using var archive = ZipFile.OpenRead(path);
         Require(archive.Entries.Count > 0 && archive.Entries.Count <= maxEntries, "压缩包文件数量不受支持。");
         long total = 0;
         var names = new HashSet<string>(CI);
@@ -19,6 +18,12 @@ internal static class Archives
                 (entry.ExternalAttributes & (int)FileAttributes.ReparsePoint) == 0 &&
                 names.Add(Disk.Child(dest, name)), "压缩包包含链接或重复文件。");
         }
+        return total;
+    }
+    public static void Unpack(string path, string dest, Work work, long max = 2L << 30, int maxEntries = 12000)
+    {
+        using var archive = ZipFile.OpenRead(path);
+        var total = CheckEntries(archive, dest, max, maxEntries);
         Directory.CreateDirectory(dest);
         Disk.Space(dest, total);
         var buffer = new byte[131072];
@@ -42,9 +47,10 @@ internal static class Archives
             Require(copied == entry.Length, "压缩包内容不完整。");
         }
     }
-    public static string FindRoot(string source, string marker)
+    public static string FindRoot(string source, string marker, string? alternative = null)
     {
-        bool Found(string dir) => Path.Exists(Disk.Child(dir, marker));
+        bool Found(string dir) => Path.Exists(Disk.Child(dir, marker)) ||
+            (alternative != null && File.Exists(Disk.Child(dir, alternative)));
         if (Found(source))
             return source;
         var choices = Directory.EnumerateDirectories(source).Where(x =>

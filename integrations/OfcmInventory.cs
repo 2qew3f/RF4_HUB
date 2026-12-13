@@ -1,0 +1,182 @@
+using System.IO.Compression;
+
+namespace Rf4Hub;
+
+// The package can describe files, but only this local list can select them for import.
+internal sealed class OfcmInventory
+{
+    private static readonly string[] Interop = ["BepInEx/interop", "BepInEx/unity-libs"];
+    internal static readonly string[] Directories = ["BepInEx/core", "dotnet", .. Interop];
+    internal static readonly string[] Files = ["winhttp.dll", "doorstop_config.ini", ".doorstop_version",
+        "BepInEx/plugins/OFCM/Rf4.Ofcm.Api.dll", "BepInEx/plugins/OFCM/Rf4.Ofcm.BepInEx.dll",
+        "BepInEx/plugins/OFCM/Rf4.Ofcm.Core.dll"];
+
+    private const string InventoryName = "ofcm-package.json";
+    internal static readonly string[] Essential = ["BepInEx/core/BepInEx.Unity.IL2CPP.dll",
+        "BepInEx/interop/UnityEngine.CoreModule.dll", "dotnet/coreclr.dll"];
+    private sealed record Framework(int Schema, string BepInExVersion, string UnityVersion, string Interop,
+        string[]? RequiredInterop);
+    private sealed record Entry(string Path, string Sha256, long? Bytes, string? Component);
+    private sealed record Manifest(int Schema, string Target, string Platform, string ApiVersion, string GameVersion,
+        Framework? Framework, Entry[] Files);
+
+    private readonly Dictionary<string, Entry> expected = new(CI);
+    private readonly bool local;
+
+    private static bool Under(string path, string[] dirs) =>
+        dirs.Any(dir => path.StartsWith(dir + "/", StringComparison.OrdinalIgnoreCase));
+
+    internal static OfcmInventory? Open(string source, string gameVersion)
+    {
+        var path = Combine(source, InventoryName);
+        if (!File.Exists(path)) return null;
+        Disk.NoLinks(path);
+        using var input = File.OpenRead(path);
+        return Read(source, input, input.Length, gameVersion, p => File.Exists(Disk.Child(source, p)));
+    }
+
+    private static OfcmInventory Read(string source, Stream stream, long length, string gameVersion, Func<string, bool> exists)
+    {
+        Require(length is > 0 and <= 4 * 1024 * 1024, "OFCM 清单大小异常。");
+        var bytes = new byte[(int)length];
+        stream.ReadExactly(bytes);
+        Require(stream.ReadByte() == -1, "OFCM 清单长度不符。");
+        try
+        {
+            using var input = new MemoryStream(bytes, writable: false);
+            var data = JsonSerializer.Deserialize<Manifest>(input, Disk.Json) ?? throw new JsonException();
+            return new OfcmInventory(source, data, gameVersion, exists);
+        }
+        catch (JsonException)
+        {
+            throw new HubError("无法解析 ofcm-package.json，请重新选择完整的 OFCM 运行库。");
+        }
+    }
+
+    private OfcmInventory(string source, Manifest data, string gameVersion, Func<string, bool> exists)
+    {
+        Require(data.Schema == 1, "不支持此 OFCM 包清单版本。");
+        Require(!CI.Equals(data.Target, "Sdk"), "OFCM SDK 用于开发 MOD。请选择带本地互操作组件的客户端运行库。");
+        Require((CI.Equals(data.Target, "Client") || CI.Equals(data.Target, "Staging")) &&
+            data.Platform == "win-x64", "需要 Windows x64 的 OFCM 客户端运行库。");
+        Require(data.ApiVersion == Vault.OfcmVersion && data.GameVersion == gameVersion,
+            $"需要匹配的游戏和框架版本（RF4 {gameVersion} / OFCM {Vault.OfcmVersion}）");
+        if (data.Framework is { } fw)
+        {
+            Require(fw.Schema == 1 && fw.Interop is "local" or "bundled" &&
+                (fw.Interop == "local" || CI.Equals(data.Target, "Staging")), "无效的 OFCM 框架清单。");
+            Require(fw.UnityVersion == "2022.3.62f3" && fw.BepInExVersion == "6.0.0-be.793+dbc82f0",
+                "此 OFCM 包使用的 Unity 或 BepInEx 版本与当前环境不兼容。");
+        }
+        Require(data.Files is { Length: > 0 }, "OFCM 包缺少文件清单。");
+        var seen = new HashSet<string>(CI);
+        foreach (var entry in data.Files)
+        {
+            Require(entry != null && !string.IsNullOrEmpty(entry.Path) && !entry.Path.Contains('\\') &&
+                seen.Add(entry.Path), "OFCM 文件路径无效或重复。");
+            Disk.Child(source, entry.Path);
+            var role = Under(entry.Path, Interop) ? "interop" :
+                Under(entry.Path, Directories) || Files.Contains(entry.Path, CI) ? "framework" : null;
+            if (data.Framework != null)
+                Require(entry.Bytes >= 0 && !string.IsNullOrEmpty(entry.Component) &&
+                    (role != null ? entry.Component == role : entry.Component is not ("framework" or "interop")),
+                    "OFCM 文件分类或大小无效：" + entry.Path);
+            else
+                Require(entry.Component == null, "OFCM 包缺少框架声明。");
+            if (role == null) continue;
+            Require(entry.Sha256 is { Length: 64 } && entry.Sha256.All(char.IsAsciiHexDigit),
+                "OFCM 文件摘要无效：" + entry.Path);
+            expected.Add(entry.Path, entry);
+        }
+        // Older schema 1 inventories have only paths and hashes.
+        var bundled = expected.Keys.Any(p => Under(p, Interop));
+        local = !bundled;
+        if (data.Framework is { } framework)
+        {
+            Require(framework.Interop == (bundled ? "bundled" : "local"), "OFCM 互操作组件与清单声明不符。");
+            var required = new HashSet<string>(CI) { "UnityEngine.CoreModule.dll", "Assembly-CSharp.dll" };
+            if (framework.RequiredInterop is { } declared)
+            {
+                Require(declared.Length is > 0 and <= 256, "OFCM 互操作组件列表无效。");
+                foreach (var name in declared)
+                {
+                    Require(!string.IsNullOrWhiteSpace(name) && name.Length > 4 && name == GetFileName(name) &&
+                        name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase), "OFCM 互操作组件文件名无效。");
+                    Disk.Child(source, name);
+                    required.Add(name);
+                }
+            }
+            var missing = required.Select(dll => "BepInEx/interop/" + dll)
+                .Where(path => local ? !exists(path) : !expected.ContainsKey(path)).Order(CI).ToArray();
+            if (missing.Length > 0)
+            {
+                var paths = string.Join(", ", missing);
+                throw new HubError(local
+                    ? "该 OFCM 包需要本地互操作组件。请补齐 " + paths + " 后选择完整的客户端目录。"
+                    : "OFCM 框架清单缺少 " + paths);
+            }
+        }
+    }
+
+    // Preview reads the ZIP directory and at most one bounded manifest. Import still verifies
+    // copied bytes, assembly metadata and the loader entry point before committing anything.
+    internal static void Preview(string source, string gameVersion, bool compile = false)
+    {
+        void Check(Func<string, bool> exists, OfcmInventory? inventory)
+        {
+            foreach (var file in Essential.Concat(compile && inventory==null ? Files.Take(2) : Files).Where(p => p != ".doorstop_version"))
+            {
+                Require(exists(file), "客户端运行库缺少 " + file);
+                if (inventory != null && !(inventory.local && Under(file, Interop)))
+                    Require(inventory.expected.ContainsKey(file), "OFCM 清单未列出必需文件：" + file);
+            }
+            if (inventory != null)
+                foreach (var file in inventory.expected.Keys)
+                    Require(exists(file), "缺少 OFCM 清单中的文件：" + file);
+        }
+        if (Directory.Exists(source))
+        {
+            var root = Archives.FindRoot(source, "BepInEx/core", InventoryName);
+            Check(p => File.Exists(Disk.Child(root, p)), Open(root, gameVersion));
+            return;
+        }
+
+        using var zip = ZipFile.OpenRead(source);
+        Archives.CheckEntries(zip, source);
+        var entries = zip.Entries.Where(e => e.Name.Length > 0 && !e.FullName.EndsWith('\\'))
+            .ToDictionary(e => e.FullName.Replace('\\', '/'), CI);
+        var roots = new HashSet<string>(CI);
+        foreach (var name in entries.Keys)
+        {
+            var slash = name.IndexOf('/');
+            if (Marker(name)) roots.Add("");
+            else if (slash >= 0 && Marker(name[(slash + 1)..])) roots.Add(name[..(slash + 1)]);
+        }
+        static bool Marker(string name) => CI.Equals(name, InventoryName) ||
+            name.StartsWith("BepInEx/core/", StringComparison.OrdinalIgnoreCase);
+        Require(roots.Contains("") || roots.Count == 1, "请选择只包含一个 OFCM 运行库的 ZIP。");
+        var prefix = roots.Contains("") ? "" : roots.Single();
+        bool Contains(string path) => entries.ContainsKey(prefix + path);
+        OfcmInventory? inventory = null;
+        if (entries.TryGetValue(prefix + InventoryName, out var entry))
+        {
+            using var stream = entry.Open();
+            inventory = Read(source, stream, entry.Length, gameVersion, Contains);
+        }
+        Check(Contains, inventory);
+    }
+
+    internal void Verify(IEnumerable<FileRecord> copied)
+    {
+        var remaining = new HashSet<string>(expected.Keys, CI);
+        foreach (var file in copied)
+        {
+            if (local && Under(file.Path, Interop)) continue;
+            Require(remaining.Remove(file.Path), "发现 OFCM 清单外的运行库文件：" + file.Path);
+            var entry = expected[file.Path];
+            Require((entry.Bytes == null || entry.Bytes == file.Bytes) && CI.Equals(entry.Sha256, file.Sha256),
+                "OFCM 运行库文件与清单不符：" + file.Path);
+        }
+        Require(remaining.Count == 0, "缺少 OFCM 清单中的文件：" + remaining.FirstOrDefault());
+    }
+}

@@ -42,9 +42,10 @@ internal static class Archives
             Require(copied == entry.Length, "压缩包内容不完整。");
         }
     }
-    public static string FindRoot(string source, string marker)
+    public static string FindRoot(string source, string marker, string? alternative = null)
     {
-        bool Found(string dir) => Path.Exists(Disk.Child(dir, marker));
+        bool Found(string dir) => Path.Exists(Disk.Child(dir, marker)) ||
+            (alternative != null && File.Exists(Disk.Child(dir, alternative)));
         if (Found(source))
             return source;
         var choices = Directory.EnumerateDirectories(source).Where(x =>

@@ -6,11 +6,13 @@
 
 [使用指南](docs/guide.md) · [参与维护](CONTRIBUTING.md) · [项目结构](docs/architecture.md) · [制作主题](docs/free-themes.md) · [发布检查](docs/acceptance.md)
 
+**[下载便携版](https://github.com/OpenFisherCommunity/RF4_HUB/releases)** · [0.4.2 更新内容与旧版升级步骤](docs/releases/0.4.2.md)
+
 ## 第一次游玩
 
 需要 Windows 10/11 x64、WebView2 和自备的 RF4 **4.0.25034** 游戏文件。首次准备本地服务或下载组件时需要联网。
 
-1. 将 Windows x64 便携包完整解压到可写目录，打开 `RF4Hub.exe`。
+1. 将发布页中的 `RF4-Hub-vX.Y.Z-win-x64.zip` 完整解压到可写目录，打开 `RF4Hub.exe`。
 2. 选择 Steam 的 `RussianFishing4` 或独立版的 `Game` 目录。核对版本和预计占用，确认导入。
 3. 新建环境。初次体验可直接选纯净版。确认预览后，Hub 会准备所需组件。启动环境，在社区登录器中登录本地服务。
 
@@ -25,7 +27,7 @@
 | 节省磁盘空间 | 在「资料库」查看共享资源和备份占用。同一 NTFS 卷可按提示链接原目录。 |
 | 更换语言或配色 | 右上角切换中文、English、Français、Русский；「设置与帮助」提供七套普通主题和十套[自由主题](docs/theme-review.md)。 |
 
-在「设置与帮助 → 帮助与关于 → Hub 更新」立即更新或开启退出时自动更新。私测可选择本地 ZIP 和配套校验文件。详见[使用指南](docs/guide.md)。
+从 0.4.2 起，可在「设置与帮助 → 帮助与关于 → Hub 更新」手动检查或开启退出时自动更新。私有仓库请使用本地 ZIP 和配套校验文件。详见[使用指南](docs/guide.md)。
 
 ## 制作自己的界面
 

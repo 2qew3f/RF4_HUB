@@ -33,7 +33,7 @@ Hub 使用 Windows Forms + WebView2，本机核心使用 .NET 10。页面、插�
 | 入口 | 负责什么 | 更改时一起检查 |
 | --- | --- | --- |
 | [Program](../app/Program.cs)、[HubForm](../app/HubForm.cs) | 资料库定位、窗口、进度、进程状态轮询 | 首次使用、切换资料库、不同 DPI、关闭窗口时的任务 |
-| [web](../frontend/) | 导航、创建和确认、Mod、诊断、存档及清理 | 纯净、仅客户端、仅服务端、双端四种组合 |
+| [frontend](../frontend/) | 导航、创建和确认、Mod、诊断、存档及清理 | 纯净、仅客户端、仅服务端、双端四种组合 |
 | [Bridge](../app/Bridge.cs) | 校验消息源，限制路径和链接，向会话派发任务 | 路径经系统选择器确认，页面输入在核心重新检查 |
 | [Vault](../core/Vault.cs)、[Models](../core/Models.cs) | 独占写入、索引、变更日志、重启恢复 | 旧库兼容和提交失败路径 |
 | [Clients](../core/Clients.cs)、[SteamDepot](../integrations/SteamDepot.cs) | 关键哈希、构建证明、附加组件、外部登记 | 候选和已复核来源分开，外部原件只读 |
@@ -85,7 +85,7 @@ Hub 使用 Windows Forms + WebView2，本机核心使用 .NET 10。页面、插�
 
 [HubUpdates](../integrations/HubUpdates.cs) 独立于服务端目录和环境任务。通过 [GitHub Releases API](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) 匿名读取社区仓库最新正式版，按三段数字比较版本。只有新版的 `RF4-Hub-vX.Y.Z-win-x64.zip` 上传完成才提示可更新。发布时手动上传 ZIP 与同名 `.zip.sha256`，版本号应高于已分发版本。
 
-启动检查受资料库偏好 `CheckUpdates` 控制。结果按当前 Hub 版本缓存在 `Config/hub-update.json`，包含状态、版本和时间。手动检查跳过缓存。仓库不可见、限流或离线均独立提示。`InstallUpdates` 与启动检查同时开启时，后台准备新版，环境空闲且正常关闭时安装。
+启动检查受资料库偏好 `CheckUpdates` 控制。结果按当前 Hub 版本缓存在 `Config/hub-update.json`，包含状态、版本、时间、包大小及发布源提供的摘要。手动检查跳过缓存。若已准备的包与新查询的版本或摘要不符，Hub 会取消待安装的更新。仓库不可见、限流或离线均独立提示。`InstallUpdates` 与启动检查同时开启时，后台准备新版，环境空闲且正常关闭时安装。
 
 [下载器](../integrations/UpdateDownload.cs) 重新查询正式版，按仓库和版本构造下载地址，使用 GitHub [发布资产摘要](https://docs.github.com/en/rest/releases/assets) 或同版校验文件核对 SHA-256。私测用系统文件选择框指定可信 ZIP，读取同目录下的 `.zip.sha256`。校验和用于检查内容完整性；请通过可信渠道取得离线包和校验文件。
 

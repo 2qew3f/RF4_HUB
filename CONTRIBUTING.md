@@ -16,7 +16,7 @@ dotnet run --project app -- --workspace "D:\Hub Dev\My Library"
 ./scripts/build.ps1 -SelfTest       # 生成程序、ZIP、SHA-256 并复验发布版
 ~~~
 
-首次运行时选择空目录。测试目录和分发包写在 artifacts/ 与 dist/。发布脚本从新建的暂存目录取文件，本机 workspace.txt 仅用于定位本地测试资料库。Windows CI 只执行离线回归与打包，实际游戏和个人资料在本机验收。
+首次运行时选择空目录。测试目录和分发包写在 artifacts/ 与 dist/。发布脚本从新建的暂存目录取文件，本机 workspace.txt 仅用于定位本地测试资料库。Windows 工作流启用后只做检查和打包。Release 由维护者[手动发布](docs/acceptance.md)，工作流关闭时在本地执行同样的检查。
 
 ## 可选集成检查
 
@@ -36,11 +36,20 @@ dotnet run --project tests -- bench $library dist/RF4-Hub/RF4Hub.exe
 - replica、ui、bench 对应单独的本机联调。它们在同卷建临时资料库，按已锁定的组件重新创建环境，结束后清理。需要支持受保护硬链接的 NTFS 和足够磁盘空间。replica 使用真实社区程序、临时端口和新建的测试存档。ui 使用调试版，通过界面执行变更和撤销。bench 使用发布版，补齐十套环境并连续启动五次。
 - 按上游锁准备增强模拟器工作目录、双端 Remote Shop 测试环境后，可执行 `./scripts/check-overlay.ps1 -Simulator <增强工作目录> -World <双端环境目录> -Go <go.exe>`。测试通过 Go overlay 加载，数据库和身份在测试内创建。
 
+### 复验客户端增强构建
+
+在独立测试目录内，分别用完整运行库 ZIP 和同一游戏版本的互操作目录验证。测试库目录名须以 `hub-check-` 开头；第二条命令会查询上游版本。每条命令都验证重复构建能否复用本地结果。
+
+~~~powershell
+dotnet run --project tests -- build-client-check 'D:\Hub QA\hub-check-zip' 'D:\Hub QA\client.zip' 82389e5b5248c7a5b8c7a4e35cae099238defd4f
+dotnet run --project tests -- build-client-check 'D:\Hub QA\hub-check-interop' 'D:\Hub QA\BepInEx\interop' latest
+~~~
+
 ## 界面与翻译
 
 界面文字通过 `tr` 读取，[词表](frontend/translations.js) 以中文原文为键。同步更新英文、法文和俄文，保留变量和用户输入；检查[宽窄窗口及插画](docs/design/README.md)。
 
-内置主题共用页面和操作。请在功能模块中改一次，再切换浅色与深色检查。新增配色从 [appearance.json](catalog/appearance.json) 进入，不必复制页面。自由主题参考 [API 4](docs/free-themes.md)。修改主题接口时用 Node.js 运行：
+内置主题共用页面和操作。请在功能模块中改一次，再切换浅色与深色检查。新增配色从 [appearance.json](catalog/appearance.json) 进入，不必复制页面。自由主题参考 [API 4](docs/free-themes.md)。修改主题接口时用 Node.js 22+ 运行：
 
 ```powershell
 node tests/FreeThemes.cjs

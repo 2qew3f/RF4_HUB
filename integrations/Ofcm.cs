@@ -66,7 +66,7 @@ public sealed partial class Vault
                 Require(rel == ".doorstop_version", "框架中缺少 " + rel);
         }
         inventory?.Verify(list);
-        foreach (var essential in new[] { "BepInEx/core/BepInEx.Unity.IL2CPP.dll", "BepInEx/interop/UnityEngine.CoreModule.dll", "dotnet/coreclr.dll" })
+        foreach (var essential in OfcmInventory.Essential)
             Require(File.Exists(Disk.Child(output, essential)), "请提供带本地互操作组件的完整 OFCM 目录，缺少 " + essential);
         var actual = ApiVersion(Combine(output, "BepInEx/plugins/OFCM/Rf4.Ofcm.Api.dll"));
         Require(actual == OfcmVersion, "此版本支持 OFCM " + OfcmVersion + "，所选接口为 " + actual + "。");

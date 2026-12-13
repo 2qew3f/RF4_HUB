@@ -68,12 +68,27 @@ public sealed partial class Vault
         {
             Require(version == GameVersion, "当前版本缺少匹配的客户端增强组件。");
             var available = State.Packages.Find(p => p.Kind == "framework" && p.GameVersion == version && p.Version == OfcmVersion);
-            var path = available == null ? ClientSource(source) : "";
+            var path = "";
+            if (available == null)
+            {
+                work.Token.ThrowIfCancellationRequested();
+                try
+                {
+                    path = ClientSource(source);
+                    if (path.Length == 0)
+                        failures.Add("客户端增强需要匹配的本机运行组件。可在这里指定已有增强客户端或离线包。");
+                    else
+                        OfcmInventory.Preview(path, version);
+                }
+                catch (Exception e) when (e is HubError or IOException or InvalidDataException or UnauthorizedAccessException)
+                {
+                    path = "";
+                    failures.Add(e is HubError ? e.Message : "无法读取客户端运行库，请检查目录权限或 ZIP 是否完整。");
+                }
+            }
             virtuals[ClientIntent] = available ?? Stub(ClientIntent, "framework", "客户端 MOD 增强版", OfcmVersion, 128L << 20);
             steps.Add(new(ClientIntent, "客户端 · MOD 增强版 " + OfcmVersion,
                 available != null ? "已就绪" : path.Length > 0 ? "复用本地组件" : "缺少本地组件", 0, path));
-            if (available == null && path.Length == 0)
-                failures.Add("客户端增强需要匹配的本机运行组件。可在这里指定已有增强客户端或离线包。");
         }
         if (s.ServerId.StartsWith(StockIntent, StringComparison.Ordinal))
             Stock(s.ServerId[StockIntent.Length..]);

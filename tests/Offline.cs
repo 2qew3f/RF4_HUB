@@ -127,13 +127,30 @@ internal sealed class Offline
         }
 
         static object Entry(FileRecord file, string component) => new { file.Path, file.Bytes, file.Sha256, component };
-        void Write(object[] files, string mode = "local", string version = game) => Disk.Write(path, new
+        void Write(object[] files, string mode = "local", string version = game, string[]? requiredInterop = null) => Disk.Write(path, new
         {
             schema = 1, target = mode == "local" ? "Client" : "Staging", platform = "win-x64",
             gameVersion = version, apiVersion = Vault.OfcmVersion, files,
-            framework = new { schema = 1, interop = mode, bepInExVersion = "6.0.0-be.793+dbc82f0", unityVersion = "2022.3.62f3" }
+            framework = new { schema = 1, interop = mode, requiredInterop, bepInExVersion = "6.0.0-be.793+dbc82f0", unityVersion = "2022.3.62f3" }
         });
         var runtime = Entry(host, "framework");
+        string[] required = ["UnityEngine.CoreModule.dll", "Assembly-CSharp.dll", "Il2Cppmscorlib.dll"];
+        Write([runtime], requiredInterop: required);
+        var clientZip = Combine(temp, "public-client.zip");
+        ZipFile.CreateFromDirectory(dir, clientZip);
+        foreach (var source in new[] { dir, clientZip })
+        {
+            try
+            {
+                OfcmInventory.Preview(source, game);
+                throw new InvalidOperationException("Missing local interop was accepted");
+            }
+            catch (HubError e)
+            {
+                Expect(required.All(dll => e.Message.Contains("BepInEx/interop/" + dll)),
+                    "all missing interop paths in one preview for " + GetFileName(source));
+            }
+        }
         Write([runtime, Entry(tool, "playerTools")]);
         Fails(() => Read(), "Client needs local interop");
         var unity = Put(dir, "BepInEx/interop/UnityEngine.CoreModule.dll", "unity");
@@ -168,6 +185,44 @@ internal sealed class Offline
         var legacy = Read();
         legacy.Verify([host, unity]);
         Fails(() => legacy.Verify([host with { Sha256 = tool.Sha256 }]), "legacy inventory still checks hashes");
+        Write([runtime], requiredInterop: ["../unexpected.dll"]);
+        Fails(() => Read(), "reject paths in interop requirements");
+        Write([runtime], requiredInterop: ["Il2Cppmscorlib.dll"]);
+        Fails(() => Read(), "additional local interop is required");
+        var incomplete = Combine(temp, "incomplete.zip");
+        ZipFile.CreateFromDirectory(dir, incomplete, CompressionLevel.Fastest, true);
+        Fails(() => OfcmInventory.Preview(incomplete, game), "incomplete wrapped ZIP");
+        Put(dir, "BepInEx/interop/Il2Cppmscorlib.dll", "interop");
+        Fails(() => OfcmInventory.Preview(dir, game), "incomplete framework directory");
+        foreach (var file in OfcmInventory.Essential.Concat(OfcmInventory.Files))
+            if (!File.Exists(Disk.Child(dir, file))) Put(dir, file, "stub");
+        Fails(() => OfcmInventory.Preview(dir, game), "required files must be indexed");
+        var entries = OfcmInventory.Essential.Concat(OfcmInventory.Files).Where(p => !p.StartsWith("BepInEx/interop/"))
+            .Select(p => Entry(Put(dir, p, "stub"), "framework")).ToArray();
+        Write(entries, requiredInterop: ["Il2Cppmscorlib.dll"]);
+        OfcmInventory.Preview(dir, game);
+        var complete = Combine(temp, "complete.zip");
+        ZipFile.CreateFromDirectory(dir, complete, CompressionLevel.Fastest, true);
+        OfcmInventory.Preview(complete, game);
+        Write([runtime, Entry(unity, "interop"), Entry(gameDll, "interop")], "bundled", requiredInterop: ["Il2Cppmscorlib.dll"]);
+        Fails(() => Read(), "bundled requirements must also be indexed");
+        Disk.Write(path, new { schema = 1, target = "Sdk" });
+        var sdk = Combine(temp, "sdk.zip");
+        ZipFile.CreateFromDirectory(dir, sdk);
+        using (var vault = new Vault(Combine(temp, "preview-library")))
+        {
+            var setup = Prepare(vault) with { FrameworkId = Vault.ClientIntent };
+            vault.State.Packages.RemoveAll(p => p.Kind == "framework");
+            ChangeSet Preview(string input) => vault.PreviewInstall(setup, null, input, new()).GetAwaiter().GetResult();
+            var before = vault.State.Packages.Count;
+            Expect(Preview(sdk).Blocks.Any(x => x.Contains("SDK")), "preview blocks SDK selection");
+            Expect(Preview(incomplete).Blocks.Any(x => x.Contains("Il2Cppmscorlib.dll")), "preview names missing interop");
+            Expect(Preview(complete).Blocks.Count == 0 && vault.State.Packages.Count == before,
+                "preview reads wrapped ZIP without importing");
+            var broken = Combine(temp, "broken.zip");
+            File.WriteAllText(broken, "not a zip");
+            Expect(Preview(broken).Blocks.Count > 0, "bad archive produces preview block");
+        }
         File.WriteAllText(path, "{");
         Fails(() => Read(), "damaged OFCM inventory cannot fall back to loose import");
     }

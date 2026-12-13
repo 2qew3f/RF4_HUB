@@ -134,6 +134,23 @@ internal sealed class Offline
             framework = new { schema = 1, interop = mode, requiredInterop, bepInExVersion = "6.0.0-be.793+dbc82f0", unityVersion = "2022.3.62f3" }
         });
         var runtime = Entry(host, "framework");
+        string[] required = ["UnityEngine.CoreModule.dll", "Assembly-CSharp.dll", "Il2Cppmscorlib.dll"];
+        Write([runtime], requiredInterop: required);
+        var clientZip = Combine(temp, "public-client.zip");
+        ZipFile.CreateFromDirectory(dir, clientZip);
+        foreach (var source in new[] { dir, clientZip })
+        {
+            try
+            {
+                OfcmInventory.Preview(source, game);
+                throw new InvalidOperationException("Missing local interop was accepted");
+            }
+            catch (HubError e)
+            {
+                Expect(required.All(dll => e.Message.Contains("BepInEx/interop/" + dll)),
+                    "all missing interop paths in one preview for " + GetFileName(source));
+            }
+        }
         Write([runtime, Entry(tool, "playerTools")]);
         Fails(() => Read(), "Client needs local interop");
         var unity = Put(dir, "BepInEx/interop/UnityEngine.CoreModule.dll", "unity");

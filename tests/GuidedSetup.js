@@ -5,11 +5,12 @@
     if (!ok) throw Error(label)
   }
   try {
-    const filename = 'BepInEx/interop/Il2Cppmscorlib.dll'
+    const paths = ['Assembly-CSharp.dll', 'Il2Cppmscorlib.dll', 'UnityEngine.CoreModule.dll']
+      .map(file => 'BepInEx/interop/' + file).join(', ')
     for (const language of ['en', 'fr', 'ru']) {
       db = { ...original.db, preferences: { ...original.db.preferences, language } }
-      const message = nativeText('该 OFCM 包需要本地互操作组件。请补齐 ' + filename + ' 后选择完整的客户端目录。')
-      expect(message.includes(filename) && !/[一-龥]/.test(message), 'Localized interop warning ' + language)
+      const message = nativeText('该 OFCM 包需要本地互操作组件。请补齐 ' + paths + ' 后选择完整的客户端目录。')
+      expect(message.includes(paths) && !/[一-龥]/.test(message), 'Localized interop warning ' + language)
     }
     db = original.db
     const version = '4.0.25034'

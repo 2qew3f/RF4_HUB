@@ -106,14 +106,14 @@ internal sealed class OfcmInventory
                     required.Add(name);
                 }
             }
-            foreach (var dll in required)
+            var missing = required.Select(dll => "BepInEx/interop/" + dll)
+                .Where(path => local ? !exists(path) : !expected.ContainsKey(path)).Order(CI).ToArray();
+            if (missing.Length > 0)
             {
-                var path = "BepInEx/interop/" + dll;
-                if (local)
-                    Require(exists(path),
-                        "该 OFCM 包需要本地互操作组件。请补齐 " + path + " 后选择完整的客户端目录。");
-                else
-                    Require(expected.ContainsKey(path), "OFCM 框架清单缺少 " + path);
+                var paths = string.Join(", ", missing);
+                throw new HubError(local
+                    ? "该 OFCM 包需要本地互操作组件。请补齐 " + paths + " 后选择完整的客户端目录。"
+                    : "OFCM 框架清单缺少 " + paths);
             }
         }
     }

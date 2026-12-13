@@ -20,7 +20,7 @@ public record ModInfo(string Id, string Name, string Version, string ApiVersion,
     string[] EntryFiles, string? WireHash, bool NativePatch, bool DefaultEnabled, Dictionary<string, string> Settings, bool ClientBundle = false);
 public record Slot(string PackageId, bool Enabled = true, Dictionary<string, string>? Settings = null);
 public record Setup(string BaseId, string ServerId, string FrameworkId, string Region, string LogLevel,
-    List<Slot> Mods, bool Strict = false, bool KeepPureServer = false)
+    List<Slot> Mods, bool Strict = false, bool KeepPureServer = false, string ClientRevision = "", string ServerRevision = "", string? StockTag = null)
 {
     [JsonIgnore] public bool HasClient => FrameworkId.Length > 0;
 }
@@ -37,7 +37,10 @@ public record PlanCheck(SharePlan Plan, Setup Setup, List<string> Missing);
 public record PendingChange(string WorldId, string Created, Setup Setup);
 public record JobEvent(string When, string Task, string State, string Detail, string? WorldId);
 public record Preferences(string Theme = "morning", bool ReducedMotion = false, bool Compact = false, bool Advanced = false,
-    bool CheckUpdates = false, int KeepBackups = 0, bool ThemeSelected = false, string Language = "");
+    bool CheckUpdates = false, int KeepBackups = 0, bool ThemeSelected = false, string Language = "", string Layout = "classic",
+    JsonElement[]? LocalThemes = null, string LocalTheme = "", bool ThemeLayout = false,
+    string FreeTheme = "", FreeDesign[]? FreeThemes = null,
+    string[]? FreeFavorites = null, bool FreeList = false, bool InstallUpdates = false);
 public record CommunityMod(string Id, string Name, string Author, string Repo, string Version, string ApiVersion,
     string[] Sides, string[] Categories, string Description);
 public record ChangeSet(Setup Proposed, List<string> Client, List<string> Server, List<string> Notices,
@@ -80,6 +83,8 @@ public sealed class Library
     public List<PendingChange> Pending { get; init; } = [];
     public List<JobEvent> Events { get; init; } = [];
     public List<ServerRelease> Releases { get; init; } = [];
+    public List<BuildRevision> Revisions { get; init; } = [];
+    public string? RevisionsChecked { get; set; }
     public List<CommunityMod> Community { get; init; } = [];
     public Preferences Preferences { get; set; } = new();
     public string? CheckedAt

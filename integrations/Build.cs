@@ -8,10 +8,12 @@ public sealed partial class Vault
     public const long BuildSpace = 3200L << 20;
     internal const string SimulatorPin = "5cdae93eff49c6944a8e3947fd15652e0dcc13fb";
     internal const string FrameworkPin = "82389e5b5248c7a5b8c7a4e35cae099238defd4f";
-    public async Task<Package> BuildEnhanced(string sourceId, string? goExe, Work work)
+    internal static string EnhancedBuild => EnhancedSourceVersion + "+" + SimulatorPin[..7];
+    public async Task<Package> BuildEnhanced(string sourceId, string? goExe, Work work, BuildRevision? revision = null)
     {
+        var selected = revision == null ? Fallback : Revision(revision.Commit);
         var rel = State.Package(sourceId);
-        Require(rel.Kind == "server" && rel.Version == EnhancedSourceVersion, $"请先安装社区标准版 {EnhancedSourceVersion}。");
+        Require(rel.Kind == "server" && rel.Version == selected.Stock && rel.GameVersion == selected.Game, $"请先安装社区标准版 {selected.Stock}。");
         using var stage = new Stage(this);
         Disk.Space(Root, BuildSpace);
         string go = string.IsNullOrWhiteSpace(goExe) ? await ToolExe(GoTool,stage.Path,work) : Disk.Input(goExe);
@@ -20,7 +22,7 @@ public sealed partial class Vault
         var sim = Combine(stage.Path, "sim");
         var ofcm = Combine(stage.Path, "ofcm");
         var logs = Combine(Root, "reports", "build-ofcm.log");
-        await File.WriteAllTextAsync(logs, "OFCM " + FrameworkPin + Environment.NewLine, work.Token);
+        await File.WriteAllTextAsync(logs, "OFCM " + selected.Commit + Environment.NewLine, work.Token);
         async Task<string> Run(string where, string exe, string label, params string[] args)
         {
             work.Report(label);
@@ -69,11 +71,10 @@ public sealed partial class Vault
         }
         Require((await Run(stage.Path, go, "检查 Go 环境", "version")).Contains("go1.27.3 windows/amd64"),
             "此增强版需要 Windows x64 Go 1.27.3。");
-        await Fetch("rf4_server_simulator", SimulatorPin, sim);
-        await Fetch("OFCM", FrameworkPin, ofcm);
+        await Fetch("OFCM", selected.Commit, ofcm);
+        ValidateSource(ofcm, selected);
+        await Fetch("rf4_server_simulator", selected.Simulator, sim);
         var overlay = Combine(ofcm, "server", "overlay");
-        var config = Disk.Read<JsonElement>(Combine(overlay, "upstream.lock.json"));
-        Require(config.GetProperty("commit").GetString() == SimulatorPin, "Overlay 锁定提交不一致。");
         var patch = Combine(overlay, "patches", "core.patch");
         await Run(sim, git, "预检增强补丁", "apply", "--check", "--whitespace=nowarn", patch);
         await Run(sim, git, "应用增强补丁", "apply", "--whitespace=nowarn", patch);
@@ -91,9 +92,9 @@ public sealed partial class Vault
         {
             var cmd = name is "gateway" or "gameserver" ? "ofcm-" + name : name;
             await Run(sim, go, "编译 " + cmd, "build", "-trimpath", "-buildvcs=false", "-ldflags",
-                "-s -w -X rf4server/internal/buildinfo.GitCommit=" + SimulatorPin + " -X rf4server/internal/buildinfo.Version=0.1.13-ofcm",
+                "-s -w -X rf4server/internal/buildinfo.GitCommit=" + selected.Simulator + " -X rf4server/internal/buildinfo.Version=" + selected.Stock[1..] + "-ofcm",
                 "-o", Combine(result, "bin", name + ".exe"), "./cmd/" + cmd);
         }
-        return Collect(result, stage, "enhanced", rel.Version + "+" + SimulatorPin[..7], "OFCM 增强版", rel.GameVersion, FrameworkPin, work);
+        return Collect(result, stage, "enhanced", selected.ServerVersion, "OFCM 增强版", rel.GameVersion, selected.Commit, work);
     }
 }

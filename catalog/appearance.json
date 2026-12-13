@@ -1,0 +1,228 @@
+{
+  "format": 1,
+  "themes": [
+    {
+      "id": "morning",
+      "name": "湖畔晨光",
+      "caption": "湖光画廊",
+      "mode": "light",
+      "style": "default",
+      "landscape": "morning",
+      "colors": {
+        "base": "#edf6f2",
+        "ink": "#122f33",
+        "soft": "#506d6a",
+        "accent": "#167765",
+        "wash": "#d9efe7",
+        "line": "#dbe9e4",
+        "nav": "#f9fcfa",
+        "sun": "#eac263",
+        "panel": "#ffffff",
+        "deep": "#0d584b"
+      },
+      "chips": {
+        "swatch": "#167765",
+        "sky": "#97d9dc",
+        "water": "#fff6d2"
+      },
+      "cover": 3
+    },
+    {
+      "id": "cabin",
+      "name": "暖纸山居",
+      "caption": "山居手账",
+      "mode": "light",
+      "style": "paper",
+      "landscape": "cabin",
+      "colors": {
+        "base": "#faf4e9",
+        "ink": "#413127",
+        "soft": "#78624f",
+        "accent": "#a54c27",
+        "wash": "#fae4ce",
+        "line": "#ebdfcc",
+        "nav": "#fffcf5",
+        "sun": "#dc8d3c",
+        "panel": "#fffdf9",
+        "deep": "#853b1b"
+      },
+      "chips": {
+        "swatch": "#a54c27",
+        "sky": "#fac399",
+        "water": "#fff1be"
+      },
+      "cover": 4
+    },
+    {
+      "id": "bay",
+      "name": "晴空蓝湾",
+      "caption": "蓝湾工作台",
+      "mode": "light",
+      "style": "pill",
+      "landscape": "bay",
+      "colors": {
+        "base": "#eff5fd",
+        "ink": "#172e4d",
+        "soft": "#546b87",
+        "accent": "#265fb7",
+        "wash": "#dceaff",
+        "line": "#dce6f3",
+        "nav": "#fafdff",
+        "sun": "#f9ad50",
+        "panel": "#ffffff",
+        "deep": "#184882"
+      },
+      "chips": {
+        "swatch": "#265fb7",
+        "sky": "#83c1fa",
+        "water": "#f3f7ff"
+      },
+      "cover": 5
+    },
+    {
+      "id": "blossom",
+      "name": "花汀春晓",
+      "caption": "花汀图册",
+      "mode": "light",
+      "style": "rounded",
+      "landscape": "blossom",
+      "colors": {
+        "base": "#faf3f6",
+        "ink": "#422c41",
+        "soft": "#795b71",
+        "accent": "#a64166",
+        "wash": "#f8e1ea",
+        "line": "#efdae2",
+        "nav": "#fffafc",
+        "sun": "#eeab66",
+        "panel": "#fffefe",
+        "deep": "#903053"
+      },
+      "chips": {
+        "swatch": "#a64166",
+        "sky": "#daaecf",
+        "water": "#ffdfc8"
+      },
+      "cover": 6
+    },
+    {
+      "id": "lake",
+      "name": "深湖蓝",
+      "caption": "深湖夜航",
+      "mode": "dark",
+      "style": "default",
+      "landscape": "",
+      "colors": {
+        "base": "#0c171f",
+        "nav": "#11202a",
+        "panel": "#152631",
+        "inset": "#0e1c26",
+        "line": "#293c48",
+        "btn": "#233846",
+        "ink": "#eff4f4",
+        "soft": "#abc0cb",
+        "accent": "#8edaff",
+        "green": "#8bdfbe",
+        "warn": "#ffb3a3"
+      },
+      "chips": {
+        "swatch": "#284b60",
+        "sky": "#8edaff",
+        "water": "#152631"
+      },
+      "cover": 1
+    },
+    {
+      "id": "pine",
+      "name": "松林绿",
+      "caption": "林间营地",
+      "mode": "dark",
+      "style": "default",
+      "landscape": "",
+      "colors": {
+        "base": "#0b191a",
+        "nav": "#102524",
+        "panel": "#152c2d",
+        "inset": "#0f2123",
+        "line": "#294543",
+        "btn": "#22433e",
+        "ink": "#eff4f4",
+        "soft": "#b1cac4",
+        "accent": "#c2e6ad",
+        "green": "#8bdfbe",
+        "warn": "#ffb3a3"
+      },
+      "chips": {
+        "swatch": "#25534e",
+        "sky": "#c2e6ad",
+        "water": "#152c2d"
+      },
+      "cover": 2
+    },
+    {
+      "id": "dusk",
+      "name": "暮色紫",
+      "caption": "暮色剧场",
+      "mode": "dark",
+      "style": "default",
+      "landscape": "",
+      "colors": {
+        "base": "#1a1821",
+        "nav": "#211f2b",
+        "panel": "#282634",
+        "inset": "#1c1b25",
+        "line": "#413d50",
+        "btn": "#39374b",
+        "ink": "#eff4f4",
+        "soft": "#c2b9cf",
+        "accent": "#ffbbd3",
+        "green": "#8bdfbe",
+        "warn": "#ffb3a3"
+      },
+      "chips": {
+        "swatch": "#62567b",
+        "sky": "#ffbbd3",
+        "water": "#282634"
+      },
+      "cover": 0
+    }
+  ],
+  "layouts": [
+    {
+      "id": "classic",
+      "navigation": "side",
+      "home": [
+        {
+          "component": "home.currentEnvironment",
+          "span": 12
+        },
+        {
+          "component": "home.shortcuts",
+          "span": 12
+        },
+        {
+          "component": "home.recentActivity",
+          "span": 12
+        }
+      ]
+    },
+    {
+      "id": "deck",
+      "navigation": "top",
+      "home": [
+        {
+          "component": "home.currentEnvironment",
+          "span": 8
+        },
+        {
+          "component": "home.shortcuts",
+          "span": 4
+        },
+        {
+          "component": "home.recentActivity",
+          "span": 12
+        }
+      ]
+    }
+  ]
+}

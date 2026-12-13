@@ -17,7 +17,10 @@
     <ProjectReference Include="../core/Hub.Core.csproj" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
     <EmbeddedResource Condition="'$(Configuration)' == 'Debug'" Include="../tests/GuidedSetup.js" LogicalName="GuidedSetup.js" />
-    <Content Include="web/index.html;web/app.css;web/themes.css;web/base.js;web/i18n.js;web/library.js;web/migration.js;web/mods.js;web/pages.js;web/start.js;web/themes.js;web/translations.js;web/worlds.js;web/lake?.webp;web/scenes/*.svg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="../frontend/index.html;../frontend/guest.js;../frontend/theme-host.js;../frontend/theme-data.js;../frontend/theme-host.css;../frontend/app.css;../frontend/themes.css;../frontend/layout.css;../frontend/workshop.css;../frontend/workshop.js;../frontend/html-theme.js;../frontend/html-renderer.js;../frontend/freedom.js;../frontend/free-ui.js;../frontend/theme-library.js;../frontend/free.css;../frontend/flow.js;../frontend/flow.css;../frontend/lake?.webp;../frontend/base.js;../frontend/bridge.js;../frontend/i18n.js;../frontend/layout.js;../frontend/composition.js;../frontend/library.js;../frontend/migration.js;../frontend/mods.js;../frontend/pages.js;../frontend/shell.js;../frontend/start.js;../frontend/themes.js;../frontend/translations.js;../frontend/worlds.js"
+             Link="web/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="../frontend/scenes/*.svg" Link="web/scenes/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="../frontend/components/home.js;../frontend/components/environment.js" Link="web/components/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Content Include="../docs/design/*.svg" Link="web/art/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
   <Target Name="UseOnlyWebViewForms" BeforeTargets="ResolveAssemblyReferences">

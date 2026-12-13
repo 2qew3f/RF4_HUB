@@ -1,0 +1,9 @@
+body {margin:0;color:#13545e;background:#edf7f0;font:16px system-ui,sans-serif}
+main {min-height:100vh;display:grid;align-content:center;justify-items:center;gap:1em}
+p {letter-spacing:.3em;font-weight:700;font-size:.8em}
+svg {width:9em;animation:sunrise .45s ease-out both}
+@keyframes sunrise {from {transform:translateY(20%);opacity:0}}
+h1 {max-width:85vw;overflow-wrap:anywhere;margin:0 0 .5em}
+button {font:inherit;cursor:pointer;background:#13545e;color:white;border:0;border-radius:2em;padding:.7em 2em}
+#all {background:transparent;color:inherit}
+button:hover {box-shadow:0 0 0 2px #f4b951}

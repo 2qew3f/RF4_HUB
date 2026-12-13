@@ -68,7 +68,8 @@ public sealed partial class Vault
         string label, string gameVersion, string origin, Work work, ModInfo? mod = null)
     {
         var digest = Disk.Digest(files);
-        if (State.Packages.Find(x => x.Kind == kind && x.Digest == digest) is { } old)
+        if (State.Packages.Find(x => x.Kind == kind && x.Digest == digest &&
+            (kind is not ("framework" or "enhanced") || x.Source == origin)) is { } old)
             return old;
         var pkg = new Package(NewId(), kind, version, label, digest, files.Sum(x => x.Bytes), Now(), gameVersion, mod, origin);
         Disk.Write(Combine(path, "index.json"), files);

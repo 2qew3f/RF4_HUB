@@ -25,22 +25,16 @@ internal sealed partial class HubForm : Form
     private bool terminating, checking;
     private BrowserCache? browserCache;
     private readonly HashSet<string> picks = new(StringComparer.OrdinalIgnoreCase);
-    public HubForm(Vault store)
+    private readonly bool safeTheme;
+    public HubForm(Vault store, bool safeTheme = false)
     {
+        this.safeTheme = safeTheme;
         vault = store;
+        session = NewSession();
         Mark("library");
         Text = "RF4 Hub";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        BackColor = ColorTranslator.FromHtml(store.State.Preferences.Theme switch
-        {
-            "cabin" => "#faf4e9",
-            "bay" => "#eff5fd",
-            "blossom" => "#faf3f6",
-            "lake" => "#0c171f",
-            "pine" => "#0b191a",
-            "dusk" => "#1a1821",
-            _ => "#edf6f2"
-        });
+        BackColor = ColorTranslator.FromHtml(Appearance.Current.Theme(store.State.Preferences.Theme).Colors["base"]);
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
         MinimumSize = new Size(760, 530);
@@ -88,12 +82,19 @@ internal sealed partial class HubForm : Form
                         return;
                     }
                 }
+                if (e.CloseReason==CloseReason.UserClosing && !FinishUpdate())
+                {
+                    e.Cancel=true;
+                    return;
+                }
                 terminating = true;
                 pulse.Stop();
             }
         };
         FormClosed += (_, _) =>
         {
+            backgroundStop?.Cancel();
+            if (!transferred) prepared?.Discard();
             pulse.Dispose();
             view.Dispose();
             browserCache?.Dispose();
@@ -126,6 +127,9 @@ internal sealed partial class HubForm : Form
             core.NewWindowRequested += (_, request) => request.Handled = true;
             core.PermissionRequested += (_, p) => p.State = CoreWebView2PermissionState.Deny;
             core.DownloadStarting += (_, download) => download.Cancel = true;
+            ConfigureThemeSandbox(core);
+            if (safeTheme)
+                await core.AddScriptToExecuteOnDocumentCreatedAsync("if (window === top) window.RF4_SAFE_THEME = true;");
             core.WebMessageReceived += Receive;
             Mark("navigation");
             core.Navigate(Origin + "/index.html");
@@ -219,6 +223,7 @@ internal sealed partial class HubForm : Form
             Send(new
             {
                 type = "live",
+                controls = EnvironmentActions.For(store.State, current),
                 current,
                 notice,
                 lastRun
@@ -266,18 +271,19 @@ internal sealed partial class HubForm : Form
         Guard.Require(picks.Contains(path), "请通过本机选择窗口确认路径。");
         return path;
     }
-    private bool SaveAs(object data, bool plan)
+    private bool SaveAs(object data, bool plan, bool theme = false)
     {
         using var dialog = new SaveFileDialog
         {
-            Filter = plan ? UiText("RF4 Hub 方案","RF4 Hub preset","Profil RF4 Hub","Профиль RF4 Hub") + "|*.rf4profile" : UiText("诊断摘要","Diagnostics","Diagnostic","Диагностика") + "|*.json",
-            FileName = plan ? "RF4-Profile.rf4profile" : "RF4-Hub-Report.json",
+            Filter = theme ? "RF4 Hub |*.json" : plan ? UiText("RF4 Hub 方案","RF4 Hub preset","Profil RF4 Hub","Профиль RF4 Hub") + "|*.rf4profile" : UiText("诊断摘要","Diagnostics","Diagnostic","Диагностика") + "|*.json",
+            FileName = theme ? "theme.json" : plan ? "RF4-Profile.rf4profile" : "RF4-Hub-Report.json",
             AddExtension = true,
             OverwritePrompt = true
         };
         if (dialog.ShowDialog(this) != DialogResult.OK)
             return false;
         Guard.Require(!Disk.Inside(vault.Root, dialog.FileName), "请将导出文件保存在资料库之外。");
+        if (theme) Guard.Require(Path.GetExtension(dialog.FileName).Equals(".json", StringComparison.OrdinalIgnoreCase), "请选择 JSON 文件。");
         Disk.Write(dialog.FileName, data);
         return true;
     }

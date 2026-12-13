@@ -102,11 +102,81 @@ internal sealed class Offline
             !watcher.Saved(), "incremental grouped summary excludes private values and avoids duplicate notifications");
     }
 
+    private void CheckHubReleases()
+    {
+        var updates = new HubUpdates(temp, "0.4.2");
+        HubUpdate Inspect(string tag, bool pre = false, bool zip = true) => updates.Inspect(System.Net.HttpStatusCode.OK,
+            JsonSerializer.Serialize(new { tag_name = tag, draft = false, prerelease = pre, assets = new[] {
+                new { name = zip ? $"RF4-Hub-{tag}-win-x64.zip" : "SDK.zip", state = "uploaded", size = 100 }
+            }}));
+        var available = Inspect("v0.4.10");
+        Expect(available.Status == "available" && Inspect("v0.4.1").Status == "ahead" &&
+            Inspect("v0.4.2").Status == "current", "numeric Hub version comparison");
+        Expect(Inspect("v0.5.0", true).Status == "unavailable" && Inspect("v0.5.0-rc1").Status == "unavailable" &&
+            Inspect("v0.5.0", zip:false).Status == "pending", "require stable portable release");
+        Expect(updates.Inspect(System.Net.HttpStatusCode.NotFound, "").Status == "unavailable" &&
+            updates.Inspect(System.Net.HttpStatusCode.TooManyRequests, "").Status == "limited" &&
+            updates.Inspect(System.Net.HttpStatusCode.OK, "{}").Status == "failed", "private repo and errors are not current");
+        Expect(HubUpdates.AssetHost(new Uri("https://release-assets.githubusercontent.com/test")) &&
+            !HubUpdates.AssetHost(new Uri("https://github.com.example.org/test")) &&
+            !HubUpdates.AssetHost(new Uri("http://github.com/test")), "restrict update redirects");
+        Fails(()=>updates.LocalVersion("RF4-Hub-v0.4.2-win-x64.zip"),"no reinstall or downgrade");
+        Fails(()=>HubUpdates.Checksum(new string('a',64)+"  other.zip","hub.zip"),"reject unrelated checksum");
+        foreach (var name in new[]{"Config/library.txt","Library/save.db","web/../Library/save.js","web/sample.exe"})
+        {
+            var stage=HubPackage.Create(temp,"0.4.10");
+            using (var archive=ZipFile.Open(stage.Zip,ZipArchiveMode.Create))
+                archive.CreateEntry("RF4-Hub/"+name);
+            Fails(()=>stage.Unpack(Disk.Sha(stage.Zip),new Work()),"reject update entry "+name);
+            stage.Discard();
+        }
+        var app=Combine(temp,"portable");
+        Put(app,"web/start.js","original");
+        Put(app,"Config/library.txt","keep");
+        var patch=HubPackage.Create(app,"0.4.10");
+        var records=new[]{Put(Combine(patch.Folder,"next"),"web/start.js","replacement"),
+            Put(Combine(patch.Folder,"next"),"web/new.js","new")};
+        Disk.Write(patch.Manifest,records);
+        Fails(()=>patch.Install(Disk.Sha(patch.Manifest),()=>false),"failed Hub startup");
+        Expect(File.ReadAllText(Combine(app,"web/start.js"))=="original" && !File.Exists(Combine(app,"web/new.js")) &&
+            File.ReadAllText(Combine(app,"Config/library.txt"))=="keep","restore original files and remove additions");
+        var path = Combine(temp,"hub-update.json");
+        Disk.Write(path,available);
+        Expect(updates.Check(false).GetAwaiter().GetResult() == available &&
+            new HubUpdates(temp, "0.4.10").Recent() == null, "daily cache tied to installed version");
+        Disk.Write(path, available with { CheckedAt = available.CheckedAt.AddHours(-25) });
+        Expect(updates.Recent() == null, "expire update result");
+    }
+
     public void Run()
     {
         Directory.CreateDirectory(temp);
         try
         {
+            var archive = Combine(temp, "sample.rf4theme");
+            Expect(ThemeBundle.BuiltIn.Value.Count == 10, "ten bundled designs");
+            foreach (var files in ThemeBundle.BuiltIn.Value)
+            {
+                ThemeBundle.Write(archive, files);
+                var copy = ThemeBundle.Read(archive);
+                Expect(copy.Count == files.Count && files.All(x => copy[x.Key] == x.Value), "theme archive roundtrip");
+            }
+            const string webp = "assets/cover.webp";
+            var withArt = new Dictionary<string,string>(ThemeBundle.BuiltIn.Value.First(f => f.ContainsKey(webp)))
+            {
+                ["README.md"] = "Author notes"
+            };
+            ThemeBundle.Write(archive, withArt);
+            Expect(ThemeBundle.Read(archive)[webp] == withArt[webp], "complete theme and author notes");
+            var frame = Convert.FromBase64String(withArt[webp]);
+            frame[15] = (byte)'X';
+            withArt[webp] = Convert.ToBase64String(frame);
+            Fails(() => ThemeBundle.Write(archive, withArt), "reject extended WebP container");
+            withArt[webp] = Convert.ToBase64String(new byte[192 * 1024 + 1]);
+            Fails(() => ThemeBundle.Write(archive, withArt), "reject oversized WebP");
+            using (var zip = ZipFile.Open(archive, ZipArchiveMode.Update)) zip.CreateEntry("../secret");
+            try { ThemeBundle.Read(archive); throw new Exception("unsafe entry accepted"); }
+            catch (HubError) { }
             var appearance = Combine(temp, "appearance");
             using (var v = new Vault(appearance))
             {
@@ -114,16 +184,30 @@ internal sealed class Offline
                 Disk.Write(Combine(appearance, "library.json"),
                     new { schema = 2, preferences = new { theme = "dusk", compact = true, keepBackups = 5 } });
                 v.Reload();
-                Expect(v.State.Preferences is { Theme: "morning", Compact: true, KeepBackups: 5 },
+                Expect(v.State.Preferences is { Theme: "morning", Compact: true, KeepBackups: 5, Layout: "classic" },
                     "dark-only library starts in daylight without losing other preferences");
-                v.Preferences(v.State.Preferences with { Theme = "dusk" });
+                v.Preferences(v.State.Preferences with { Theme = "dusk", Layout = "deck" });
             }
             using (var v = new Vault(appearance))
             {
-                Expect(v.State.Preferences is { Theme: "dusk", Compact: true, KeepBackups: 5 },
+                Expect(v.State.Preferences is { Theme: "dusk", Layout: "deck", Compact: true, KeepBackups: 5 },
                     "explicit dark selection survives restart");
                 Fails(() => v.Preferences(v.State.Preferences with { Theme = "invalid" }), "reject unknown palette");
             }
+            var affected = new EditionImpact(true, false, [
+                new("first", true, false, false, ["second"]),
+                new("second", true, false, false, ["shop"]),
+                new("shop", true, true, false, []),
+                new("client", true, false, false, [])
+            ]).Disabled();
+            Expect(affected.ToHashSet().SetEquals(["shop", "second", "first"]), "disabling server affects only transitive dependents");
+            var world = new World("a", "Example", 0, new("game", "stock", "", "CN", "info", []), Now());
+            var game = new ClientBase("game", "1", "", "standalone-win64", "", "package", Now(), 0, 0, 0);
+            var live = new LiveState("a", "service", true, [], [], "panel", true);
+            Expect(EnvironmentActions.Resolve(world, game, true, live) is { Current: true, Primary: "login", Panel: true } &&
+                EnvironmentActions.Resolve(world with { Id = "b" }, game, true, live) is { Current: false, Primary: "blocked" },
+                "only the running environment can offer login and stop");
+            CheckHubReleases();
             DiagnosticChecks();
             ArchiveChecks();
             ReuseChecks();
@@ -134,6 +218,42 @@ internal sealed class Offline
             {
                 Fails(() => { using var other = new Vault(Root); }, "single writer per library");
                 var setup = Prepare(v);
+                var request = setup with { FrameworkId = Vault.ClientIntent };
+                var incomplete = Put(temp, "partial.zip", "broken zip");
+                var missing = v.PreviewInstall(request, null, Combine(temp, incomplete.Path), new()).GetAwaiter().GetResult();
+                Expect(missing.Blocks.Count > 0 && missing.Steps!.Single().Source == "" &&
+                    v.State.Worlds.Count == 0, "invalid selected runtime blocks before creating an environment");
+                var cached = v.State.Package(setup.FrameworkId);
+                var stale = cached with { Id = NewId(), Kind = "enhanced", Version = Vault.EnhancedBuild, Source = "old-overlay" };
+                v.State.Packages.Add(stale);
+                Expect(v.InstalledEnhanced(stale.GameVersion) == null, "skip stale overlay with identical server tag");
+                var pinned = stale with { Id = NewId(), Source = Vault.FrameworkPin };
+                v.State.Packages.Add(pinned);
+                var matched = v.PreviewInstall(request with { FrameworkId = "", ServerId = Vault.ServerIntent }, null, null, new()).GetAwaiter().GetResult();
+                Expect(matched.Steps!.Single().Action == "已就绪" && v.InstalledEnhanced(pinned.GameVersion) == pinned,
+                    "matching enhanced server needs neither a download nor a compiler");
+                var rev = Vault.Fallback with { Commit = new string('a', 40) };
+                var compiled = cached with { Source = rev.Commit, Version = rev.Api, Id = NewId() };
+                v.State.Revisions.Add(rev);
+                v.State.RevisionsChecked = Now();
+                v.State.Packages.Add(compiled);
+                var both = request with { ClientRevision = "latest", ServerRevision = Vault.FrameworkPin,
+                    StockTag = rev.Stock, ServerId = Vault.ServerIntent };
+                var frozen = v.PreviewInstall(both, null, null, new()).GetAwaiter().GetResult();
+                v.State.Revisions.Insert(0, rev with { Commit = new string('b', 40) });
+                var resolved = v.Provision(frozen, null, new()).GetAwaiter().GetResult();
+                Expect(resolved.ClientRevision == rev.Commit && resolved.FrameworkId == compiled.Id &&
+                    resolved.ServerRevision == Vault.FrameworkPin && resolved.ServerId == pinned.Id,
+                    "preview locks the two builds independently even after a catalog refresh");
+                v.State.Revisions.Clear();
+                v.State.RevisionsChecked = null;
+                v.State.Packages.Remove(compiled);
+                v.State.Packages.Remove(stale);
+                v.State.Packages.Remove(pinned);
+                v.State.Packages.Add(cached with { Id = NewId(), Version = Vault.OfcmVersion });
+                var reuse = v.PreviewInstall(request, null, null, new()).GetAwaiter().GetResult();
+                Expect(reuse.Steps!.Single().Action == "已就绪", "prefer the matching installed client");
+                v.State.Packages.RemoveAt(v.State.Packages.Count - 1);
                 string bad = Combine(temp, "empty-server");
                 Disk.Write(Combine(bad, "mod.json"), new
                 {

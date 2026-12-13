@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "id": "cedar-bay",
+  "name": "杉湾手记",
+  "version": "1.0.0",
+  "extends": "morning",
+  "colors": { "accent": "#206959", "base": "#f2f7f1" },
+  "style": "rounded",
+  "scene": "morning",
+  "layout": {
+    "navigation": "top",
+    "home": [
+      { "component": "home.currentEnvironment", "span": 8, "variant": "landscape" },
+      { "component": "home.shortcuts", "span": 4, "variant": "list" },
+      { "component": "home.storage", "span": 4, "variant": "standard" },
+      { "component": "home.recentActivity", "span": 8, "variant": "standard" }
+    ]
+  }
+}

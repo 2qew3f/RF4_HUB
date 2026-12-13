@@ -2,7 +2,9 @@
 
 [宣传横幅](banner.png)使用[本地排版页](banner.html)，打开后截取 header 即可更新。
 
-[首页预览](desktop.png)使用示例数据。浅色主题使用 [scenes](../../app/web/scenes/) 中的 SVG；深色主题使用 [web](../../app/web/) 的三张湖景 WebP。此目录中的 SVG 也会打包到 `web/art/`。
+[首页预览](desktop.png)使用示例数据。浅色主题使用 [scenes](../../frontend/scenes/) 中的 SVG；深色主题使用 [web](../../frontend/) 的三张湖景 WebP。此目录中的 SVG 也会打包到 `web/art/`。
+
+十套自由主题的[首页](free-contact.png)和[内页](free-inside.png)来自开发包的离线演示，使用同一组虚构数据。窗口为 1440 × 900，截取工具栏下方的应用区域。每套的主视觉和四幅配套小插图见[插画记录](../theme-art.md)。对照说明见[自由主题选用指南](../theme-review.md)。
 
 ![暖纸山居主题的游戏文件卡片](library.png)
 

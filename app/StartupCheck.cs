@@ -16,8 +16,21 @@ internal sealed partial class HubForm
         {
             if (await core.ExecuteScriptAsync(ready) == "true")
             {
+                if (safeTheme)
+                    Guard.Require(await core.ExecuteScriptAsync("window.RF4_SAFE_THEME === true && !selectedDesign()") == "true",
+                        "Theme recovery failed.");
                 var ms = Program.Startup.ElapsedMilliseconds;
-                string[] required ={"web/translations.js","web/i18n.js","web/migration.js","web/themes.css","web/themes.js","web/art/harbor.svg",
+                string[] required ={"web/guest.js","web/theme-host.js","web/theme-data.js","web/theme-host.css","web/html-theme.js","web/html-renderer.js","web/freedom.js","web/free-ui.js","web/theme-library.js","web/free.css","catalog/themes/neon-tide.rf4theme",
+                    "catalog/themes/lantern-festival.rf4theme",
+                    "catalog/themes/lake-express.rf4theme",
+                    "catalog/themes/mist-scroll.rf4theme",
+                    "catalog/themes/summer-cove.rf4theme",
+                    "catalog/themes/pixel-pier.rf4theme",
+                    "catalog/themes/wild-north.rf4theme",
+                    "catalog/themes/moonwake.rf4theme",
+                    "catalog/themes/clear-sail.rf4theme",
+                    "catalog/themes/contour.rf4theme","web/flow.css","web/flow.js","web/workshop.css","web/workshop.js","web/layout.css","web/layout.js","web/composition.js","web/shell.js","web/bridge.js",
+                    "web/components/environment.js","web/components/home.js","catalog/appearance.json","web/translations.js","web/i18n.js","web/migration.js","web/themes.css","web/themes.js","web/art/harbor.svg",
                     "web/scenes/morning.svg","web/scenes/cabin.svg","web/scenes/bay.svg","web/scenes/blossom.svg",
                     "web/scenes/shore.svg","web/scenes/pack.svg","web/scenes/case.svg","web/scenes/book.svg",
                     "web/lake0.webp","web/lake1.webp","web/lake2.webp",
@@ -27,9 +40,11 @@ internal sealed partial class HubForm
                 Disk.Write(Path.Combine(vault.Root, "reports", "startup.json"), new
                 {
                     milliseconds = ms,
+                    safeTheme,
                     checkpoints,
                     at = Guard.Now(),
                     worlds = vault.State.Worlds.Count,
+                    bundledThemes = ThemeBundle.BuiltIn.Value.Count,
                     bundledSamples = vault.BundledMods().Count,
                     releaseCount = vault.State.Releases.Count,
                     engine = core.Environment.BrowserVersionString

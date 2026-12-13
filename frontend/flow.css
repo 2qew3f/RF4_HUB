@@ -1,0 +1,134 @@
+/* Environment composition. The same selectors style real controls and inert workshop samples. */
+.configLayout {display:grid;gap:0 24px;grid-template-columns:minmax(0,1fr)}
+.configLayout > *, .flowRegion, .choiceText {min-width:0}
+.configLayout .bar {margin-top:18px}
+.configLayout .panel {overflow-wrap:anywhere}
+.configLayout .panel .actions {max-width:100%;flex-wrap:wrap}
+.configLayout .bar h2 {font-size:18px}
+main:has(.configLayout), .sampleStage {container-type:inline-size}
+[data-config=desk] .configMods {order:-1}
+[data-config=desk] .configBasics, [data-config=desk] .configMore {border-top:1px solid var(--line);margin-top:16px}
+[data-config=desk] .configLayout .panel {padding-block:12px}
+@container (min-width:850px) {
+  [data-config=aside] .configLayout {grid-template-columns:minmax(300px, .7fr) minmax(0,1.3fr)}
+  [data-config=aside] .configBasics .split {grid-template-columns:1fr}
+  [data-config=aside] .configMore {grid-column:1/-1}
+}
+@container (max-width:690px) {
+  .configBasics .split {grid-template-columns:1fr}
+}
+.flowItems {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:stretch}
+.flowItems > .panel {margin:0;min-width:0}
+.flowItems :is(h3,strong) {overflow-wrap:anywhere}
+.flowItems .actions {max-width:100%;gap:6px}
+.flowItems button {font-size:14px;padding:7px 11px;min-height:36px}
+.railTools {display:none}
+[data-installed=rail] .installedRail,[data-collection=rail] .pickerRail {display:inline-flex;gap:4px}
+.railTools button.plain {border:1px solid var(--line);padding:7px;border-radius:50%;background:var(--panel)}
+[data-installed=grid] .installedItems,[data-collection=grid] #choices {
+  grid-template-columns:repeat(auto-fill,minmax(min(270px,100%),1fr))
+}
+[data-installed=rail] .installedItems,[data-collection=rail] #choices {
+  grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:min(86%,max(268px,calc((100% - 24px) / 3)));
+  overflow-x:auto;scroll-snap-type:x proximity;padding-bottom:10px
+}
+[data-installed=rail] .installedItems > *,[data-collection=rail] #choices > * {scroll-snap-align:start}
+:is([data-installed=rail],[data-installed=grid]) .installedItems .panel {
+  flex-direction:column;align-items:stretch;gap:16px;padding:18px
+}
+.installedItems .panel .body {min-width:min(200px,100%)}
+.installedItems h3 .tag {margin-top:5px}
+#choices {overflow:auto;max-height:38vh;overscroll-behavior:contain;scrollbar-width:thin;padding:2px 4px 8px 2px}
+.choiceItem {
+  display:flex;gap:14px;align-items:center;flex-wrap:wrap;
+  background:var(--inset);border:1px solid var(--line);padding:16px;border-radius:var(--flowRadius,14px)
+}
+.choiceItem:has(:checked) {
+  border-color:var(--accent);
+  background:color-mix(in srgb,var(--accent) 7%,var(--panel))
+}
+.choiceItem .choiceText {flex:1 1 165px}
+.choiceItem label {display:inline-flex;cursor:pointer;margin:0;color:var(--ink)}
+.choiceItem small,.choiceItem p {display:block;font-size:13px;margin:4px 0 0;color:var(--soft);overflow-wrap:anywhere}
+.choiceItem p {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.choiceCheck {align-items:center;gap:6px;padding:6px 10px;border-radius:9px;background:var(--panel);border:1px solid var(--line)}
+.choiceCheck input {margin:0;accent-color:var(--accent)}
+.choiceCheck:has(:checked) {border-color:var(--accent);color:var(--accent)}
+.choiceItem .actions {margin-left:auto}
+.modStamp,.modIntro > svg {display:grid;place-items:center;flex:none;background:var(--panel);border:1px solid var(--line);color:var(--accent);width:40px;height:40px;border-radius:12px}
+.modIntro {display:flex;gap:16px;align-items:start;background:var(--inset);padding:20px;border-radius:var(--flowRadius,14px);overflow-wrap:anywhere}
+.modIntro > svg {width:48px;height:48px;padding:10px}
+.modIntro p {margin:6px 0 0}
+.choiceSearch {display:flex;align-items:center;gap:10px;margin:14px 0;color:var(--soft)}
+.choiceSearch input {flex:1;min-width:0}
+.choiceTabs .tabs {margin:0}
+:is([data-collection=grid],[data-collection=rail]) .choiceItem {display:grid;grid-template-rows:auto 1fr auto;align-items:start;gap:10px}
+:is([data-collection=grid],[data-collection=rail]) .choiceText {align-self:start}
+#supportReport {margin-top:12px}
+
+/* Modal and drawer share the actions, focus trap and scrolling body. */
+.sampleStage {padding:16px;background:color-mix(in srgb,var(--ink) 12%,transparent);border-radius:18px}
+.sampleDialog {
+  margin:auto;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);
+  overflow:hidden;box-shadow:0 10px 32px #0e203211
+}
+.sampleDialog :is(header,footer) {padding:14px 22px}
+:is(#dialog,.sampleDialog)[data-scene]:not([data-scene=""]) {border-radius:var(--flowRadius,18px);max-width:100%}
+:is(#dialog,.sampleDialog):is([data-scene=chooser],[data-scene=review]) {width:min(100%,955px)}
+#dialog:is([data-scene=chooser],[data-scene=review]) {width:min(95vw,955px)}
+:is(#dialog,.sampleDialog)[data-scene=detail] {width:min(94%,585px)}
+:is(#dialog,.sampleDialog)[data-scene]:not([data-scene=""]) > header {
+  background:linear-gradient(110deg,color-mix(in srgb,var(--accent) 10%,var(--panel)),var(--panel));
+  border-bottom:1px solid var(--line);gap:10px
+}
+:is(#dialog,.sampleDialog) > header h2 {flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+:is(#dialog,.sampleDialog) > footer {justify-content:flex-end;border-top:1px solid var(--line);background:var(--panel)}
+.flowPalette {font-size:13px;min-height:34px;max-width:36%;width:auto;padding:6px 10px;background:var(--panel);border-radius:20px}
+[data-chooser=drawer] :is(#dialog,.sampleDialog)[data-scene=chooser],
+[data-detail=drawer] :is(#dialog,.sampleDialog)[data-scene=detail] {
+  margin:0 0 0 auto;inset:0 0 0 auto;border-radius:var(--flowRadius,18px) 0 0 var(--flowRadius,18px);
+  width:min(100%,735px)
+}
+[data-detail=drawer] :is(#dialog,.sampleDialog)[data-scene=detail] {width:min(100%,510px)}
+[data-chooser=drawer] #dialog[data-scene=chooser],[data-detail=drawer] #dialog[data-scene=detail] {
+  height:100dvh;max-height:100dvh;max-width:100vw
+}
+[data-chooser=drawer] #dialog[data-scene=chooser] #choices {max-height:48vh}
+:is(#dialog,.sampleDialog) > .dialogBody {min-height:0;overscroll-behavior:contain}
+#dialog[data-scene]:not([data-scene=""]) .dialogBody {flex:1}
+[data-review=stack] [data-scene=review] .split {grid-template-columns:1fr}
+[data-review=stack] :is(#dialog,.sampleDialog)[data-scene=review] {width:min(94%,680px)}
+@container (max-width:610px) { .sampleDialog .split {grid-template-columns:1fr} }
+.sampleDialog #choices {max-height:none;overflow-x:auto}
+.sampleStage {overflow:hidden}
+.studioSteps {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#workshop .studioSteps button {white-space:normal;overflow-wrap:anywhere}
+#workshop .studioSteps .hot {color:white;background:#146853}
+@media(max-height:680px) {
+  #dialog[data-scene] > :is(header,footer) {padding-block:8px}
+  #dialog[data-scene] .dialogBody {padding:12px 16px}
+}
+
+/* One place to skin the shared controls. Defaults also support a palette with
+   no custom decoration. Layout, actions and hit targets are palette independent. */
+main :is(.panel,.card,.group),.choiceItem {box-shadow:var(--paperShadow,none)}
+.style-default main :is(.panel,.card,.group),.dark main :is(.panel,.card,.group) {border-radius:var(--sheetRadius,15px)}
+.hero {border-radius:var(--heroRadius,19px)}
+.dark .hero:before {background:var(--nightShade,linear-gradient(90deg,var(--base),transparent))}
+.configBasics .panel,.choiceItem,.modIntro {box-shadow:var(--paperEdge,var(--paperShadow,none))}
+.installedItems .panel,.choiceItem {background-image:var(--softPattern,none)}
+.choiceItem:has(:checked),.installedItems .panel {box-shadow:var(--selectionEdge,var(--paperShadow,none))}
+.modStamp,.modIntro>svg {
+  border-radius:var(--stampRadius,12px);border-style:var(--stampBorder,solid);
+  background:var(--stampBackground,var(--panel));box-shadow:var(--stampShadow,none)
+}
+.choiceCheck {border-radius:var(--toggleRadius,9px)}
+.configLayout .bar {border-bottom:var(--chapterRule,none)}
+.configLayout .bar h2,.modIntro strong {
+  font-family:var(--chapterFont,inherit);letter-spacing:var(--chapterTracking,normal);color:var(--chapterColor,var(--ink))
+}
+.configMods .bar h2:before,.modIntro strong:before {
+  content:var(--chapterMark,none);color:var(--chapterInk,var(--accent));margin-right:9px
+}
+body.style-default nav button.active {border-radius:var(--railRadius,10px)}
+body.dark button.hot {border-radius:var(--actionRadius,10px)}

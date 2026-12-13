@@ -1,0 +1,98 @@
+:root{
+ --ink:#203d30;--surface:#e7ebd8;--paper:#fffdf2;--sub:#536554;--line:#d4d6bb;--accent:#23523f;
+ --on:#fffef4;--tint:#e3eed8;--danger:#a13016;--clay:#c24920;--radius:9px;--corner:7px;
+ --raised:0 1px 1px #3639160a,0 4px 13px #263c1c08
+}
+body{background:linear-gradient(90deg,#7a795113 1px,transparent 1px) 0 0/31px 31px,
+ linear-gradient(#7a795113 1px,transparent 1px) 0 0/31px 31px,var(--surface)}
+.fieldbook{max-width:2000px;margin:auto}
+header,.brand,.instructions,.region,.pick,.scale{display:flex;align-items:center;gap:10px}
+header{padding:10px clamp(15px,2.6vw,49px);border-bottom:1px solid var(--line);background:var(--paper);
+ position:relative;z-index:3;box-shadow:0 2px 12px #2c391c1c}
+.brand{font:24px Georgia}.brand strong{font-weight:bold}
+.brand .ico{height:30px;width:30px;color:var(--clay)}
+header nav{margin:auto;gap:6px}nav button{font-size:14px;padding:11px 13px}
+.atlas{display:grid;grid-template-columns:clamp(321px,28vw,494px) 1fr;
+ min-height:max(550px,calc(100dvh - 63px));position:relative}
+.guide{background:linear-gradient(90deg,#ede9c6a6 0,transparent 3%),var(--paper);
+ display:flex;flex-direction:column;gap:13px;padding:clamp(17px,2vw,37px);box-shadow:5px 0 25px #1a271d4d;
+ position:relative;z-index:1}
+.region .sprite{width:65px}.region small,.labelMap b{font:600 11px var(--mono);letter-spacing:.08em}
+.region h2{margin-top:3px}
+.trail{overflow:auto;scrollbar-width:thin;position:relative;max-height:max(135px,calc(100dvh - 455px));margin-bottom:auto;border-top:2px solid var(--ink)}
+.trail button{width:100%;border-bottom:1px dashed #c3c4a8;padding:13px 12px;gap:14px}
+.trail .name{font-size:16px;font-weight:600;flex:1}
+.trail button:hover{background:var(--tint)}.trail button.selected{background:#ffe8c7;color:#9e3f1d}
+.trail b{font:600 12px var(--mono);border:1px solid var(--line);padding:5px;border-radius:50%}
+.trail button.selected b{color:white;background:var(--clay);border-color:var(--clay)}
+.guide article{border-top:3px double var(--ink);padding-top:12px}
+.guide article h1{margin:15px 0 9px}
+.guide article .meta{margin-bottom:17px}
+.guide .btn.launch{background:var(--clay)}
+.guide .actions>.btn{padding:11px 14px;min-width:0;flex:auto;font-size:15px}
+#map{position:absolute;inset:0 0 0 clamp(321px,28vw,494px);touch-action:none;cursor:grab;isolation:isolate;overflow:hidden;user-select:none}
+#map.moving{cursor:grabbing}
+.plane{position:absolute;inset:0;background:linear-gradient(#81521a0b,#c7881111),var(--cover) center/cover;transition:transform .28s var(--curve)}
+.plane:before{content:'';position:absolute;inset:0;
+ background:linear-gradient(#f6fcda42 1px,transparent 1px) 0 0/10% 10%,linear-gradient(90deg,#f6fcda42 1px,transparent 1px) 0 0/10% 10%;
+ box-shadow:inset 0 0 40px #27301233}
+#map.moving .plane{transition:none}
+.pin{position:absolute;transform:scale(var(--inv));width:0;height:0}
+.pin:has(:is(.selected,:hover,:focus-visible)){z-index:2}
+.flag{flex-direction:column;position:absolute;transform:translateX(-50%);top:-33px;gap:9px}
+.flag b{display:grid;place-items:center;border-radius:50% 50% 50% 3px;transform:rotate(-45deg);
+ width:34px;height:34px;border:2px solid #fffde7;background:#244631;color:#fffde4;box-shadow:-2px 3px 6px #0d231965}
+.flag i{font:700 14px var(--mono);transform:rotate(45deg)}
+.flag .name{background:var(--paper);border:1px solid #8b9371;box-shadow:1px 2px 4px #152f2040;
+ max-width:148px;border-radius:5px;padding:4px 10px;font-weight:650;font-size:13px}
+.flag:hover b,.flag.selected b{background:var(--clay);box-shadow:0 0 0 7px #ffc78388}
+.flag.selected .name{background:#ad401a;color:var(--paper);border-color:#fff3dc}
+.flag.selected:before{content:'';position:absolute;top:25px;width:35px;height:21px;border:2px solid #ffeec7;border-radius:50%;
+ z-index:-1;animation:ping 2.9s linear infinite;pointer-events:none}
+@keyframes ping{0%{opacity:1;transform:scale(.4)}75%,100%{opacity:0;transform:scale(2)}}
+.compass,.scale,.instructions{position:absolute;z-index:3}
+.compass{top:18px;right:21px;pointer-events:none;filter:drop-shadow(2px 4px 5px #101e0d44)}
+.compass .sprite{width:clamp(65px,7.2vw,119px)}
+.scale,.instructions{background:var(--paper);padding:6px;gap:5px;border:1px solid #aaa988;box-shadow:0 4px 13px #263a2340;border-radius:10px;font-size:13px}
+.scale{left:24px;top:22px}
+.scale .btn{border:none}
+.scale output{font:14px var(--mono);text-align:center;width:50px}
+.instructions{left:24px;bottom:22px;padding:11px 15px;max-width:calc(100% - 135px);pointer-events:none}
+.notebook{display:grid;grid-template-columns:1fr minmax(253px,24%);align-items:start;
+ gap:2.5vw;max-width:1650px;margin:auto;padding:clamp(19px,3vw,60px) clamp(20px,4vw,71px) 70px}
+.notebook>.pile{padding:clamp(16px,2vw,30px);background:var(--paper);border:1px solid #cdcfae;border-radius:7px;
+ box-shadow:0 5px 0 -2px #fdf9e3,0 6px 0 -2px #b3b692,0 10px 0 -5px var(--paper)}
+.labelMap{height:103px;position:relative;background:var(--cover) center/cover;border-radius:var(--radius);border:5px solid var(--paper);
+ box-shadow:var(--raised)}
+.labelMap b{position:absolute;left:12px;bottom:12px;padding:3px 7px;background:var(--paper);transform:rotate(-3deg)}
+.labelMap .sprite{width:95px;position:absolute;right:-4px;bottom:-9px;filter:drop-shadow(0 2px 4px #1b200f38)}
+.stack .disk{align-self:center}
+.tabs{flex-direction:column;align-items:stretch;padding:6px;background:var(--paper);gap:1px;border-radius:var(--radius)}
+.tabs .btn{justify-content:start;padding:10px 13px}
+.tabs .chosen{color:var(--on);background:var(--accent)}
+.record{border-style:dashed;background:#f8f8e9}
+.marker{position:absolute;top:15px;right:16px;color:#9d4719;font:600 13px var(--mono)}
+.recordOpen>.bar:first-child{padding-right:23px}
+.record:has(button):hover{border-style:solid;box-shadow:0 4px 13px #40291211}
+@media(max-width:1160px){
+ nav button:not(.here) span{display:none}
+ .trail .pick{padding-block:10px}
+ .flag:not(.selected,:hover,:focus-visible) .name{display:none}
+}
+@media(max-width:940px){
+ .guide{padding:15px}
+ .notebook{grid-template-columns:1fr}
+ .notebook>.stack{display:contents}.notebook>.stack>:not(.tabs){order:2}
+ .notebook .tabs{grid-row:1;flex-direction:row}.labelMap{display:none}
+}
+@media(max-width:810px){
+ .brand strong,nav button.here span{display:none}
+ nav{gap:3px;justify-content:space-between}nav button{padding:9px}
+ .atlas{display:flex;flex-direction:column}
+ #map{position:relative;inset:auto;height:max(360px,53vh);flex:none}
+ .guide{display:grid;grid-template-columns:1fr 1fr;padding-bottom:60px}
+ .trail{grid-column:1;max-height:220px}.guide article{grid-column:2;grid-row:1/3}
+ .instructions{font-size:12px;bottom:7px;left:10px;max-width:95%;padding:6px}
+ .scale{left:12px;top:10px}.compass{top:6px;right:7px}
+ .compass .sprite{width:52px}
+}

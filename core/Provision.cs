@@ -1,7 +1,7 @@
 namespace Rf4Hub;
 
 public record InstallStep(string Key, string Label, string Action, long Bytes = 0, string Source = "",
-    Vault.ModAsset? Asset = null);
+    Vault.ModAsset? Asset = null, BuildRevision? Revision = null);
 public sealed partial class Vault
 {
     // Temporary selection keys are valid only in the planner. The persisted
@@ -12,31 +12,87 @@ public sealed partial class Vault
     public const string ModIntent = "@mod:";
     public string OfflineClient => Combine(Root, "components", "client-" + GameVersion + "-" + OfcmVersion + ".zip");
 
-    private string ClientSource(string? selected)
+    // Inspect only known local locations. Never load a DLL, extract a ZIP or
+    // traverse arbitrary game folders during a preview.
+    private IEnumerable<string> ClientCandidates(string? game)
     {
-        if (!string.IsNullOrWhiteSpace(selected))
-            return Disk.Input(selected);
-        Disk.NoLinks(OfflineClient);
-        if (File.Exists(OfflineClient))
-            return OfflineClient;
-        foreach (var entry in State.Externals)
+        yield return OfflineClient;
+        yield return Combine(AppContext.BaseDirectory, "components", GetFileName(OfflineClient));
+        foreach (var entry in State.Externals.Where(x => x.Check.Version == GameVersion))
+            yield return entry.Check.Directory;
+        foreach (var b in State.Bases.Where(x => x.Version == GameVersion && x.Healthy).OrderByDescending(x => x.Id == game))
+            yield return b.Source;
+    }
+    private static bool MatchesClient(string path, bool selected, bool build)
+    {
+        var files = (build ? BootstrapFiles.Take(2) : BootstrapFiles).Concat(RuntimeFiles);
+        if (Directory.Exists(path))
         {
-            var path = entry.Check.Directory;
-            if (entry.Check.Version == GameVersion && IsPathFullyQualified(path) && !path.StartsWith(@"\\") &&
-                File.Exists(Combine(path, "BepInEx", "plugins", "OFCM", "Rf4.Ofcm.Api.dll")) &&
-                File.Exists(Combine(path, "BepInEx", "interop", "UnityEngine.CoreModule.dll")))
-                return Disk.Input(path);
+            var root = selected ? Archives.FindRoot(path, "BepInEx/core") : path;
+            foreach (var file in files)
+            {
+                var full = Combine(root, file);
+                if (!File.Exists(full)) return false;
+                Disk.NoLinks(full);
+            }
+            return build || ApiVersion(Combine(root, ApiAssembly)) == OfcmVersion;
+        }
+        using var zip = System.IO.Compression.ZipFile.OpenRead(path);
+        if (zip.Entries.Count is 0 or > 12000) return false;
+        var entries = zip.Entries.Where(e => e.Length > 0).ToDictionary(e => e.FullName.Replace('\\', '/'), CI);
+        const string marker = "BepInEx/interop/UnityEngine.CoreModule.dll";
+        var roots = entries.Keys.Where(x => x.EndsWith("/" + marker, StringComparison.OrdinalIgnoreCase))
+            .Select(x => x[..^marker.Length]).Where(x => x.Count(c => c == '/') == 1);
+        var prefix = entries.ContainsKey(marker) ? "" : roots.SingleOrDefault();
+        if (prefix == null || !files.All(f => entries.ContainsKey(prefix + f))) return false;
+        if (build) return true;
+        var api = entries[prefix + ApiAssembly];
+        if (api.Length > 4 << 20) return false;
+        using var stream = api.Open();
+        var bytes = new byte[api.Length];
+        stream.ReadExactly(bytes);
+        return ApiVersion(new MemoryStream(bytes, false)) == OfcmVersion;
+    }
+    private string ClientSource(string? selected, string? game = null, bool build = false)
+    {
+        bool manual = !string.IsNullOrWhiteSpace(selected);
+        IEnumerable<string> candidates = manual ? [selected!] : (build ? State.Packages
+            .Where(p => p.Kind == "framework" && p.GameVersion == GameVersion)
+            .Select(p => PackagePath(p.Id)) : Enumerable.Empty<string>()).Concat(ClientCandidates(game));
+        if (build && !manual)
+        {
+            var leaf = "interop-" + GameVersion;
+            candidates = candidates.Concat([Combine(Root, "components", leaf), Combine(AppContext.BaseDirectory, "components", leaf)])
+                .Concat(ClientCandidates(game).Where(Directory.Exists).Select(dir => Combine(dir, "BepInEx/interop")));
+        }
+        foreach (var path in candidates.Distinct(CI))
+        {
+            if (string.IsNullOrEmpty(path) || !IsPathFullyQualified(path) || path.StartsWith(@"\\") || !Path.Exists(path))
+                continue;
+            try
+            {
+                var local = Disk.Input(path);
+                if (build && InteropOnly(local)) return local;
+                if (MatchesClient(local, manual, build)) return local;
+            }
+            catch (Exception e) when (e is IOException or HubError or UnauthorizedAccessException or
+                InvalidDataException or ArgumentException or InvalidOperationException or BadImageFormatException)
+            {
+                // An obsolete optional pack must not mask the next valid source.
+            }
         }
         return "";
     }
-    public bool HasLocalClient()
-    {
-        try
-        {
-            return ClientSource(null).Length > 0;
-        }
-        catch (Exception e) when (e is IOException or HubError or UnauthorizedAccessException) { return false; }
-    }
+    internal Package? InstalledClient(string version) => State.Packages.Find(p =>
+        p.Kind == "framework" && p.GameVersion == version && p.Version == OfcmVersion);
+
+    // A stock tag can have several builds. Reuse only the pinned simulator + overlay pair.
+    internal static bool PinnedBuild(Package p) =>
+        p.Kind == "enhanced" && p.Version == EnhancedBuild && p.Source == FrameworkPin;
+    internal Package? InstalledEnhanced(string version) =>
+        State.Packages.Find(p => p.GameVersion == version && PinnedBuild(p));
+
+    public bool HasLocalClient() => ClientSource(null, build:true).Length != 0;
     public Package PrepareClient(Work work) => ImportFramework(ClientSource(null), work);
 
     public static bool NeedsPreparation(Setup s) => s.ServerId.StartsWith('@') ||
@@ -64,26 +120,47 @@ public sealed partial class Vault
             steps.Add(new(id, "服务端 · 纯净版 " + tag, ready == null ? "下载并校验" : "已就绪", ready == null ? rel!.Bytes : 0));
         }
 
+        var wantsClient = s.FrameworkId == ClientIntent && s.ClientRevision != "";
+        var wantsServer = s.ServerId == ServerIntent && s.ServerRevision != "";
+        if ((wantsClient && s.ClientRevision == "latest" || wantsServer && s.ServerRevision == "latest") &&
+            State.RevisionsChecked == null)
+        {
+            try { await Discover(work, first:true); }
+            catch (Exception e) when (!work.Token.IsCancellationRequested && e is HttpRequestException or
+                TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException)
+            { /* Keep the built-in fallback available offline. */ }
+        }
+        BuildRevision Pick(string value, string? tag = null) => Revision(value == "latest" ? "" : value, tag);
         if (s.FrameworkId == ClientIntent)
         {
             Require(version == GameVersion, "当前版本缺少匹配的客户端增强组件。");
-            var available = State.Packages.Find(p => p.Kind == "framework" && p.GameVersion == version && p.Version == OfcmVersion);
-            var path = available == null ? ClientSource(source) : "";
+            var client = wantsClient ? Pick(s.ClientRevision) : null;
+            var available = client == null ? InstalledClient(version) : Built("framework", client);
+            var path = available == null ? ClientSource(source, s.BaseId, wantsClient) : "";
+            if (InteropOnly(path))
+            {
+                var cached = File.Exists(CachedTool(BepRuntime)) && new FileInfo(CachedTool(BepRuntime)).Length == BepRuntime.Bytes;
+                steps.Add(new("tool", BepRuntime.Name, cached ? "校验缓存" : "下载并校验", cached ? 0 : BepRuntime.Bytes));
+            }
             virtuals[ClientIntent] = available ?? Stub(ClientIntent, "framework", "客户端 MOD 增强版", OfcmVersion, 128L << 20);
             steps.Add(new(ClientIntent, "客户端 · MOD 增强版 " + OfcmVersion,
-                available != null ? "已就绪" : path.Length > 0 ? "复用本地组件" : "缺少本地组件", 0, path));
+                available != null ? "已就绪" : path.Length == 0 ? "缺少本地组件" :
+                wantsClient ? "下载源码并构建" : "复用本地组件", 0, path, Revision:client));
             if (available == null && path.Length == 0)
-                failures.Add("客户端增强需要匹配的本机运行组件。可在这里指定已有增强客户端或离线包。");
+                failures.Add(string.IsNullOrWhiteSpace(source)
+                    ? "客户端增强需要匹配的本机运行组件。可在这里指定已有增强客户端或离线包。"
+                    : "所选客户端组件不完整或版本不匹配，请重新选择。");
         }
         if (s.ServerId.StartsWith(StockIntent, StringComparison.Ordinal))
             Stock(s.ServerId[StockIntent.Length..]);
         if (s.ServerId == ServerIntent)
         {
-            var ready = State.Packages.Find(p => p.Kind == "enhanced" && p.GameVersion == version &&
-                p.Version.Split('+')[0] == EnhancedSourceVersion);
+            var server = wantsServer ? Pick(s.ServerRevision, s.StockTag) : Fallback;
+            Require(version == server.Game, "游戏版本与服务端增强不匹配。");
+            var ready = Built("enhanced", server);
             if (ready == null)
             {
-                Stock(EnhancedSourceVersion);
+                Stock(server.Stock);
                 foreach (var tool in new[] { GoTool, GitTool })
                 {
                     if (tool == GitTool && SystemGit() != null)
@@ -92,8 +169,8 @@ public sealed partial class Vault
                     steps.Add(new("tool", tool.Name, cached ? "校验缓存" : "下载构建工具", cached ? 0 : tool.Bytes));
                 }
             }
-            virtuals[ServerIntent] = ready ?? Stub(ServerIntent, "enhanced", "服务端 MOD 增强版", EnhancedSourceVersion, 130L << 20);
-            steps.Add(new(ServerIntent, "服务端 · MOD 增强版 " + EnhancedSourceVersion, ready == null ? "下载源码并构建" : "已就绪"));
+            virtuals[ServerIntent] = ready ?? Stub(ServerIntent, "enhanced", "服务端 MOD 增强版", server.Stock, 130L << 20);
+            steps.Add(new(ServerIntent, "服务端 · MOD 增强版 " + server.Stock, ready == null ? "下载源码并构建" : "已就绪", Revision:server));
         }
         foreach (var slot in s.Mods.Where(x => x.PackageId.StartsWith(ModIntent, StringComparison.Ordinal)))
         {
@@ -127,9 +204,13 @@ public sealed partial class Vault
             steps.Add(new(key, entry.Name + " " + entry.Version, ready != null ? "已就绪" : asset == null ? "需指定包" : bundled ? "提取随附示例" : "下载并校验",
                 bundled ? 0 : asset?.Bytes ?? 0, bundled ? "Hub 随附 · " + asset!.Tag : entry.Repo, asset));
         }
+        if (steps.Any(x => x.Key == ClientIntent && x.Action == "下载源码并构建") &&
+            SystemGit() == null && !steps.Any(x => x.Label == GitTool.Name))
+            steps.Insert(0,new("tool", GitTool.Name, "下载构建工具", File.Exists(CachedTool(GitTool)) ? 0 : GitTool.Bytes));
         var plan = PlanCore(s, existing, virtuals);
         plan.Blocks.AddRange(failures);
         long staging = steps.Any(x => x.Key == ServerIntent && x.Action != "已就绪") ? BuildSpace : 0;
+        if (steps.Any(x => x.Key == ClientIntent && x.Action == "下载源码并构建")) staging += 512L << 20;
         return plan with
         {
             Steps = steps,
@@ -154,11 +235,13 @@ public sealed partial class Vault
             work.Report("准备 " + step.Label);
             Package item;
             if (key == ClientIntent)
-                item = State.Packages.Find(p => p.Kind == "framework" && p.Version == OfcmVersion && p.GameVersion == version)
-                    ?? ImportFramework(step.Source, work);
+                item = step.Revision is {} client ? await BuildClient(client.Commit, step.Source, work) :
+                    InstalledClient(version) ?? ImportFramework(step.Source, work);
             else if (key == ServerIntent)
-                item = State.Packages.Find(p => p.Kind == "enhanced" && p.GameVersion == version && p.Version.Split('+')[0] == EnhancedSourceVersion)
-                    ?? await BuildEnhanced(ids[StockIntent + EnhancedSourceVersion], null, work);
+            {
+                var server = step.Revision ?? throw new HubError("请重新预览。");
+                item = Built("enhanced", server) ?? await BuildEnhanced(ids[StockIntent + server.Stock], null, work, server);
+            }
             else if (key.StartsWith(StockIntent, StringComparison.Ordinal))
             {
                 var tag = key[StockIntent.Length..];
@@ -177,6 +260,8 @@ public sealed partial class Vault
         string Resolve(string key) => ids.GetValueOrDefault(key, key);
         var result = s with
         {
+            ClientRevision = plan.Steps?.FirstOrDefault(x=>x.Key==ClientIntent)?.Revision?.Commit ?? s.ClientRevision,
+            ServerRevision = plan.Steps?.FirstOrDefault(x=>x.Key==ServerIntent)?.Revision?.Commit ?? s.ServerRevision,
             ServerId = Resolve(s.ServerId),
             FrameworkId = Resolve(s.FrameworkId),
             Mods = s.Mods.Select(m => m with { PackageId = Resolve(m.PackageId) }).ToList()

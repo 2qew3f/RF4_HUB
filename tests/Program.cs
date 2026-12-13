@@ -2,6 +2,33 @@ using Rf4Hub;
 using static System.IO.Path;
 using static Rf4Hub.Guard;
 
+if (args is ["build-client-check", var clientScratch, var input, var revision])
+{
+    Require(GetFileName(GetFullPath(clientScratch)).StartsWith("hub-check-"), "需要隔离测试库。");
+    using var v = new Vault(GetFullPath(clientScratch));
+    var w = new Work();
+    if (revision == "latest") await v.Discover(w);
+    var r = v.Builds().First(x => revision == "latest" || x.Commit == revision);
+    Console.WriteLine($"revision {r.Commit} · {v.Builds().Count()} choices");
+    var p = await v.BuildClient(r.Commit, GetFullPath(input), w);
+    Require(p.Source == r.Commit && (await v.BuildClient(r.Commit, null, w)).Id == p.Id, "cache mismatch");
+    Console.WriteLine($"client {p.Version} · {p.Bytes} · {p.Digest}");
+    return;
+}
+
+if (args is ["build-server-check", var serverScratch, var archivePath])
+{
+    Require(GetFileName(GetFullPath(serverScratch)).StartsWith("hub-check-"), "需要隔离测试库。");
+    using var v = new Vault(GetFullPath(serverScratch));
+    var w = new Work();
+    var r = v.Builds().First();
+    var stock = v.ImportServer(GetFullPath(archivePath),w);
+    var p = await v.BuildEnhanced(stock.Id,null,w,r);
+    Require(v.Built("enhanced",r)?.Id == p.Id, "server cache mismatch");
+    Console.WriteLine($"server {p.Version} · {p.Source} · {p.Bytes}");
+    return;
+}
+
 if (args is ["migration-check", var migrationLibrary])
 {
     MigrationChecks.Run(migrationLibrary);

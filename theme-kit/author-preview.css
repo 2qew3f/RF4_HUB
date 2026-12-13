@@ -1,0 +1,34 @@
+/* Keep the author controls distinct from the template, even on narrow windows. */
+#previewTools {
+  position:relative; margin-left:var(--sidebar); padding:8px 16px; background:var(--panel);
+  border-bottom:1px solid var(--line); color:var(--ink); font:14px/1.4 system-ui,sans-serif;
+}
+.nav-top #previewTools {margin-left:0}
+#previewTools .labBar,#previewTools .labExtra {
+  display:flex; align-items:center; gap:8px; min-width:0;
+}
+#previewTools .labExtra {margin-top:7px;flex-wrap:wrap}
+#previewTools .labExtra[hidden] {display:none}
+#previewTools :is(button,select) {
+  width:auto;min-height:34px;min-width:0;max-width:100%;padding:6px 10px;font:inherit;
+  margin:0;border:1px solid var(--line);border-radius:7px;color:var(--ink);background:var(--inset);
+}
+#previewTools button {white-space:nowrap;font-weight:600;color:var(--accent)}
+#previewTools button:hover {background:var(--wash)}
+#previewTools .field {margin:0;display:flex;flex-direction:row;align-items:center;gap:6px;min-width:0;white-space:nowrap}
+#previewTools .field select {font-size:14px;max-width:210px}
+#previewTools #authorStatus {min-width:0;color:var(--soft);font-size:13px;overflow-wrap:anywhere}
+#previewTools #foldTools {margin-left:auto;flex:none}
+#previewTools .labExtra label {display:flex;gap:6px;align-items:center}
+#previewTools input[type=checkbox] {width:16px;height:16px;margin:0}
+#previewTools strong {flex:none;margin-right:6px}
+@media (max-width:1020px){
+  #previewTools strong {display:none}
+  #previewTools .field {font-size:0;gap:0}
+}
+@media (max-width:660px){
+  #previewTools {margin-left:0;padding:7px}
+  #previewTools :is(button,select) {padding-inline:6px}
+  #previewTools .labBar>:is(.field,select) {flex:1 1 0}
+  #previewTools .field select {width:100%}
+}

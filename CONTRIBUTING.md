@@ -38,7 +38,16 @@ dotnet run --project tests -- bench $library dist/RF4-Hub/RF4Hub.exe
 
 ## 界面与翻译
 
-界面文字通过 `tr` 读取，[词表](app/web/translations.js) 以中文原文为键。同步更新英文、法文和俄文，保留变量和用户输入；检查[宽窄窗口及插画](docs/design/README.md)。
+界面文字通过 `tr` 读取，[词表](frontend/translations.js) 以中文原文为键。同步更新英文、法文和俄文，保留变量和用户输入；检查[宽窄窗口及插画](docs/design/README.md)。
+
+内置主题共用页面和操作。请在功能模块中改一次，再切换浅色与深色检查。新增配色从 [appearance.json](catalog/appearance.json) 进入，不必复制页面。自由主题参考 [API 4](docs/free-themes.md)。修改主题接口时用 Node.js 运行：
+
+```powershell
+node tests/FreeThemes.cjs
+node scripts/build-theme-kit.cjs
+```
+
+打开 `artifacts/theme-kit/RF4-Free-Preview.html`，用最小示例和一套完整作品检查。桌面端再运行 `./scripts/check.ps1 -Desktop`，验证实际隔离、导入与恢复。
 
 ## 评审材料
 
@@ -49,6 +58,6 @@ dotnet run --project tests -- bench $library dist/RF4-Hub/RF4Hub.exe
 | 社区组件 | 固定上游来源、支持版本、原版和增强版的独立验收、回退方法 |
 | 资料库或存档 | 旧索引兼容性、空间不足、文件占用、中断恢复、进度保留 |
 
-保持 [README](README.md) 和[玩家指南](docs/guide.md)的链接可用。素材提交矢量原件和程序实际使用的三张 WebP；需要重新渲染封面时，用装有 playwright-core 与 Chrome 的 Node 环境运行 `node scripts/render-covers.cjs`。截图只留关键场景。仓库中使用示例路径，避免附带真实游戏、存档、账号、证书和原始日志。
+保持 [README](README.md) 和[玩家指南](docs/guide.md)的链接可用。素材提交实际使用的本地 SVG 或压缩 WebP；需要重新渲染封面时，用装有 playwright-core 与 Chrome 的 Node 环境运行 `node scripts/render-covers.cjs`。截图只留关键场景。仓库中使用示例路径，避免附带真实游戏、存档、账号、证书和原始日志。
 
 随附示例在 scripts/prepare-samples.ps1 固定社区源码提交与 SHA-256。首次构建需获取源码与 NuGet 依赖；可用 -Archive 指定同一摘要的本地源包。升级时同步检查 core/Hub.Core.csproj、scripts/build.ps1、integrations/ModCatalog.cs 的版本与资源名称，更新 notices 来源说明和名录。用 samples-check 配合专用 Provision 测试环境验证双端部署与还原，再执行带 -SelfTest 的发布构建。

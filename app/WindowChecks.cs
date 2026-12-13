@@ -60,7 +60,10 @@ internal sealed partial class HubForm
                 await Capture("language-" + lang);
             }
             using var fixture = new StreamReader(typeof(HubForm).Assembly.GetManifestResourceStream("GuidedSetup.js")!);
-            var result = await Js(await fixture.ReadToEndAsync());
+            await Js("window.guidedResult=null;" + await fixture.ReadToEndAsync() +
+                ".then(x=>window.guidedResult=x, e=>window.guidedResult=String(e))");
+            await Until("window.guidedResult !== null");
+            var result = await Js("window.guidedResult");
             if (result != "\"ok\"")
                 throw new Exception("Guided setup checks failed: " + result);
             log.Add("Guided setup passed");
@@ -74,6 +77,156 @@ internal sealed partial class HubForm
                 if (vault.State.Preferences.Theme != key)
                     throw new Exception("Theme persistence: " + key);
             }
+            await Until("!document.querySelector('[data-action=layout]')");
+            await Until("""
+                !main.querySelector('.themeGrid').closest('section').querySelector('[data-action=importTheme]') &&
+                main.querySelector('.freeGrid').closest('section').querySelector('[data-action=importTheme][data-value=bundle]') &&
+                main.querySelector('[data-action=importTheme][data-value=json]')
+                """);
+            await Click("studioNew");
+            await Until("!!$('themeName') && main.inert && !$('themeNav') && !workshop.querySelector('[draggable=true]')");
+            await Js("$('themeStyle').value='paper';$('themeStyle').dispatchEvent(new Event('change',{bubbles:true}))");
+            await Until("document.body.classList.contains('style-paper')");
+            await Capture("workshop");
+            await Js("actions.studioNode('mods')");
+            await Until("ui.page==='mods' && $('themePage').value==='mods'");
+            await Capture("studio-mods");
+            foreach (var node in new[] { "config", "chooser", "detail", "review" })
+            {
+                await Js($"actions.studioNode('{node}')");
+                await Until("main.inert && !dlg.open && !!main.querySelector('.configLayout,.sampleDialog') && !workshop.querySelector('select[id^=flow-]')");
+                await Capture("studio-" + node);
+            }
+            await Click("studioCancel");
+            await Until("!main.inert && document.body.classList.contains('nav-side')");
+            if (vault.State.Preferences.LocalTheme != "") throw new Exception("Preview persisted before save");
+            await Click("studioNew");
+            await Js("$('themeBase').value='cabin';$('themeBase').dispatchEvent(new Event('change',{bubbles:true}));actions.studioNode('mods');$('themeName').value='My local theme'");
+            await Click("studioSave");
+            await Until("!main.inert && !!selectedDesign() && !!document.querySelector('.designRow')");
+            await Until("document.querySelector('.designPick[aria-pressed=true]')");
+            await Capture("local-design");
+            vault.Reload();
+            if (vault.State.Preferences.LocalThemes?.Single().GetProperty("name").GetString() != "My local theme")
+                throw new Exception("Local theme missing from disk");
+            await Js("window.reopened=false;reload().then(()=>{draw(); window.reopened=true})");
+            await Until("window.reopened && selectedDesign()?.source.extends==='cabin' && selectedDesign()?.theme.name === 'My local theme'");
+            await Click("palette", "morning");
+            await Until("!selectedDesign()");
+            await Click("useDesign");
+            await Until("selectedDesign()?.theme.name === 'My local theme'");
+            await Click("removeTheme");
+            await Click("accept");
+            await Until("!dlg.open && localDesigns().length === 0 && !selectedDesign()");
+            await Click("palette", "morning");
+            await Until("!savingPreferences && freeCatalog().size === 10");
+            await Until("main.querySelectorAll('.freeQuick').length === 3 && main.querySelectorAll('.themeCard').length === 7");
+            await Click("openFreeLibrary");
+            await Until("main.querySelectorAll('.freeCard').length === 10 && !main.querySelector('.themeCard')");
+            await Click("starFree", "lake-express");
+            await Until("!savingPreferences && db.preferences.freeFavorites?.includes('lake-express')");
+            await Click("freeFilter", "favorites");
+            await Until("main.querySelectorAll('.freeCard').length === 1 && main.querySelector('.freePoster').dataset.value === 'lake-express'");
+            await Click("previewFree", "lake-express");
+            await Until("studio?.free && !workshop.querySelector('[data-action=compareTheme]')");
+            await Click("studioCancel");
+            await Click("freeView");
+            await Until("!savingPreferences && main.querySelector('.asList')");
+            await Js("window.shelfReady=false; reload().then(()=>{draw();window.shelfReady=true})");
+            await Until("window.shelfReady && db.preferences.freeList && db.preferences.freeFavorites.includes('lake-express')");
+            await Click("freeFilter", "all");
+            await Click("freeView");
+            await Until("!savingPreferences && !main.querySelector('.asList')");
+            await Capture("free-library");
+            await Click("previewFree", "neon-tide");
+            await Js("actions.studioNode('chooser')");
+            await Click("compareTheme", "1");
+            await Until("studio?.route === 'chooser' && appearancePreview.source.id === 'lantern-festival' && !db.preferences.freeTheme");
+            await Click("compareTheme", "-1");
+            await Until("$('themePage').value === 'chooser' && appearancePreview.source.id === 'neon-tide'");
+            await Click("studioCancel");
+            await Until("!studio && ui.tab === 'free-library' && document.activeElement.dataset.value === 'neon-tide'");
+            foreach (var id in new[] { "neon-tide", "lantern-festival", "lake-express", "mist-scroll", "summer-cove", "pixel-pier", "wild-north", "moonwake", "clear-sail", "contour" })
+            {
+                await Click("previewFree", id);
+                await Until("studio?.free && appearancePreview.api===4 && ThemeHost.ready && ThemeHost.rendered==='home' && document.querySelector('#appLayer iframe')?.sandbox.value==='allow-scripts'");
+                await Capture(id);
+                await Until("!workshop.querySelector('[data-option],[draggable=true],#themeNav') && !workshop.querySelector('[data-action=saveFree]').disabled");
+                foreach (var page in new[] { "mods", "worlds", "library", "config", "chooser", "detail", "review", "history", "world", "saves", "transfer", "servers", "framework", "external", "space", "storage", "appearance", "help", "gallery", "overview", "editor", "archive", "diagnose" })
+                {
+                    await Js($"actions.studioNode('{page}')");
+                    await Until($"$('themePage').value === '{page}' && ThemeHost.ready && ThemeHost.rendered === '{page}'");
+                }
+                await Click("saveFree");
+                await Until($"!studio && !savingPreferences && activeFree()?.source.id === '{id}' && ThemeHost.ready && !!$('guestAccess')");
+                if (vault.State.Preferences.FreeTheme != id) throw new Exception("Free theme persistence");
+                if (id == "neon-tide")
+                {
+                    await Js("window.RF4_SAFE_THEME=true;draw()");
+                    await Until("!selectedDesign() && !themeCollection().active && !$('appLayer') && main.offsetHeight > 0 && db.preferences.freeTheme==='neon-tide'");
+                    await Js("window.RF4_SAFE_THEME=false;draw()");
+                    await Until("ThemeHost.ready && !!$('guestAccess')");
+                    await Js("ThemeHost.navigate('mods')");
+                    await Until("ThemeHost.rendered==='mods'");
+                    await Js("$('guestAccess').querySelector('[aria-controls]').click()");
+                    await Until("!$('guestThemes').hidden && $('guestThemes').querySelectorAll('[data-action=palette]').length===palettes().length");
+                    await Js("""$('guestThemes').querySelector('[data-value="bay"]').click()""");
+                    await Until("!savingPreferences && !$('guestAccess') && !selectedDesign() && ui.page==='mods' && main.offsetHeight>0");
+                    if (vault.State.Preferences.FreeTheme != "" || vault.State.Preferences.Theme != "bay")
+                        throw new Exception("Built-in theme not saved");
+                    await Js("go('prefs','','free-library');actions.useFree('neon-tide')");
+                    await Until("!savingPreferences && ThemeHost.ready && !!$('guestAccess')");
+                }
+                await Js("""
+                    (() => {
+                        const files = structuredClone(activeFree().files)
+                        const meta = JSON.parse(files['theme.json'])
+                        meta.id = 'independent-test'
+                        meta.author = 'QA'
+                        files['theme.json'] = JSON.stringify(meta)
+                        previewBundle(files, true)
+                    })()
+                    """);
+                await Until("studio?.importing && appearancePreview.author === 'QA' && ThemeHost.ready && !workshop.querySelector('[data-action=saveFree]').disabled");
+                await Click("saveFree");
+                await Until("!studio && activeFree()?.source.id === 'independent-test' && ThemeHost.ready");
+                if (vault.State.Preferences.FreeThemes?.Single(x => x.Id == "independent-test").Files?.Keys.Any(k => k is "assets/cover.svg" or "assets/cover.webp") != true)
+                    throw new Exception("Imported theme data missing");
+                await Click("removeFree", "independent-test");
+                await Click("accept");
+                await Until("!dlg.open && !activeFree() && freeCatalog().size === 10");
+                await Click("palette", "morning");
+                await Until("!savingPreferences && !selectedDesign()");
+            }
+            // A third-party app, built without the example library. Draw nothing
+            // unless the platform actually isolates it and rejects preview mutations.
+            await Js("""
+                window.fixture = code => previewBundle({
+                  'theme.json':JSON.stringify({id:'fixture',api:4,name:'QA',version:'1.0.0',author:'QA'}),
+                  'index.html':'<main></main>', 'theme.js':code
+                },true)
+                fixture(`
+                  ;(async()=>{
+                    const state=hub.getState()
+                    const isolated=fn=>{try{fn();return false}catch{return true}}
+                    if(!isolated(()=>parent.document) || !isolated(()=>localStorage.length) ||
+                       window.open || window.RTCPeerConnection || !state.preview ||
+                       !Object.isFrozen(state.worlds[0]) || 'root' in state || 'db' in state) return
+                    const response=await hub.environment.start(state.selected)
+                    if(!response.accepted) document.querySelector('main').textContent='OK'
+                  })()
+                `)
+                """);
+            await Until("ThemeHost.ready && ThemeHost.rendered==='home'");
+            await Js("actions.studioNode('mods')");
+            await Until("!$('appLayer') && main.offsetHeight>0 && ui.page==='mods'");
+            await Click("studioCancel");
+            await Js("""fixture('throw Error("theme failure")')""");
+            await Until("studio?.importing && !$('appLayer') && workshop.querySelector('[role=alert]') && workshop.querySelector('[data-action=saveFree]').disabled");
+            await Click("studioCancel");
+            await Until("!activeFree() && !studio && !document.body.classList.contains('guestActive')");
+            await Click("backFreeLibrary");
+            await Until("main.querySelectorAll('.freeQuick').length === 3 && main.querySelector('.freeQuick').dataset.value === 'lake-express'");
             await Click("prefsTab", "storage");
             await Until("document.querySelector('#keep')");
             await Click("prefsTab", "help");

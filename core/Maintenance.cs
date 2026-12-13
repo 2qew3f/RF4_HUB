@@ -65,11 +65,26 @@ public sealed partial class Vault
     }
     public void Preferences(Preferences prefs)
     {
-        Require(prefs.Theme is "morning" or "cabin" or "bay" or "blossom" or "lake" or "pine" or "dusk", "未知主题。");
+        Require(Appearance.Current.Themes.Any(t => t.Id == prefs.Theme), "未知主题。");
+        Require(Appearance.Current.Layouts.Any(t => t.Id == prefs.Layout), "未知布局。");
         Require(prefs.KeepBackups is 0 or 3 or 5 or 10, "未知备份保留策略。");
         Require(prefs.Language is "" or "zh" or "en" or "fr" or "ru", "未知语言。");
+        // Designs are inert JSON. The frontend owns the visual grammar; keep library writes bounded.
+        var designs = prefs.LocalThemes ?? [];
+        Require(designs.Length <= 64, "本地主题已达 64 个，请先删除不需要的主题。");
+        var ids = new HashSet<string>();
+        foreach (var design in designs)
+        {
+            Require(design.ValueKind == JsonValueKind.Object && design.GetRawText().Length <= 8192 &&
+                design.TryGetProperty("id", out var key) && key.ValueKind == JsonValueKind.String &&
+                key.GetString() is { Length: > 0 and <= 48 } id && ids.Add(id), "主题标识重复或无效。");
+        }
+        Require(prefs.LocalTheme == "" || ids.Contains(prefs.LocalTheme), "未知主题。");
+        ThemeBundle.CheckPreferences(prefs);
+        var previous = State.Preferences;
         State.Preferences = prefs with { ThemeSelected = true };
-        Commit(); // Instant appearance changes should not displace task history.
+        try { Commit(); }
+        catch { State.Preferences = previous; throw; }
     }
     public long DownloadSize() => Disk.Files(Combine(Root, "downloads")).Sum(x => new FileInfo(x).Length);
     public void ClearDownloads()

@@ -66,8 +66,9 @@ public sealed partial class Vault
     // Use the indexed Hub package, never a binary or configuration supplied with a save.
     private void TrialSeed(Package target, string folder, Work work)
     {
-        Require(target is { Kind: "server", Source: "OpenFisherCommunity" } or
-            { Kind: "enhanced", Source: FrameworkPin }, "请使用 Hub 收录的社区服务端或本机构建的增强版。");
+        Require(target is { Kind: "server", Source: "OpenFisherCommunity" } || PinnedBuild(target) ||
+            (target.Kind == "enhanced" && Builds().Any(r => r.Commit == target.Source && r.Simulator == SimulatorPin &&
+                target.GameVersion == r.Game && target.Version == r.ServerVersion && r.Stock == EnhancedSourceVersion)), "请使用 Hub 收录的社区服务端或本机构建的增强版。");
         var index = Index("packages", target.Id);
         Require(Disk.Digest(index) == target.Digest, "目标服务端清单已变化。");
         foreach (var rel in new[] { "bin/seed.exe", "server_data/static.sqlite3" })

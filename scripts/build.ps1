@@ -56,7 +56,7 @@ try {
 
     foreach ($file in Get-ChildItem -LiteralPath $clean -File -Recurse -Force) {
         $item = [IO.Path]::GetRelativePath($clean, $file.FullName).Replace('\','/')
-        if ($item -notmatch '^(LICENSE|RF4Hub\.exe|README\.md|web/[a-z0-9/_-]+\.(?:svg|webp|js|html|css)|catalog/[a-z0-9/_.-]+\.json|notices/[\w.-]+\.(?:txt|md))$') {
+        if ($item -notmatch '^(LICENSE|RF4Hub\.exe|README\.md|web/[a-z0-9/_-]+\.(?:svg|webp|js|html|css)|catalog/[a-z0-9/_.-]+\.json|catalog/themes/[a-z0-9-]+\.rf4theme|notices/[\w.-]+\.(?:txt|md))$') {
             throw "Unexpected package file: $item"
         }
     }
@@ -66,6 +66,7 @@ try {
         if (-not $job.WaitForExit(45000) -or $job.ExitCode) { throw 'Release startup check failed.' }
         $report = Get-Content (Join-Path $test 'reports/startup.json') -Raw
         if (($report | ConvertFrom-Json).bundledSamples -ne 3) { throw 'Missing OFCM sample in published app' }
+        if (($report | ConvertFrom-Json).bundledThemes -ne 10) { throw 'Missing free theme in published app' }
         Write-Host $report
     }
     $version = ([xml](Get-Content -Raw -LiteralPath 'Directory.Build.props')).Project.PropertyGroup.Version

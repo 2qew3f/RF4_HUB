@@ -1,0 +1,115 @@
+.designRow {display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-top:14px}
+.designPick {flex:1 1 240px; min-width:0; padding:8px; gap:14px; justify-content:start; background:var(--inset); text-align:left; white-space:normal}
+.designPick i {width:88px; height:49px; flex:none; border-radius:8px; background-size:cover; background-position:center; border-left:6px solid var(--mark)}
+.designPick small {display:block; font-weight:400}
+.designPick[aria-pressed=true] {box-shadow:inset 0 0 0 2px var(--accent)}
+.designPick .icon {margin-left:auto; color:var(--accent)}
+body:has(#workshop:not([hidden],.folded)) {--tools:clamp(298px,27vw,370px);margin-right:var(--tools)}
+body:has(#workshop:not([hidden],.folded)):before {right:var(--tools)}
+#workshop {
+  position:fixed; inset:0 0 0 auto; width:var(--tools); z-index:8;
+  display:flex; flex-direction:column; background:#fcfefd; color:#163b35; color-scheme:light;
+  --base:#f6faf8;--nav:white;--ink:#163b35;--soft:#55716c;--accent:#146853;--inset:#f3f8f6;
+  --btn:#edf3f2;--panel:white;--line:#dce7e4;--wash:#e5f0ed;--deep:#165949;
+  border-left:1px solid var(--line);box-shadow:-6px 0 32px #16352f12;
+}
+#workshop[hidden],#workshop:not(.folded) .foldedOnly,#workshop.folded>div {display:none}
+#workshop.folded {inset:auto 20px 20px auto; border:0;border-radius:12px}
+#workshop button {font-size:13px;min-height:32px; padding:6px 9px; white-space:normal}
+#workshop button.hot {color:white; background:#146853; padding:10px 16px; font-size:15px}
+#workshop h2 {font:700 19px/1.5 'Segoe UI','Microsoft YaHei UI',sans-serif}
+.studioHead,.studioFoot {padding:12px 18px; background:white}
+.studioHead {border-bottom:1px solid var(--line)}
+.studioFoot {border-top:1px solid var(--line)}
+.studioFoot .actions {justify-content:space-between; gap:4px;margin-bottom:7px}
+.studioFoot .hot {width:100%}
+#studioBody {overflow:auto; flex:1; overscroll-behavior:contain; padding:6px 18px 18px}
+#workshop .field {font-size:13px;margin:8px 0;gap:4px;min-width:0}
+#workshop :is(input,select) {font-size:14px; min-width:0; width:100%; padding:6px 9px; min-height:36px; border-radius:9px}
+#workshop .hint {font-size:13px}
+.studioSplit,.studioColors {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.studioColors {grid-template-columns:repeat(4,minmax(0,1fr));margin-top:10px}
+.studioColor {color:var(--soft);font-size:12px}
+#workshop input[type=color] {display:block;padding:1px 4px;margin-top:4px;cursor:pointer}
+.studioSlot {background:var(--inset);border:1px solid var(--line);padding:8px 10px;border-radius:12px;margin-bottom:9px;cursor:grab}
+.studioSlot .line {gap:4px;margin-bottom:6px}
+.studioSlot strong {font-size:14px;flex:1}
+.studioSlot.over {border-color:var(--accent);background:var(--wash)}
+#workshop .studioSlot button {padding:2px 6px;font-size:16px;min-height:26px}
+#workshop .studioSlot select {padding:4px 6px;min-height:30px;font-size:13px}
+@media (max-width:1470px) {
+  body:has(#workshop:not([hidden],.folded)) {--sidebar:76px}
+  body:has(#workshop:not([hidden],.folded)) #sidebar :is(.brand span,nav span,.capacity) {display:none}
+  body:has(#workshop:not([hidden],.folded)) #sidebar {padding:14px 10px}
+  body:has(#workshop:not([hidden],.folded)) #sidebar .brand {padding:6px 8px 22px}
+  body.nav-top:has(#workshop:not([hidden],.folded)) #sidebar .brand {padding:0}
+  body:has(#workshop:not([hidden],.folded)) #sidebar nav button {justify-content:center}
+  body:has(#workshop:not([hidden],.folded)) main {padding:18px 22px}
+}
+@media(max-width:1130px) {
+  body:has(#workshop:not([hidden],.folded)) :is(main,#sidebar) {zoom:.78}
+  body:has(#workshop:not([hidden],.folded)) main .grid {grid-template-columns:1fr}
+}
+@media(max-width:830px) {
+  body:has(#workshop:not([hidden],.folded)) :is(main,#sidebar) {zoom:.65}
+  body:has(#workshop:not([hidden],.folded)) main .shortcuts {grid-template-columns:1fr}
+}
+@media(max-width:660px) {
+  #workshop:not(.folded) {width:100%}
+  body:has(#workshop:not([hidden],.folded)) {margin-right:0}
+}
+body:has(#workshop.folded) :is(main,#sidebar) {zoom:1}
+#paletteName {max-width:160px; text-overflow:ellipsis; white-space:nowrap; overflow:hidden}
+#workshop .studioSlot .line {flex-wrap:wrap}
+@media(max-height:560px) {
+  .studioHead,.studioFoot {padding-block:6px}
+  #workshop .studioHead .field {display:flex; flex-direction:row; align-items:center}
+  #workshop .studioHead select {width:58%;margin-left:auto}
+}
+.studioModes {display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--btn);padding:4px;border-radius:12px}
+#workshop .studioModes button {border:none;color:var(--soft);background:transparent;border-radius:9px}
+#workshop .studioModes button.active {color:var(--accent);background:white;box-shadow:0 1px 4px #2248351c}
+#workshop .scopeTitle {min-height:40px;margin:5px 0 9px}
+#workshop .scopeTitle h3 {font-size:16px}
+#workshop .scopeTitle .tag {background:var(--wash);color:var(--accent)}
+#workshop .studioFoot .field {display:flex;align-items:center;gap:10px;margin:0 0 9px}
+#workshop .studioFoot input {flex:1}
+#workshop .studioSlot [hidden] {display:none}
+#workshop .studioSlot:has(select[hidden]) .studioSplit {grid-template-columns:1fr}
+#workshop .studioSlot:is(:hover,:focus-within) {border-color:#79ad9e}
+#workshop .studioSlot .line > span {color:#78938d}
+#main .slotMark {outline:2px dashed var(--accent);outline-offset:4px;border-radius:10px}
+#workshop .studioFoot {padding-block:10px}
+#workshop .studioHead .row {gap:6px}
+#workshop .studioHead .row button {font-size:12px}
+#workshop .studioHead .field {margin:6px 0}
+#workshop :is(.studioHead,.studioFoot) {flex-shrink:0}
+#workshop .studioSlot .line strong {overflow-wrap:anywhere}
+#studioBody {scrollbar-width:thin}
+@media(max-height:650px) {
+  #workshop .studioFoot .field {margin-bottom:3px}
+  #workshop .studioFoot .actions {margin-bottom:2px}
+  #workshop .studioFoot .hot {padding-block:6px}
+}
+#workshop .studioFoot .field {flex-direction:row}
+#workshop .studioFoot .field input {width:0}
+#workshop .studioModes button {font-size:13px}
+#workshop #contrastWarning:not(:empty) {display:block;color:#853310;background:#fff1de;border-radius:8px;padding:10px;font-size:13px;margin-top:12px}
+#workshop [data-move]:focus-visible {outline:2px solid var(--accent)}
+#workshop .scopeNote {display:block;font-size:12px;color:var(--soft);margin:6px 0}
+#workshop .instructions {margin-bottom:10px}
+#workshop .scopeTitle {min-height:30px;margin-bottom:6px}
+#workshop .studioFoot .actions {margin-bottom:4px}
+@media(max-height:720px) {
+  #workshop .scopeNote {display:none}
+  #workshop .studioHead, #workshop .studioFoot {padding:7px 13px}
+  #workshop .studioHead .field {display:flex;flex-direction:row;align-items:center}
+  #workshop .studioHead select {flex:1}
+  #workshop .studioSlot {padding:5px 8px;margin-bottom:6px}
+  #workshop .studioSlot .line {margin-bottom:3px}
+  #studioBody .studioModes {margin-bottom:7px}
+  #workshop .studioFoot {display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  #workshop .studioFoot .field {flex:1 0 100%;margin:0}
+  #workshop .studioFoot .actions {flex:1;margin:0;justify-content:flex-start}
+  #workshop .studioFoot .hot {flex:0 1 auto;width:auto;padding:8px;font-size:13px}
+}

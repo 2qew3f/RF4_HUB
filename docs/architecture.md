@@ -2,6 +2,20 @@
 
 Hub 使用 Windows Forms + WebView2，本机核心使用 .NET 10。页面、插图和样式均来自程序目录，Hub 自身无需本地 HTTP 服务。模拟器、OFCL、OFCM 使用各自的官方项目来源，Hub 仅编排本机离线环境。
 
+## 界面、桌面宿主与本机后端
+
+- **前端**：[frontend](../frontend/) 中的 [bridge.js](../frontend/bridge.js) 收发消息，[shell.js](../frontend/shell.js) 负责导航和页头，[layout.js](../frontend/layout.js) 按清单编排[首页组件](../frontend/components/home.js)。源码在 frontend，发布时由 [桌面项目](../app/RF4Hub.csproj) 复制到 web。
+- **桌面宿主**：[Bridge.cs](../app/Bridge.cs) 校验页面来源，处理窗口、文件选择、任务取消及进度通知。切换资料库时重建后端会话，清除旧库的路径授权和预览。
+- **本机后端**：[HubSession](../core/HubSession.cs) 提供状态和命令入口。[环境操作](../core/EnvironmentActions.cs) 根据进程与资料库生成可用操作标识；初次读取与运行状态变化时使用同一规则。[增强切换](../core/EditionImpact.cs) 计算草稿中的依赖影响，提交前由 PlanCore 根据真实包再次校验。
+
+[内置外观清单](../catalog/appearance.json) 定义七套配色和两种布局。主题与布局分别保存，已有环境的封面序号独立于主题顺序。首页采用十二列，组件按出现顺序排列。未知的可选组件略过，缺少启动区、缺少快捷区、重复组件或列数非法时使用内置顺序。窄窗口回到单栏。其他页面共用导航和配色，页面内容仍由各自模块渲染。
+
+新增外观时，请先在「设置与帮助 → 主题与外观」检查切换与重启；用空库、多个环境及运行中三种状态核对操作目标。首次缺少布局偏好时使用 classic。内置清单随应用分发，本地作品随当前资料库保存。
+
+## 社区主题开发
+
+[七套内置主题](../catalog/appearance.json)共用页面和环境配置流程。[自由主题](free-themes.md)可以用独立 HTML、CSS 和 JavaScript 接管选定页面。桌面宿主为自由主题创建隔离页面，前端按字段提供只读数据，并将请求交给 Hub 处理。开发包见[制作指南](../theme-kit/README.md)，具体分工和恢复路径见[前端主题架构](theme-architecture.md)。
+
 ## 便携目录与外部资源
 
 每份程序独立使用 Config/library.txt，程序目录内记录相对路径。显式 --workspace、当前 Config 中的选择、开发用 workspace.txt 和程序旁 Library 依次生效。搬家后只在保留同一环境 ID 和标准后缀时更新登录路径。
@@ -19,8 +33,8 @@ Hub 使用 Windows Forms + WebView2，本机核心使用 .NET 10。页面、插�
 | 入口 | 负责什么 | 更改时一起检查 |
 | --- | --- | --- |
 | [Program](../app/Program.cs)、[HubForm](../app/HubForm.cs) | 资料库定位、窗口、进度、进程状态轮询 | 首次使用、切换资料库、不同 DPI、关闭窗口时的任务 |
-| [web](../app/web/) | 导航、创建和确认、Mod、诊断、存档及清理 | 纯净、仅客户端、仅服务端、双端四种组合 |
-| [Bridge](../app/Bridge.cs) | 校验消息源，限制操作、路径和链接，后台派发任务 | 路径经系统选择器确认，页面输入在核心重新检查 |
+| [web](../frontend/) | 导航、创建和确认、Mod、诊断、存档及清理 | 纯净、仅客户端、仅服务端、双端四种组合 |
+| [Bridge](../app/Bridge.cs) | 校验消息源，限制路径和链接，向会话派发任务 | 路径经系统选择器确认，页面输入在核心重新检查 |
 | [Vault](../core/Vault.cs)、[Models](../core/Models.cs) | 独占写入、索引、变更日志、重启恢复 | 旧库兼容和提交失败路径 |
 | [Clients](../core/Clients.cs)、[SteamDepot](../integrations/SteamDepot.cs) | 关键哈希、构建证明、附加组件、外部登记 | 候选和已复核来源分开，外部原件只读 |
 | [SharedAssets](../core/SharedAssets.cs)、[Reuse](../core/Reuse.cs)、[Space](../core/Space.cs) | 写保护、文件复用、按物理标识去重 | NTFS 权限拒绝、链接失败、同长度不同内容 |
@@ -32,7 +46,7 @@ Hub 使用 Windows Forms + WebView2，本机核心使用 .NET 10。页面、插�
 
 ## 存档迁移
 
-[界面](../app/web/migration.js)默认选择 SQL。[角色迁入](../core/PlayerTransfer.cs)只替换允许的进度字段；[整服迁移](../core/SaveMigration.cs)使用临时库试迁。原地写入前确认目标并备份已有存档。只有「新建环境副本」计入额外环境的空间。变更时检查 [MigrationChecks](../tests/MigrationChecks.cs)。
+[界面](../frontend/migration.js)默认选择 SQL。[角色迁入](../core/PlayerTransfer.cs)只替换允许的进度字段；[整服迁移](../core/SaveMigration.cs)使用临时库试迁。原地写入前确认目标并备份已有存档。只有「新建环境副本」计入额外环境的空间。变更时检查 [MigrationChecks](../tests/MigrationChecks.cs)。
 
 ## 资料库布局
 
@@ -67,11 +81,23 @@ Hub 使用 Windows Forms + WebView2，本机核心使用 .NET 10。页面、插�
 - **共享**：[资源池](../core/ResourcePool.cs) 按 SHA-256 和相对路径定位经清单核验、具备 NTFS 写保护的资源。索引格式 2 在启动前先记录使用环境，再用同卷改名将资源交给它；归还后才清空使用记录。每个文件可由这两个位置恢复。切换、修复和移除环境前先归还资源，所有进程退出后桌面端自动归还。程序、配置、存档和 Mod 始终独立。
 - **旧库升级**：先对照卷号和文件编号验证所有候选硬链接，确认后写入整理中标记并逐项集中，重开时续做。遇到未知的独立文件保留并停止。旧客户端会拒绝格式 2。维护者可用 `dotnet run --project tests -- compact <资料库路径>` 执行同一迁移并复查各环境。
 
+## Hub 便携版更新
+
+[HubUpdates](../integrations/HubUpdates.cs) 独立于服务端目录和环境任务。通过 [GitHub Releases API](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) 匿名读取社区仓库最新正式版，按三段数字比较版本。只有新版的 `RF4-Hub-vX.Y.Z-win-x64.zip` 上传完成才提示可更新。发布时手动上传 ZIP 与同名 `.zip.sha256`，版本号应高于已分发版本。
+
+启动检查受资料库偏好 `CheckUpdates` 控制。结果按当前 Hub 版本缓存在 `Config/hub-update.json`，包含状态、版本和时间。手动检查跳过缓存。仓库不可见、限流或离线均独立提示。`InstallUpdates` 与启动检查同时开启时，后台准备新版，环境空闲且正常关闭时安装。
+
+[下载器](../integrations/UpdateDownload.cs) 重新查询正式版，按仓库和版本构造下载地址，使用 GitHub [发布资产摘要](https://docs.github.com/en/rest/releases/assets) 或同版校验文件核对 SHA-256。私测用系统文件选择框指定可信 ZIP，读取同目录下的 `.zip.sha256`。校验和用于检查内容完整性；请通过可信渠道取得离线包和校验文件。
+
+[安装器](../integrations/HubPackage.cs) 限制文件路径、数量和总大小，校验程序名与版本。原程序副本作为[更新进程](../app/PortableUpdate.cs)，等待原进程退出，复核暂存文件，逐个备份并替换程序文件，最后替换 EXE。新版用独立的 `--check-startup --workspace` 验证启动；失败按逆序还原。已完成的临时目录在下次启动清理。回滚遇到文件锁时保留旧文件供人工恢复。
+
 ## 上游与启动交接
 
 社区正式版按发布记录、游戏适配版本、文件长度及 SHA-256 收录。首次使用的离线参考位于 [stable.json](../catalog/servers/stable.json)。下载中断保留 .part，若上游拒绝 Range 则重新获取。新版本可并存，现有环境继续引用原有摘要。
 
-增强版使用 [OFCM 服务端 Overlay](https://github.com/OpenFisherCommunity/OFCM/blob/main/docs/SERVER_OVERLAY.md) 的锁定提交。当前锁见 Build.cs；构建步骤在单独工作目录中完成，先核对补丁、执行 Go 测试，再编译。增强版和社区原版属于不同组件。升级锁时需一并复验 OFCM API、游戏版本、适配的完整包、协商正反例、数据库迁移副本与登录交接。
+[兼容清单](../integrations/Revisions.cs) 从 OFCM 提交历史读取上游锁文件与 API 版本，按游戏、编译工具和接口过滤。内置回退版本见 Build.cs。首次预览解析 latest，确认时只使用预览锁定的提交。两端独立记录来源；本地构建按类型、游戏、版本和完整提交号复用。清单更新不改环境。
+
+[客户端](../integrations/ClientBuild.cs) 从本地运行库或互操作目录准备引用，用随 Hub 发布的 Roslyn 编译三个 OFCM 程序集。仅提供互操作文件时，先下载并校验 BepInEx 运行库。服务端按 [OFCM Overlay](https://github.com/OpenFisherCommunity/OFCM/blob/main/docs/SERVER_OVERLAY.md) 锁定的模拟器提交核对补丁、执行上游 Go 测试并编译。元数据匹配不代表已实测每个提交。
 
 1. 先排除已有游戏及端口冲突。核对当前环境的受管程序和本地回环地址。
 2. OFCL 的 launcher.exe 使用本环境 config.yaml 启动服务控制中心。等同一环境下的 gameserver 和 gateway 就绪，再交给随包的 join.exe。该登录器优先读取自己旁边的 join.json，Hub 在交接前绑定对应的游戏路径、本机连接和匹配的社区配置。

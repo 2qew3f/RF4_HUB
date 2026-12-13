@@ -1,0 +1,156 @@
+.layoutOptions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(260px,100%),1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+.layoutOption { display:flex; gap:16px; justify-content:flex-start; text-align:left; padding:16px; }
+.layoutOption small { display:block; font-weight:400; margin-top:3px; color:var(--soft); }
+.layoutOption .icon { margin-left:auto; visibility:hidden; color:var(--accent); }
+.layoutOption[aria-pressed=true] { box-shadow:inset 0 0 0 2px var(--accent); }
+.layoutOption[aria-pressed=true] .icon { visibility:visible; }
+.layoutSketch { display:grid; width:82px; height:54px; flex:none; grid-template: 2fr 1fr / 1fr 4fr; gap:4px; background:var(--base); border:1px solid var(--line); border-radius:7px; padding:5px; }
+.layoutSketch i { border-radius:3px; background:color-mix(in srgb,var(--accent) 25%,var(--panel)); }
+.layoutSketch i:first-child { grid-row:span 2; background:var(--accent); }
+.layoutSketch.horizontal { grid-template: 1fr 3fr / 2fr 1fr; }
+.layoutSketch.horizontal i:first-child { grid-row:auto; grid-column:span 2; }
+.nav-top #sidebar { position:sticky; top:0; width:100%; padding:12px clamp(10px,3vw,52px); flex-direction:row; align-items:center; border:0; border-bottom:1px solid var(--line); z-index:3; gap:12px; }
+.nav-top #sidebar nav,.nav-top #sidebar footer { display:flex; flex:none; }
+.nav-top #sidebar footer { padding:0; margin:0 0 0 auto; }
+.nav-top .brand { padding:0 1.3vw 0 0; font-size:19px; gap:9px; }
+.nav-top .brand svg { width:34px; height:34px; }
+.nav-top nav button { padding:10px clamp(9px,1.15vw,22px); gap:8px; }
+.nav-top .capacity,.nav-top footer nav span { display:none; }
+.nav-top main { margin-inline:auto; }
+.nav-top:before { left:0; }
+.homeLayout { display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); gap:22px; }
+.homeSlot { min-width:0; grid-column:span var(--span); }
+.homeSlot > .bar:first-child { margin-top:0; }
+.homeSlot > .hero { height:100%; }
+.homeSlot .shortcuts,.homeSlot .prepGrid { grid-template-columns:1fr; gap:10px; }
+.homeSlot .shortcuts button { padding:14px; gap:12px; }
+.homeSlot .shortcuts img { width:50px; }
+.homeSlot .prep { min-height:auto; padding:13px 16px; }
+.homeSlot .prep h3 { margin:4px 0; }
+.homeSlot .prep small { margin:0; }
+.homeSlot .prep .line { margin:5px 0 0; padding:0; }
+@media (max-width:1170px) {
+  .nav-top #sidebar nav button { padding:10px; }
+  .nav-top .brand span { display:none; }
+}
+@media (min-width:850px) and (max-width:1150px) {
+  .homeSlot .hero { padding:26px; }
+  .homeSlot .hero h1 { font-size:30px; max-width:85%; }
+  .homeSlot .hero p { max-width:78%; }
+  .homeSlot .shortcuts button { flex-direction:row; text-align:left; padding:12px; }
+  .homeSlot .shortcuts small { font-size:12px; }
+  .homeSlot .shortcuts img { width:36px; }
+  .homeSlot .bar { flex-wrap:wrap; gap:3px; }
+  .homeSlot .bar h2 { font-size:17px; }
+  .homeSlot .bar button { padding:4px; }
+}
+@media (min-width:850px) {
+  .homeSlot .prep { display:grid; grid-template-columns: auto 1fr; gap:3px 10px; align-items:center; }
+  .homeSlot .prep .row { grid-column: 1/-1; margin:0; }
+  .homeSlot .prep .row > .icon { width:24px; height:24px; padding:1px; }
+  .homeSlot .prep h3 { grid-column:1; white-space:nowrap; font-size:15px; }
+  .homeSlot .prep small { grid-column:1/-1; }
+  .homeSlot .prep .line { grid-area:2 / 2; justify-content:end; font-size:12px; }
+}
+@media (max-width:849px) {
+  .homeSlot { grid-column:1/-1; }
+  .homeSlot .shortcuts { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+@media (max-width:1050px) {
+  .nav-top #sidebar { justify-content:center; gap:5px; }
+  .nav-top #sidebar footer { margin:0; }
+}
+@media (max-width:560px) {
+  .nav-top #sidebar nav { gap:1px; }
+  .nav-top #sidebar nav button { padding:8px; }
+  .homeSlot .shortcuts { grid-template-columns:1fr; }
+}
+@media (min-width:850px) and (max-width:1050px) {
+  html:lang(zh) .nav-top:not(.compact) #sidebar nav:first-of-type button { gap:6px; font-size:14px; }
+  html:lang(zh) .nav-top:not(.compact) #sidebar > nav span { display:inline; }
+}
+@media (min-width:850px) {
+  .light .homeSlot .hero:before {
+    background:linear-gradient(90deg,var(--nav),color-mix(in srgb,var(--nav) 84%,transparent) 39%,transparent 85%);
+  }
+}
+.homeStorage { width:100%; height:100%; min-height:110px; justify-content:start; text-align:left; background:var(--panel); }
+.homeStorage small { display:block; font-weight:400; }
+.homeStorage .icon:last-child { margin-left:auto; }
+.homeSlot[data-variant=compact] .hero { min-height:190px; padding:24px; }
+.homeSlot[data-variant=compact] .hero h1 { font-size:27px; }
+.homeSlot[data-variant=compact] .hero .actions { margin:14px 0 0; }
+.homeSlot[data-variant=compact] .homeStorage { min-height:60px; height:auto; }
+.homeSlot[data-variant=compact] .activity > div { padding-block:7px; }
+.homeSlot[data-variant=list] .shortcuts { grid-template-columns:1fr; }
+.homeSlot[data-variant=list] .shortcuts button { flex-direction:row; text-align:left; }
+.homeSlot { container-type:inline-size; }
+@container (min-width:700px) {
+  .homeSlot[data-variant=auto] .shortcuts { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+@container (max-width:510px) {
+  .homeSlot .bar,.homeSlot .activity > div,.homeSlot .hero .actions { flex-wrap:wrap; }
+  .homeSlot .hero h1,.homeSlot .hero p,.homeSlot .hero:has(.carousel) .actions { max-width:100%; }
+  .homeSlot .hero:has(.carousel) { padding-bottom:80px; }
+  .light .homeSlot .hero:before { background:linear-gradient(135deg,var(--nav),color-mix(in srgb,var(--nav) 77%,transparent) 65%,transparent); }
+  .homeSlot .activity small:first-of-type { display:none; }
+}
+.homeStorage { background:linear-gradient(125deg,var(--panel) 35%,var(--wash)); border:1px solid var(--line); padding:20px; gap:16px; font-size:17px; }
+.homeStorage .icon:first-child { width:40px; height:40px; padding:9px; background:var(--wash); color:var(--accent); border-radius:12px; }
+.homeStorage small { margin-top:4px; font-size:13px; }
+
+/* Inner pages keep the same component boundaries in the workshop and live library. */
+.sectionFrame,.pageSlot {container-type:inline-size}
+.pageSections {display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px;align-items:center}
+.pageSlot {grid-column:span var(--span);min-width:0;overflow-wrap:anywhere}
+.pageSlot > :is(.field,.tabs,.hint,.harbor,.bar,.note,.row),.pageSlot > .row .tabs {margin:0}
+.pageSlot > .actions {justify-content:flex-end}
+.pageSlot .tabs,.pageSlot .actions {flex-wrap:wrap}
+.pageSlot button {white-space:normal;overflow-wrap:anywhere;max-width:100%}
+.pageSlot .worldGrid {grid-template-columns:repeat(auto-fill,minmax(min(100%,268px),1fr))}
+.pageSlot .catalogGrid {grid-template-columns:repeat(auto-fit,minmax(min(100%,345px),1fr))}
+.pageSlot:is([data-variant=list],[data-variant=compact]) :is(.catalogGrid,.worldGrid) {grid-template-columns:minmax(0,1fr);gap:10px}
+.pageSlot[data-variant=grid] #modList {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:14px}
+.pageSlot[data-variant=grid] #modList > :is(.catalogGrid,.empty) {grid-column:1/-1}
+.pageSlot[data-variant=grid] #modList > .panel {margin:0;flex-direction:column;align-items:stretch;justify-content:space-between}
+.pageSlot[data-variant=grid] #modList > .panel .body {flex:auto}
+.pageSlot[data-variant=compact] :is(.panel,.modCard) {padding:12px 16px}
+.pageSlot[data-variant=compact] :is(button:not(.card),input,select) {font-size:13px;padding:6px 10px;min-height:32px}
+.pageSlot[data-variant=compact] :is(.hint,.field) {font-size:12px}
+.pageSlot[data-variant=compact] .modCard p {display:none}
+.pageSlot[data-variant=compact] .modCard h3 {font-size:16px;margin-top:5px}
+.pageSlot[data-variant=compact] .catalogFoot {padding-top:6px;margin-top:6px}
+.pageSlot[data-variant=compact] .cover {min-height:60px;height:68px}
+.pageSlot[data-variant=compact] .info {min-height:auto;padding:12px}
+.pageSlot[data-variant=compact] .blank {min-height:84px}
+.pageSlot[data-variant=compact] .harbor > div {padding:18px;min-height:0}
+.pageSlot[data-variant=compact] .harbor h2 {font-size:19px}
+.pageSlot[data-variant=compact] .harbor .actions {margin-top:10px}
+.pageSlot[data-variant=compact] .harbor:before {opacity:.24}
+@container (max-width:660px) {
+  .pageSlot {grid-column:1/-1}
+  .pageSlot > .actions {justify-content:flex-start}
+}
+@container (max-width:500px) {
+  .pageSlot .harbor > div {padding:20px;background:color-mix(in srgb,var(--panel) 84%,transparent)}
+  .pageSlot .harbor p {max-width:100%;width:auto}
+  .pageSlot .harbor h2 {font-size:22px}
+  .pageSlot .panel > .body {min-width:100%}
+}
+@container (min-width:530px) {
+  .pageSlot:is([data-variant=list],[data-variant=compact]) .card {display:grid;grid-template-columns:28% 1fr}
+  .pageSlot:is([data-variant=list],[data-variant=compact]) .cover {height:100%;min-height:85px}
+  .pageSlot[data-variant=list] .blank {min-height:108px}
+  .pageSlot:is([data-variant=list],[data-variant=compact]) .modCard {
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(150px,32%);gap:5px 16px;align-items:center
+  }
+  .pageSlot:is([data-variant=list],[data-variant=compact]) .modCard > * {grid-column:1;margin:0}
+  .pageSlot:is([data-variant=list],[data-variant=compact]) .modCard .catalogFoot {
+    grid-area:1/2/5/3;border:0;padding:0;justify-content:flex-end;text-align:right
+  }
+}

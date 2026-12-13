@@ -7,32 +7,11 @@ namespace Rf4Hub;
 
 internal sealed partial class HubForm
 {
-    private (Vault Vault,string Id,ChangeSet Plan)? preview;
-    private (Vault Vault, TransferRequest Request, string Stamp)? transferPreview;
-    private object Model()
-    {
-        var db = vault.State;
-        var saveIds = db.Worlds.Where(x => vault.HasSave(x.Id)).Select(x => x.Id).ToArray();
-        return new
-        {
-            db,
-            systemLanguage = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName,
-            root = vault.Root,
-            bundledMods = vault.BundledMods(),
-            localClient = vault.HasLocalClient(),
-            portable = Program.BesideHub(vault.Root),
-            beside = Program.DefaultRoot,
-            reserve = Disk.ReserveBytes,
-            ofcm = new { api = Vault.OfcmVersion, stock = Vault.EnhancedSourceVersion, buildSpace = Vault.BuildSpace },
-            available = new DriveInfo(Path.GetPathRoot(vault.Root)!).AvailableFreeSpace,
-            current = vault.Runtime(),
-            saveIds,
-            diagnostics = db.Worlds.ToDictionary(w => w.Id, w => vault.Diagnostics(w.Id)),
-            downloadSize = vault.DownloadSize(),
-            partials = db.Releases.Select(r => new { r.Tag, r.Bytes, received = vault.PartialSize(r) }).Where(x => x.received > 0).ToArray(),
-            version = Application.ProductVersion?.Split('+')[0]
-        };
-    }
+    private readonly HubUpdates updates = new(Program.Profile, Application.ProductVersion?.Split('+')[0] ?? "");
+    private HubSession session;
+    private HubSession NewSession() =>
+        new(vault, Chosen, Application.ProductVersion?.Split('+')[0], Program.BesideHub(vault.Root), Program.DefaultRoot);
+
     private static string Error(Exception e) => e switch
     {
         HubError => e.Message,
@@ -66,7 +45,6 @@ internal sealed partial class HubForm
     }
 
     private (string WorldId, object Report)? previewReport;
-    private ScanResult? lastScan;
     private async void Receive(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         if (terminating || e.Source != Origin + "/index.html")
@@ -76,7 +54,7 @@ internal sealed partial class HubForm
         try
         {
             var message = e.WebMessageAsJson;
-            Require(message.Length < 2 << 20, "请求过大。");
+            Require(message.Length < 6 << 20, "请求过大。");
             using var doc = JsonDocument.Parse(message);
             var root = doc.RootElement;
             request = root.GetProperty("id").GetString()!;
@@ -100,11 +78,68 @@ internal sealed partial class HubForm
                 Result(true);
                 return;
             }
+            if (action == "hubUpdates")
+            {
+                bool manual = Flag("manual");
+                if (!manual && !vault.State.Preferences.CheckUpdates) { Result(null); return; }
+                var lookup = await Task.Run(() => updates.Check(manual));
+                if (!terminating) Result(lookup);
+                return;
+            }
+            if (action=="hubResult") { Result(LastUpdate()); return; }
+            if (action=="hubBackground")
+            {
+                var ready=await StageBackground(Text("version"));
+                if (!terminating) Result(ready);
+                return;
+            }
             Require(operation == null, "请先等待当前任务完成。");
             switch (action)
             {
+                case "hubFile":
+                    UpdateIdle();
+                    var local=Pick("zip");
+                    Result(local==null?null:new { path=local, version=updates.LocalVersion(local) });
+                    return;
+                case "editionImpact":
+                    Result(Read<EditionImpact>("draft").Disabled());
+                    return;
                 case "pick":
                     Result(Pick(Text("kind")));
+                    return;
+                case "importTheme":
+                    var bundle = Text("kind") == "bundle";
+                    using (var picker = new OpenFileDialog {
+                        Filter = bundle ? "RF4 Hub |*.rf4theme" : "JSON |*.json",
+                        CheckFileExists = true
+                    })
+                    {
+                        if (picker.ShowDialog(this) != DialogResult.OK) Result(null);
+                        else
+                        {
+                            Require(Path.GetExtension(picker.FileName).Equals(bundle ? ".rf4theme" : ".json",
+                                StringComparison.OrdinalIgnoreCase), "无法导入主题");
+                            if (bundle) Result(new { bundle = ThemeBundle.Read(picker.FileName) });
+                            else Result(Disk.Read<JsonElement>(picker.FileName, 64 << 10));
+                        }
+                    }
+                    return;
+                case "exportBundle":
+                    using (var save = new SaveFileDialog { Filter = "RF4 Hub |*.rf4theme", DefaultExt = "rf4theme",
+                        FileName = "theme.rf4theme", OverwritePrompt = true })
+                    {
+                        if (save.ShowDialog(this) != DialogResult.OK) { Result(false); return; }
+                        Require(!Disk.Inside(vault.Root, save.FileName) &&
+                            Path.GetExtension(save.FileName).Equals(".rf4theme", StringComparison.OrdinalIgnoreCase),
+                            "请在资料库外保存为 .rf4theme 文件。");
+                        ThemeBundle.Write(save.FileName, Read<Dictionary<string,string>>("files"));
+                        Result(true);
+                    }
+                    return;
+                case "exportTheme":
+                    var design = (vault.State.Preferences.LocalThemes ?? []).Single(item =>
+                        item.GetProperty("id").GetString() == id);
+                    Result(SaveAs(design, false, theme: true));
                     return;
                 case "profile":
                     Result(SaveAs(vault.ExportPlan(vault.State.World(id).Setup, Flag("settings")), true));
@@ -169,6 +204,7 @@ internal sealed partial class HubForm
                         "client" => Path.Combine(vault.WorldPath(vault.State.World(id).Id), "client"),
                         "server" => Path.Combine(vault.WorldPath(vault.State.World(id).Id), "server"),
                         "community" => vault.State.Community.Single(x => x.Id == id).Repo,
+                        "hubReleases" => HubUpdates.Releases,
                         "ofcm" => "https://github.com/OpenFisherCommunity/OFCM",
                         "ofcl" => "https://github.com/OpenFisherCommunity/OFCL",
                         "ss" => "https://github.com/OpenFisherCommunity/rf4_server_simulator/releases",
@@ -194,14 +230,15 @@ internal sealed partial class HubForm
                         catch { replacement.Dispose(); throw; }
                         adminWindow?.Close();
                         vault.Dispose();
+                        StopBackground();
                         vault = replacement;
                         picks.Clear();
                         previewReport = null;
-                        lastScan = null;
+                        session = NewSession();
                         liveJson = null;
                         previousLive = null;
                     }
-                    Result(Model());
+                    Result(session.Model());
                     return;
             }
             operation = new CancellationTokenSource();
@@ -217,153 +254,20 @@ internal sealed partial class HubForm
                     });
             });
             var work = new Work(((IProgress<ProgressUpdate>)progress).Report, operation.Token);
-            string? optional(string key) => Text(key).Length > 0 ? Chosen(Text(key)) : null;
-            var result = await Task.Run<object?>(async () =>
+            if (action=="installHub")
             {
-                async Task<Setup> Resolved()
-                {
-                    var setup=Read<Setup>("setup");
-                    if (!Vault.NeedsPreparation(setup)) return setup;
-                    if (preview is not {} p || p.Vault!=vault || p.Id!=id ||
-                        JsonSerializer.Serialize(p.Plan.Proposed,Disk.Json)!=JsonSerializer.Serialize(setup,Disk.Json))
-                        throw new HubError("选择已变化，请重新预览。");
-                    return await vault.Provision(p.Plan,id,work);
-                }
-                switch (action)
-                {
-                    case "state":
-                        return Model();
-                    case "controller":
-                        return await vault.Controller(id, work.Token);
-                    case "scan":
-                        lastScan = null;
-                        return lastScan = vault.Scan(optional("path") ?? "", Flag("backup"), optional("manifest"), work, optional("server"));
-                    case "rescan":
-                        var from = vault.State.Externals.Single(x => x.Id == id).Check;
-                        lastScan = null;
-                        return lastScan = vault.Scan(from.Directory, from.WithBackup, from.Depot, work, from.RootServer);
-                    case "register":
-                        return vault.Register(lastScan ?? throw new HubError("请重新检查目录。"), Text("name"));
-                    case "base":
-                        return vault.ImportBase(lastScan ?? throw new HubError("请先检查目录。"), work, Flag("linked"));
-                    case "changeStorage":
-                        return vault.ChangeStorage(id, Flag("linked"), optional("path"), work);
-                    case "relink":
-                        return vault.Relink(id, Chosen(Text("path")), work);
-                    case "forget":
-                        vault.Forget(id);
-                        break;
-                    case "verifyBase":
-                        return vault.VerifyBase(id, work);
-                    case "optimize":
-                        return vault.Optimize(id, work);
-                    case "refresh":
-                        return await vault.Releases(work);
-                    case "modAssets":
-                        return await vault.FindModAssets(id, work);
-                    case "acquireMod":
-                        return await vault.AcquireMod(id, Read<Vault.ModAsset>("asset"), work);
-                    case "community":
-                        return await vault.RefreshCommunity(work);
-                    case "download":
-                        return await vault.Download(Text("tag"), work);
-                    case "server":
-                        return vault.ImportServer(Chosen(Text("path")), work);
-                    case "autoFramework":
-                        return vault.PrepareClient(work);
-                    case "framework":
-                        return vault.ImportFramework(Chosen(Text("path")), work);
-                    case "mod":
-                        return vault.ImportMod(Chosen(Text("path")), work);
-                    case "build":
-                        return await vault.BuildEnhanced(id, optional("go"), work);
-                    case "readPlan":
-                        return vault.ResolvePlan(Disk.Read<SharePlan>(Chosen(Text("path")), 1048576));
-                    case "resolve":
-                        return vault.ResolvePlan(Read<SharePlan>("profile"));
-                    case "plan":
-                        preview=null;
-                        var plan=await vault.PreviewInstall(Read<Setup>("setup"),id,optional("componentPath"),work);
-                        preview=(vault,id,plan);
-                        return plan;
-                    case "transferPlayers":
-                        transferPreview = null;
-                        return vault.TransferPlayers(Read<TransferRequest>("transfer"), work);
-                    case "previewTransfer":
-                        transferPreview = null;
-                        var requestPlan = Read<TransferRequest>("transfer");
-                        var transfer = vault.PreviewTransfer(requestPlan, work);
-                        transferPreview = (vault, requestPlan, transfer.Stamp);
-                        return transfer;
-                    case "applyTransfer":
-                        if (transferPreview is not { } reviewed || reviewed.Vault != vault || reviewed.Stamp != Text("stamp"))
-                            throw new HubError("请先重新检查迁移方案。");
-                        transferPreview = null;
-                        return vault.ApplyTransfer(reviewed.Request, reviewed.Stamp, Text("confirmation"), work);
-                    case "create":
-                        return vault.Create(Text("name"), Read<int>("cover"), await Resolved(), work,
-                        Text("clone"), Text("restore"), Text("external"));
-                    case "edit":
-                        return vault.EditWorld(id, Text("name"), Read<int>("cover"), Flag("pinned"), Flag("archived"));
-                    case "enqueue":
-                        vault.Enqueue(id, await Resolved());
-                        break;
-                    case "dequeue":
-                        vault.Dequeue(id);
-                        break;
-                    case "apply":
-                        return vault.Change(id, await Resolved(), work);
-                    case "undo":
-                        return vault.Undo(id, work);
-                    case "login":
-                        return vault.Login(id, work);
-                    case "stop":
-                        return vault.StopEnvironment(id, work);
-                    case "start":
-                        return vault.Start(id, work);
-                    case "repair":
-                        return vault.Repair(id, work);
-                    case "verify":
-                        vault.CheckWorld(id, work, true);
-                        break;
-                    case "backup":
-                        return vault.Backup(id, work);
-                    case "checkBackup":
-                        vault.CheckBackup(id, work);
-                        break;
-                    case "removeWorld":
-                        vault.RemoveWorld(id, Text("name"), work);
-                        break;
-                    case "removeBackup":
-                        vault.RemoveBackup(id, Text("name"));
-                        break;
-                    case "removeSnapshot":
-                        vault.ForgetSnapshot(id);
-                        break;
-                    case "release":
-                        vault.ReleaseItem(id);
-                        break;
-                    case "settings":
-                        vault.Preferences(Read<Preferences>("prefs"));
-                        break;
-                    case "compactAssets":
-                        vault.CompactAssets();
-                        return vault.MeasureSpace(work);
-                    case "measure":
-                        return vault.MeasureSpace(work);
-                    case "clear":
-                        vault.ClearDownloads();
-                        break;
-                    default:
-                        throw new HubError("此操作不受支持。");
-                }
-                return true;
-            });
+                installingHub=true;
+                try { await InstallUpdate(Text("version"),Text("path")==""?null:Chosen(Text("path")),work); }
+                finally { installingHub=false; }
+                return;
+            }
+            var result = await Task.Run(() => session.Execute(action, a, work));
+            if (action=="settings" && !AutoInstall) StopBackground();
             Result(result);
         }
         catch (Exception ex)
         {
-            if (started)
+            if (started && action!="installHub")
             {
                 try
                 {
@@ -389,6 +293,18 @@ internal sealed partial class HubForm
                 error = Error(ex)
             });
         }
-        finally { if (started) { operation?.Dispose(); operation = null; } }
+        finally
+        {
+            if (started)
+            {
+                operation?.Dispose();
+                operation=null;
+                if (restartForUpdate)
+                {
+                    Close();
+                    if (!terminating) Send(new { type="error", id=request, error="无法启动更新程序。" });
+                }
+            }
+        }
     }
 }

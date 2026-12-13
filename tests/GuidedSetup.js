@@ -1,6 +1,6 @@
-// Synchronous desktop regression in a disposable in-memory model. Never post fixture data.
-;(() => {
-  const original = { db, live, draft, diagnostics: model.diagnostics, ui: { ...ui } }
+// Only the read-only dependency query uses the bridge; all saves remain simulated.
+;(async () => {
+  const original = { ofcm:model.ofcm, controls: model.controls, db, live, draft, diagnostics: model.diagnostics, ui: { ...ui } }
   const expect = (ok, label) => {
     if (!ok) throw Error(label)
   }
@@ -10,6 +10,21 @@
     const game = { ...steam, id: 'local', channel: 'standalone-win64', proof: 'package' }
     live = { busy: false }
     db = { ...db, worlds: [], backups: [], packages: [], bases: [steam] }
+    go('prefs','','help')
+    expect($('hubStatus') && main.querySelector('[data-action=autoHub]').getAttribute('aria-checked') === 'false', 'Update checks opt in')
+    try {
+      hubRelease = {status:'available',latest:'0.4.10'}
+      refreshUpdateStatus()
+      expect(!$('hubBadge').hidden && $('hubStatus').textContent.includes('0.4.10'), 'Notify for portable release')
+      expect(main.querySelector('[data-action=autoInstall]').getAttribute('aria-checked')==='false' &&
+        main.querySelector('[data-action=installHub]') && main.querySelector('[data-action=localUpdate]'),'Update choices')
+      actions.installHub()
+      expect(dlg.open && dlg.textContent.includes('0.4.10') && dlg.querySelector('[data-action=accept]'),'Review before installation')
+      dlg.close()
+      hubRelease = {status:'unavailable'}
+      refreshUpdateStatus()
+      expect(!main.querySelector('[data-action=installHub]') && $('hubBadge').hidden && $('hubStatus').textContent.includes('GitHub'), 'Private release remains unknown')
+    } finally { hubRelease = null }
     go('home', '')
     expect(main.querySelector('.hero .hot').dataset.action === 'scan', 'Legacy records need a rescan')
     const scan = {
@@ -48,27 +63,38 @@
       { ...stock, id: 'other', gameVersion: 'other', version: 'v9' },
       { ...stock, kind: 'enhanced', id: 'enhanced' },
       stock,
-      { ...stock, kind: 'framework', id: 'loader' },
+      { ...stock, kind: 'framework', version: model.ofcm.api, id: 'loader' },
       { id: 'sample', kind: 'mod', mod },
     ]
+    model.ofcm = {...model.ofcm,compatibleBuilds:['enhanced']}
     const installed = db.packages
     db.packages = []
     db.releases = [{ gameVersion: version, tag: model.ofcm.stock, bytes: 100 }]
     actions.new()
     $('envName').value = 'Deferred'
-    actions.switchEdition('client')
-    actions.switchEdition('server')
+    await actions.switchEdition('client')
+    await actions.switchEdition('server')
     expect(
       mode(draft.setup) === 3 && db.packages.length === 0 && $('envName').value === 'Deferred',
       'Pure draft, deferred components'
     )
-    actions.switchEdition('server')
-    actions.switchEdition('client')
+    await actions.switchEdition('server')
+    await actions.switchEdition('client')
     expect(
       draft.setup.serverId === '@stock:' + model.ofcm.stock && mode(draft.setup) === 0,
       'Return to deferred stock'
     )
+    db.packages = [...installed, { ...stock, id:'legacy', version:'v0.1.10' }]
+    const old = { ...suggest(), serverId:'legacy', mods:[{packageId:'sample',enabled:true}] }
+    expect(matchMods(old).issues.length && old.serverId === 'legacy', 'MOD selection must not change server version')
     db.packages = installed
+    const pair = model.ofcm.builds[0]
+    const chosen = {...suggest(), frameworkId:'loader',serverId:'enhanced'}
+    expect(changeEdition(chosen,'client',false) && changeEdition(chosen,'server',false),'Deactivate both sides')
+    model.ofcm.builds = [{...pair,commit:'e'.repeat(40)},pair]
+    expect(changeEdition(chosen,'client',true) && chosen.frameworkId==='loader' &&
+      changeEdition(chosen,'server',true) && chosen.serverId==='enhanced','Remember selected pair after catalog update')
+    model.ofcm.builds = original.ofcm.builds
     const setup = suggest()
     expect(
       setup.serverId === stock.id && setup.baseId === game.id,
@@ -80,17 +106,24 @@
     actions.new()
     $('envName').value = 'Example'
     actions.draftMods()
-    $('chooseMod0').click()
+    $('choiceSearch').value = 'Samp'
+    $('choiceSearch').dispatchEvent(new Event('input'))
+    actions.choiceInfo('sample')
+    expect(dlg.dataset.scene === 'detail', 'Open MOD details')
+    actions.choiceToggle()
+    actions.chooserTab('community')
+    actions.chooserTab('local')
+    expect($('choiceSearch').value === 'Samp' && $('chooseMod0').checked, 'Preserve picker filter and selection')
     actions.useMatch()
     expect(mode(draft.setup) === 3 && $('envName').value === 'Example', 'Dual Mod and draft name')
-    actions.switchEdition('server')
+    await actions.switchEdition('server')
     expect(dlg.textContent.includes('同时停用 1 个 MOD'), 'Disabling a side needs consent')
     actions.stopAffected()
     expect(mode(draft.setup) === 1 && !draft.setup.mods[0].enabled, 'Keep the other loader and disabled slot')
-    actions.switchEdition('client')
+    await actions.switchEdition('client')
     expect(mode(draft.setup) === 0, 'Both sides return to pure')
     $('keepPure').click()
-    actions.switchEdition('server')
+    await actions.switchEdition('server')
     expect(dlg.textContent.includes('已锁定') && mode(draft.setup) === 0, 'Protect server')
     actions.draftBack()
     $('keepPure').click()
@@ -99,16 +132,44 @@
     actions.useMatch()
     expect(mode(draft.setup) === 0, 'Removing the Mod must release inferred components')
     const ok = { setup, name: 'Playable', id: '2', created: '2026-01-01', cover: 0 }
+    model.controls = {
+      1: { status: 'fault', primary: 'diagnose' },
+      2: { status: 'idle', primary: 'start' },
+    }
     db.worlds = [{ ...ok, id: '1', pinned: true, problem: 'Files changed' }, ok]
     draw()
     expect(main.querySelector('.hero .hot').dataset.value === ok.id, 'Prefer playable to broken pinned world')
+    const classic = db.preferences
+    db.preferences = { ...classic, layout: 'deck' }
+    draw()
+    expect(main.querySelector('.homeLayout .hero .hot').dataset.value === ok.id, 'Layout preserves target')
+    const fallback = currentLayout().home
+    try {
+      currentLayout().home = [
+        { component: 'home.storage', span: 4 },
+        { component: 'home.currentEnvironment', span: 8, variant: 'compact' },
+        { component: 'home.shortcuts', span: 12 },
+      ]
+      draw()
+      expect(main.querySelector('.homeLayout .homeSlot:first-child .homeStorage')?.dataset.value === 'space' &&
+        main.querySelector('[data-variant=compact] .hero .hot')?.dataset.value === ok.id, 'Custom order preserves actions')
+      currentLayout().home = [{ component: 'home.missing', span: 12 }]
+      draw()
+      expect(main.querySelector('.hero .hot').dataset.value === ok.id, 'Incomplete layout falls back to usable home')
+    } finally {
+      currentLayout().home = fallback
+    }
+    draw()
     const next = main.querySelector('.carousel button:last-child')
     actions.showWorld('1', next)
     expect(main.querySelector('.hero .hot').dataset.action === 'diagnose', 'Carousel respects broken worlds')
+    model.controls[2] = { status: 'ready', primary: 'login', current: true }
     live = { ...live, worldId: ok.id, ready: true, busy: true, status: 'service' }
     draw()
     expect(!main.querySelector('.carousel') && main.querySelector('.hero [data-action=stop]').dataset.value === ok.id,
       'The live environment keeps its stop action')
+    db.preferences = classic
+    model.controls[2] = { status: 'idle', primary: 'start' }
     live = original.live
     db.community = [{ id: 'demo.id', name: 'Example', author: 'Example Team' }]
     model.diagnostics = {}
@@ -155,9 +216,13 @@
     expect(!!$('snapshotHistory'), 'Jump to snapshot history')
     return 'ok'
   } catch (e) {
-    return String(e)
+    return String(e.stack||e)
   } finally {
     dlg.close()
+    clearTimeout(messageTimer)
+    $('toast').textContent = ''
+    model.ofcm = original.ofcm
+    model.controls = original.controls
     model.diagnostics = original.diagnostics
     db = original.db
     live = original.live

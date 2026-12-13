@@ -4,7 +4,7 @@
 
 在 Windows 上管理 RF4 本地离线环境。用同一份游戏资源，分别玩纯净版、尝试 MOD，或测试自己的搭配。每个环境独立保存进度和配置。
 
-[使用指南](docs/guide.md) · [参与维护](CONTRIBUTING.md) · [项目结构](docs/architecture.md) · [发布检查](docs/acceptance.md)
+[使用指南](docs/guide.md) · [参与维护](CONTRIBUTING.md) · [项目结构](docs/architecture.md) · [制作主题](docs/free-themes.md) · [发布检查](docs/acceptance.md)
 
 ## 第一次游玩
 
@@ -23,9 +23,13 @@
 | 保存或尝试 MOD | 在「MOD 中心」下载，在「我的环境 → 环境配置」启用。客户端和服务端可分别切换增强版。 |
 | 换环境继续玩 | 在「存档与备份」选择迁移。默认按角色迁入，整服替换和新建副本需另选。 |
 | 节省磁盘空间 | 在「资料库」查看共享资源和备份占用。同一 NTFS 卷可按提示链接原目录。 |
-| 更换语言或配色 | 右上角切换中文、English、Français、Русский；「设置与帮助」提供七套主题。 |
+| 更换语言或配色 | 右上角切换中文、English、Français、Русский；「设置与帮助」提供七套普通主题和十套[自由主题](docs/theme-review.md)。 |
 
-更新时先关闭环境和 Hub，保留 `Library`、`Config` 和链接的原游戏目录。详见[使用指南](docs/guide.md)。
+在「设置与帮助 → 帮助与关于 → Hub 更新」立即更新或开启退出时自动更新。私测可选择本地 ZIP 和配套校验文件。详见[使用指南](docs/guide.md)。
+
+## 制作自己的界面
+
+要微调配色和插画，用「主题工坊」。要重排整个界面，可以从[最小首页](theme-kit/starter/)开始，写自己的 HTML、CSS 和 JavaScript。Hub 处理环境操作、文件选择和最终确认，其他页面自动使用内置界面。[看十套实作和内页对比](docs/theme-review.md)。
 
 ## 从源码构建
 

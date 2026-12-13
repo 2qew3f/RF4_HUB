@@ -1,0 +1,11 @@
+{
+  "api": 4,
+  "id": "first-light",
+  "name": "初航 · First Light",
+  "author": "RF4 Hub",
+  "version": "1.0.0",
+  "description": "从空白 HTML 开始，只接管首页。",
+  "screens": [
+    "home"
+  ]
+}

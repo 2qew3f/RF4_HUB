@@ -157,7 +157,7 @@ async function render() {
         return el.toDataURL('image/webp', 0.94)
       }, n)
       fs.writeFileSync(
-        path.join(root, 'app', 'web', 'lake' + n + '.webp'),
+        path.join(root, 'frontend', 'lake' + n + '.webp'),
         Buffer.from(url.split(',')[1], 'base64')
       )
     }

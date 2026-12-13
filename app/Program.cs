@@ -5,6 +5,7 @@ namespace Rf4Hub;
 internal static class Program
 {
     internal static readonly System.Diagnostics.Stopwatch Startup = System.Diagnostics.Stopwatch.StartNew();
+    internal static bool CanUpdate { get; private set; }
     internal static bool CheckStartup { get; private set; }
     internal static string Profile { get; private set; } = "";
     internal static string Pointer => Path.Combine(Profile, "library.txt");
@@ -108,6 +109,14 @@ internal static class Program
     private static void Main(string[] args)
     {
         Startup.Start();
+        if (args is ["--finish-update", ..])
+        {
+            try { Environment.ExitCode = PortableUpdate.Finish(args); }
+            catch { Environment.ExitCode = 2; }
+            return;
+        }
+        bool safeTheme = args is ["--safe-theme", ..];
+        if (safeTheme) args = args[1..];
         CheckStartup = args is ["--check-startup"] or ["--check-startup", "--workspace", _];
         if (CheckStartup)
             args = args[1..];
@@ -115,9 +124,21 @@ internal static class Program
         try
         {
             string? cli = args.Length == 2 && args[0] == "--workspace" ? args[1] : null;
+            CanUpdate = cli==null && Interactive &&
+                StringComparer.OrdinalIgnoreCase.Equals(Environment.ProcessPath,Path.Combine(AppContext.BaseDirectory,"RF4Hub.exe")) &&
+                !File.Exists(Path.Combine(AppContext.BaseDirectory,"RF4Hub.dll"));
+            if (CanUpdate)
+            {
+                if (PortableUpdate.Active(AppContext.BaseDirectory))
+                {
+                    MessageBox.Show("RF4 Hub 正在更新。 / Update in progress.", "RF4 Hub");
+                    return;
+                }
+                HubPackage.Cleanup(AppContext.BaseDirectory);
+            }
             using var vault = Open(cli);
             if (vault == null) return;
-            using var window = new HubForm(vault);
+            using var window = new HubForm(vault, safeTheme || (Control.ModifierKeys & Keys.Shift) != 0);
             Application.Run(window);
         }
         catch (Exception ex)

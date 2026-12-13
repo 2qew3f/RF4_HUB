@@ -10,4 +10,21 @@
     <Compile Include="../integrations/**/*.cs" LinkBase="Integrations" />
     <None Include="../catalog/**/*.json" Link="catalog/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
+  <ItemGroup>
+    <ThemeSource Include="../themes/neon-tide;../themes/lantern-festival;../themes/lake-express;../themes/mist-scroll;../themes/summer-cove;../themes/pixel-pier;../themes/wild-north;../themes/moonwake;../themes/clear-sail;../themes/contour" />
+    <None Include="@(ThemeSource->'$(IntermediateOutputPath)themes/%(Filename).rf4theme')" Link="catalog/themes/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+  <Target Name="BundleThemes" BeforeTargets="AssignTargetPaths">
+    <MakeDir Directories="$(IntermediateOutputPath)themes" />
+    <!-- Only these ten examples share author code. Installed bundles are standalone. -->
+    <Copy SourceFiles="%(ThemeSource.Identity)/theme.json;%(ThemeSource.Identity)/index.html;%(ThemeSource.Identity)/theme.css;%(ThemeSource.Identity)/theme.js;../theme-kit/reference/base.css;../theme-kit/reference/vendor.js"
+          DestinationFolder="$(IntermediateOutputPath)apps/%(ThemeSource.Filename)" />
+    <Copy SourceFiles="%(ThemeSource.Identity)/assets/atlas.webp" Condition="Exists('%(ThemeSource.Identity)/assets/atlas.webp')"
+          DestinationFolder="$(IntermediateOutputPath)apps/%(ThemeSource.Filename)/assets" />
+    <Copy SourceFiles="%(ThemeSource.Identity)/assets/cover.webp" Condition="Exists('%(ThemeSource.Identity)/assets/cover.webp')"
+          DestinationFolder="$(IntermediateOutputPath)apps/%(ThemeSource.Filename)/assets" />
+    <Copy SourceFiles="%(ThemeSource.Identity)/assets/cover.svg" Condition="Exists('%(ThemeSource.Identity)/assets/cover.svg')"
+          DestinationFolder="$(IntermediateOutputPath)apps/%(ThemeSource.Filename)/assets" />
+    <ZipDirectory SourceDirectory="$(IntermediateOutputPath)apps/%(ThemeSource.Filename)" DestinationFile="$(IntermediateOutputPath)themes/%(ThemeSource.Filename).rf4theme" Overwrite="true" />
+  </Target>
 </Project>

@@ -1,0 +1,88 @@
+:root{--surface:#eeecdf;--ink:#163b39;--paper:#fffdf3;--sub:#5e7065;--accent:#10625b;--orange:#cd4c1e;
+ --line:#d8d6bf;--corner:7px;--radius:14px;--tint:#e1eddf;--raised:0 5px 12px #383a240b}
+.schedule{position:fixed;inset:0;z-index:-1;opacity:.58;background:repeating-linear-gradient(#a2925c0d 0 1px,transparent 1px 24px),repeating-linear-gradient(90deg,#a2925c0d 0 1px,transparent 1px 24px)}
+.station{max-width:1470px;margin:auto;padding:0 clamp(22px,5vw,89px) 112px}
+header{display:flex;align-items:center;gap:25px;min-height:clamp(91px,13vh,123px)}
+.sign{display:flex;align-items:center;gap:13px}
+.sign strong{font-size:25px;letter-spacing:.125em}
+.sign small,h2 small{display:block;color:var(--sub);font:600 10px var(--mono);letter-spacing:.18em}
+.sign .sprite{width:66px;transform:scaleX(-1)}
+.lineMap{flex:1;display:flex;align-items:center;justify-content:space-between;height:4px;background:repeating-linear-gradient(90deg,#8f9e89 0 8px,transparent 8px 13px)}
+.lineMap i{width:12px;height:12px;border-radius:50%;background:var(--surface);border:3px solid #95a08c}
+.lineMap i:first-child,.lineMap i:last-child{border-color:var(--orange)}
+header>.btn{border:1px solid var(--line)!important}
+.departure{display:grid;grid-template-columns:1fr 1.45fr;gap:var(--gap);margin-bottom:var(--gap)}
+.board{display:flex;flex-direction:column;background:#113e3b;border-radius:17px;color:#fcfae7;overflow:hidden;padding:16px 22px;min-height:385px}
+.board>div:first-child{border-bottom:1px solid #457469;padding-bottom:14px}
+h2 small{color:#accbc3;margin-top:5px;font-weight:400}
+.board .btn{background:transparent;padding:7px 10px;color:#fcfae7;border-color:#638e83}
+.board .btn:hover{background:#1c5551}
+.board .quiet{border-color:transparent;margin-left:auto}
+.route{display:flex;flex-direction:column;position:relative;overflow:auto;scrollbar-color:#7fa49f transparent;scrollbar-width:thin;height:clamp(282px,40vh,485px);flex:auto;padding:9px 0;min-height:0}
+.pick{display:grid;grid-template-columns:57px 14px 1fr auto;align-items:center;gap:10px;text-align:left;flex:none;
+ padding:10px 11px;position:relative;border-radius:var(--corner)}
+.pick i{width:12px;height:12px;display:block;position:relative;border-radius:50%;background:#113e3b;border:3px solid #e7edcb;z-index:1}
+.pick:before{content:"";position:absolute;left:83px;top:0;bottom:0;width:2px;background:#82b9a8}
+.pick:nth-child(2):before{top:50%}.pick:last-child:before{bottom:50%}
+.pick b,.pick time{font:600 13px var(--mono);white-space:nowrap;color:#c1d6c7}
+.pick small{display:block;font-size:12px;color:#bad6d0}
+.pick .name{font-size:16px;font-weight:600}
+.pick:hover{background:#235750}
+.pick.selected{background:#ffd899;color:#223e36}
+.pick.selected :is(time,b,small){color:#704822}
+.pick.selected i{background:var(--orange);border-color:#fff2bb;box-shadow:0 0 0 2px var(--orange)}
+.platform{padding-top:10px;border-top:1px solid #457469}
+.platform .pager small{color:#c1d6c7}
+.ticket{display:flex;flex-direction:column;background:var(--paper);position:relative;isolation:isolate;
+ border-radius:17px;overflow:hidden;box-shadow:0 8px 28px #333e2b12}
+.view{min-height:184px;flex:1;background:linear-gradient(90deg,#07232f44,transparent 50%),var(--cover) center 56%/cover;position:relative}
+.trainTag{position:absolute;left:18px;top:18px;color:#fff8d8;font:600 12px var(--mono);padding:8px 10px;background:#123e3ce8;letter-spacing:.1em;border-radius:6px}
+.trainTag i{display:inline-block;width:6px;height:6px;border-radius:50%;background:#fa8454;vertical-align:middle;margin:0 6px}
+.coupon{display:grid;grid-template-columns:1fr 21%;border-top:5px solid var(--orange)}
+.coupon section{padding:clamp(20px,2vw,40px)}
+.coupon h1{font-size:clamp(29px,3.3vw,60px);margin:14px 0 8px}
+.coupon .actions{margin-top:22px}
+.coupon .actions .btn{padding:10px 16px;font-size:15px}
+.coupon .primary{background:var(--orange);box-shadow:inset 0 -3px #913519}
+.coupon aside{display:grid;justify-items:center;align-content:center;border-left:2px dashed var(--line);gap:16px;position:relative;background:#fff9e7}
+.cutMark{display:grid;place-items:center;width:clamp(58px,5vw,86px);aspect-ratio:1;border-radius:50%;transform:rotate(-10deg);
+ border:2px solid;outline:1px dashed;outline-offset:3px;font:700 28px var(--mono);color:var(--orange)}
+.coupon aside:before,.coupon aside:after{content:"";position:absolute;top:-14px;left:-13px;border-radius:50%;width:25px;height:25px;background:var(--surface)}
+.coupon aside:after{top:auto;bottom:-12px}
+.code{width:73%;height:34px;background:repeating-linear-gradient(90deg,#244943 0 1px,transparent 1px 3px,#244943 3px 5px,transparent 5px 7px,#244943 7px 11px,transparent 11px 13px)}
+.quick button{border-bottom:3px solid #d7d1ba;padding:17px 8%;gap:16px}
+.quick button>span:has(small:empty) small{display:none}
+.quick .sprite{width:53px}
+nav{position:fixed;bottom:18px;left:50%;translate:-50%;width:max-content;max-width:calc(100% - 28px);z-index:4;
+ background:#fffdf5ee;backdrop-filter:blur(12px);padding:8px 12px;gap:3px;border:1px solid var(--line);box-shadow:0 6px 20px #1f392321;border-radius:16px}
+nav button{padding:12px 15px;font-size:14px;white-space:nowrap}
+.inside{display:grid;grid-template-columns:minmax(230px,25%) 1fr;align-items:start;gap:var(--gap)}
+.rail-side{display:grid;gap:14px}
+.platformTitle{background:#163f38;color:var(--paper);padding:18px;border-radius:12px;display:flex;gap:16px;align-items:center}
+.platformTitle .sprite{width:54px}
+.platformTitle h1{font-size:23px}
+.platformTitle .kicker{color:#bcdccc}
+.tabs{display:grid;gap:0}
+.tabs button{justify-content:start;border:0!important;position:relative;padding-left:43px}
+.tabs button:before{content:"";position:absolute;left:15px;width:11px;height:11px;border-radius:50%;background:var(--paper);border:2px solid}
+.tabs button:after{content:"";position:absolute;top:calc(50% + 7px);left:21px;height:calc(100% - 14px);border-left:2px solid var(--accent)}
+.tabs button:last-child:after{display:none}
+.tabs .chosen:before{background:var(--orange);border-color:#ffdb97}
+.rail-top{display:flex;gap:16px;align-items:center}
+.perforate{height:2px;border-bottom:2px dashed #c7c3ab;flex:1}
+.records{display:flex;flex-direction:column}
+.record{flex-flow:row wrap;align-items:center;gap:0;padding:0;overflow:hidden}
+.recordOpen{display:flex;flex-direction:row;align-items:center;gap:18px;flex:2 1 390px;align-self:stretch;padding:15px 18px 15px 0}
+.fare{flex:1;display:grid;gap:5px}
+.track{display:grid;gap:4px;justify-items:center;min-width:64px;align-self:stretch;align-content:center;border-right:1px dashed #b5b6a6;font:600 15px var(--mono);color:var(--orange)}
+.ops{padding:14px 18px}
+.record:hover .track{background:#fce5bc}
+@media(max-width:1120px){.departure{grid-template-columns:1fr 1.2fr}.coupon aside{display:none}.coupon{display:block}.board{padding:15px 13px}.pick time{display:none}nav button{padding:11px}.station{padding-inline:24px}}
+@media(max-width:950px){nav span{display:none}nav{bottom:24px}.quick button{padding:15px;gap:7px}.quick .sprite{width:42px}.inside{grid-template-columns:1fr}.rail-side{display:flex;flex-wrap:wrap}.platformTitle{flex:1 1 200px}.rail-side .pane{flex:1 1 240px}.tabs{display:flex;flex:1 1 100%;order:5}.tabs button:after{display:none}}
+@media(max-width:790px){.departure{grid-template-columns:1fr}.ticket{grid-row:1}.coupon{display:grid}.coupon aside{display:grid}.station{padding-inline:16px}.view{min-height:142px}.pick time{display:block}.board{min-height:230px}.route{height:223px}.quick{gap:10px}header .disk{display:none}}
+@media(max-width:570px){.coupon aside,.pick time{display:none}.coupon{display:block}nav button{padding:9px}.station{padding-inline:12px}.pick{padding:8px}.sign .sprite{width:50px}.lineMap{display:none}header{justify-content:space-between}.pick:before{left:80px}.record .track{min-width:48px}.recordOpen{gap:10px}}
+html{scroll-padding-bottom:105px}
+@media(min-width:1030px){.recordOpen{padding-block:12px}.fare{gap:2px}.record p{font-size:13px}}
+@media(min-width:951px) and (max-width:1340px){html:not(:lang(zh)) nav button{padding-inline:11px}html:not(:lang(zh)) nav span{display:none}}
+:root:not([data-page=home]) .station{height:calc(100dvh - 95px);overflow-y:auto;scrollbar-width:thin;padding-bottom:18px}
+@media (max-width:690px){:root:not([data-page=home]) .station{height:calc(100dvh - 116px)}nav{bottom:46px}}

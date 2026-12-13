@@ -1,0 +1,136 @@
+using System.Diagnostics;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+
+namespace Rf4Hub;
+
+public sealed partial class Vault
+{
+    private async Task<string> ClientSources(Stage stage, BuildRevision revision, Work work)
+    {
+        string git = SystemGit() ?? await ToolExe(GitTool, stage.Path, work);
+        string folder = Combine(stage.Path, "ofcm");
+        Directory.CreateDirectory(folder);
+        async Task<string> Run(params string[] args)
+        {
+            var psi = new ProcessStartInfo(git)
+            {
+                UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = folder,
+                RedirectStandardOutput = true, RedirectStandardError = true
+            };
+            psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
+            foreach (var a in args) psi.ArgumentList.Add(a);
+            using var p = Process.Start(psi) ?? throw new HubError("无法启动构建工具。");
+            var output = p.StandardOutput.ReadToEndAsync();
+            var error = p.StandardError.ReadToEndAsync();
+            using var stop = work.Token.Register(() => { try { p.Kill(true); } catch (InvalidOperationException) {} });
+            await p.WaitForExitAsync();
+            await error;
+            work.Token.ThrowIfCancellationRequested();
+            Require(p.ExitCode == 0, "无法获取客户端增强源码，请检查网络后重试。");
+            return (await output).Trim();
+        }
+        work.Report("获取客户端增强源码", 0, 0, revision.Commit[..8]);
+        await Run("init","-q");
+        await Run("fetch","--depth=1","--no-tags","https://github.com/OpenFisherCommunity/OFCM.git", revision.Commit);
+        await Run("-c","core.autocrlf=false","checkout","--detach","FETCH_HEAD");
+        Require(await Run("rev-parse","HEAD") == revision.Commit, "上游版本与锁定记录不符。");
+        ValidateSource(folder, revision);
+        return folder;
+    }
+
+    private static readonly Tool BepRuntime = new("BepInEx 793","bepinex-793-win64.zip","winhttp.dll",
+        "https://builds.bepinex.dev/projects/bepinex_be/793/BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.793%2Bdbc82f0.zip",34339235,
+        "5b63d7d0e92a2448ccd13b738ff95ff1cc1026c6d718555d4df8e6c824953ac4");
+
+    private static bool InteropOnly(string source) => Directory.Exists(source) &&
+        File.Exists(Combine(source, "UnityEngine.CoreModule.dll")) && File.Exists(Combine(source,"Il2Cppmscorlib.dll"));
+
+    private async Task<string> Bootstrap(string source, Stage stage, Work work)
+    {
+        var runtime = GetDirectoryName(await ToolExe(BepRuntime, stage.Path, work))!;
+        var target = Combine(runtime, "BepInEx/interop");
+        foreach (var file in Directory.EnumerateFiles(source, "*.dll"))
+        {
+            var name = GetFileName(file);
+            Disk.Transfer(file, Disk.Child(target, name), name, work, "准备本地组件");
+        }
+        return runtime;
+    }
+
+    public async Task<Package> BuildClient(string sha, string? source, Work work)
+    {
+        var revision = Revision(sha);
+        if (Built("framework", revision) is {} cached) return cached;
+        source = ClientSource(source, build:true);
+        Require(source.Length > 0, "客户端增强需要匹配的本机运行组件。可在这里指定已有增强客户端或离线包。");
+        using var stage = new Stage(this);
+        Disk.Space(Root, 512L << 20);
+        if (InteropOnly(source)) source = await Bootstrap(source, stage, work);
+        var folder = await ClientSources(stage, revision, work);
+        return PrepareFramework(source, work, revision.Commit, folder);
+    }
+
+    // Compile only C# inputs. No MSBuild targets, generators or project scripts from the repository.
+    private void CompileClient(string source, string runtime, Work work)
+    {
+        var output = Combine(runtime, "BepInEx/plugins/OFCM");
+        Directory.CreateDirectory(output);
+        var refs = new List<MetadataReference>();
+        void Reference(string path)
+        {
+            Disk.NoLinks(path);
+            Require(File.Exists(path), "缺少客户端构建依赖：" + GetFileName(path));
+            refs.Add(MetadataReference.CreateFromImage(File.ReadAllBytes(path)));
+        }
+        foreach (string dll in Directory.EnumerateFiles(Combine(runtime, "dotnet"), "*.dll"))
+        {
+            var name = GetFileName(dll);
+            if (name.StartsWith("System.") && !name.Contains(".Native") || name is "netstandard.dll" or "mscorlib.dll" or "Microsoft.CSharp.dll")
+                Reference(dll);
+        }
+        var options = new CSharpParseOptions(LanguageVersion.Latest, preprocessorSymbols:
+            ["NET","NET6_0","NETCOREAPP","NET6_0_OR_GREATER","NET5_0_OR_GREATER","TRACE"]);
+        foreach (var part in new[] { "Api", "Core", "BepInEx" })
+        {
+            work.Token.ThrowIfCancellationRequested();
+            var name = "Rf4.Ofcm." + part;
+            work.Report("编译客户端增强组件", 0, 0, name);
+            if (part == "BepInEx")
+            {
+                foreach (var lib in new[] { "Il2CppInterop.Runtime", "BepInEx.Core", "BepInEx.Unity.Common",
+                    "0Harmony", "Il2CppInterop.HarmonySupport", "BepInEx.Unity.IL2CPP" })
+                    Reference(Combine(runtime, "BepInEx/core", lib + ".dll"));
+                foreach (var lib in new[] { "UnityEngine.CoreModule", "UnityEngine.UIModule", "UnityEngine.UI",
+                    "UnityEngine.TextRenderingModule", "Il2Cppmscorlib" })
+                    Reference(Combine(runtime, "BepInEx/interop", lib + ".dll"));
+            }
+            var root = Combine(source, "client/src", name);
+            var trees = Disk.Files(root).Where(x => x.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(x => x, StringComparer.Ordinal).Select(x => CSharpSyntaxTree.ParseText(File.ReadAllText(x),
+                    options, Disk.Rel(root, x), cancellationToken: work.Token)).ToList();
+            trees.Add(CSharpSyntaxTree.ParseText("""
+                global using System; global using System.IO; global using System.Collections.Generic;
+                global using System.Linq; global using System.Net.Http; global using System.Threading;
+                global using System.Threading.Tasks;
+                [assembly:System.Reflection.AssemblyVersion("1.0.0.0")]
+                [assembly:System.Runtime.Versioning.TargetFramework(".NETCoreApp,Version=v6.0")]
+                """, options));
+            var build = CSharpCompilation.Create(name, trees, refs, new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release,
+                nullableContextOptions: NullableContextOptions.Enable, deterministic: true));
+            var target = Combine(output, name + ".dll");
+            using (var dest = File.Create(target))
+            {
+                var result = build.Emit(dest, cancellationToken:work.Token);
+                if (!result.Success)
+                {
+                    var errors = result.Diagnostics.Where(x => x.Severity == DiagnosticSeverity.Error).Take(48);
+                    File.WriteAllLines(Combine(Root, "reports/build-client.log"), errors.Select(x => x.ToString()));
+                    throw new HubError("客户端编译失败，请查看 reports/build-client.log。");
+                }
+            }
+            Reference(target);
+        }
+    }
+}

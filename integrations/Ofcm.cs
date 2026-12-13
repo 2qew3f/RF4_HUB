@@ -11,6 +11,10 @@ public sealed partial class Vault
     {
         // Read the assembly constant without loading or executing any plug-in.
         using var stream = File.OpenRead(library);
+        return ApiVersion(stream);
+    }
+    private static string ApiVersion(Stream stream)
+    {
         using var pe = new PEReader(stream);
         Require(pe.HasMetadata, "无法读取 OFCM 接口信息。");
         var meta = pe.GetMetadataReader();
@@ -31,7 +35,14 @@ public sealed partial class Vault
         }
         throw new HubError("无法确认 OFCM API 版本。");
     }
-    public Package ImportFramework(string source, Work work)
+    private const string ApiAssembly = "BepInEx/plugins/OFCM/Rf4.Ofcm.Api.dll";
+    private static readonly string[] BootstrapFiles = ["winhttp.dll", "doorstop_config.ini", ApiAssembly,
+        "BepInEx/plugins/OFCM/Rf4.Ofcm.BepInEx.dll", "BepInEx/plugins/OFCM/Rf4.Ofcm.Core.dll"];
+    private static readonly string[] RuntimeFiles = ["BepInEx/core/BepInEx.Unity.IL2CPP.dll",
+        "BepInEx/interop/UnityEngine.CoreModule.dll", "dotnet/coreclr.dll"];
+
+    public Package ImportFramework(string source, Work work) => PrepareFramework(source, work, "local", null);
+    private Package PrepareFramework(string source, Work work, string origin, string? buildSource)
     {
         source = Disk.Input(source);
         using var stage = new Stage(this);
@@ -56,25 +67,34 @@ public sealed partial class Vault
                 foreach (var f in Disk.Files(dir))
                     Add(f);
         }
-        foreach (var rel in new[]{"winhttp.dll","doorstop_config.ini",".doorstop_version",
-            "BepInEx/plugins/OFCM/Rf4.Ofcm.Api.dll","BepInEx/plugins/OFCM/Rf4.Ofcm.BepInEx.dll","BepInEx/plugins/OFCM/Rf4.Ofcm.Core.dll"})
+        foreach (var rel in BootstrapFiles.Append(".doorstop_version"))
         {
+            if (buildSource != null && rel.StartsWith("BepInEx/")) continue;
             var path = Disk.Child(source, rel);
             if (File.Exists(path))
                 Add(path);
             else
                 Require(rel == ".doorstop_version", "框架中缺少 " + rel);
         }
-        foreach (var essential in new[] { "BepInEx/core/BepInEx.Unity.IL2CPP.dll", "BepInEx/interop/UnityEngine.CoreModule.dll", "dotnet/coreclr.dll" })
+        foreach (var essential in RuntimeFiles)
             Require(File.Exists(Disk.Child(output, essential)), "请提供带本地互操作组件的完整 OFCM 目录，缺少 " + essential);
-        var actual = ApiVersion(Combine(output, "BepInEx/plugins/OFCM/Rf4.Ofcm.Api.dll"));
+        if (buildSource != null)
+        {
+            CompileClient(buildSource, output, work);
+            foreach (var rel in BootstrapFiles.Where(x => x.StartsWith("BepInEx/")))
+            {
+                var file = Disk.Child(output, rel);
+                list.Add(new(rel, new FileInfo(file).Length, Disk.Sha(file)));
+            }
+        }
+        var actual = ApiVersion(Combine(output, ApiAssembly));
         Require(actual == OfcmVersion, "此版本支持 OFCM " + OfcmVersion + "，所选接口为 " + actual + "。");
         var entry = System.Reflection.AssemblyName.GetAssemblyName(Combine(output, "BepInEx/plugins/OFCM/Rf4.Ofcm.BepInEx.dll"));
         Require(entry.Name == "Rf4.Ofcm.BepInEx", "不是 OFCM 客户端运行库。");
         Require(File.ReadLines(Combine(output, "doorstop_config.ini")).Any(line => Regex.IsMatch(line,
             @"^\s*target_assembly\s*=\s*BepInEx[\\/]core[\\/]BepInEx\.Unity\.IL2CPP\.dll\s*$", RegexOptions.IgnoreCase)),
             "框架入口与 BepInEx IL2CPP 不一致。");
-        return FinishPackage(folder, list, "framework", OfcmVersion, "OFCM 客户端", GameVersion, "local", work);
+        return FinishPackage(folder, list, "framework", OfcmVersion, "OFCM 客户端", GameVersion, origin, work);
     }
 
     public Package ImportMod(string path, Work work, CommunityMod? expected = null)

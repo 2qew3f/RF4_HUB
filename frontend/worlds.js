@@ -71,7 +71,7 @@ function buildRows(side, version, stock) {
   const builds = (model.ofcm.builds || []).filter(r => r.game === version && (side==='client' || r.stock === stock))
   const options = builds.map(r => ({
     key:r.commit, id:packs.find(p=>p.source===r.commit && (side==='client'||p.version===r.serverVersion))?.id,
-    title:(r.date ? r.date.slice(0,10)+' · ' : '')+r.commit.slice(0,8)
+    revision:r, available:r[side+'Available'], title:releaseName(r)+(r.date ? ' · '+r.date.slice(0,10) : '')
   }))
   for (const p of packs) if (!options.some(x=>x.id===p.id))
     options.push({key:/^[0-9a-f]{40}$/.test(p.source)?p.source:p.id,id:p.id,title:p.version+' · '+(p.source==='local'?tr('本地导入'):(p.source||p.id).slice(0,8))})
@@ -81,11 +81,11 @@ function chooseBuild(s, side, choice, stock) {
   const version = base(s.baseId).version
   const rows = buildRows(side,version,stock)
   const target = rows.find(x=>x.key===choice)
-  if (choice !== 'latest' && !target) return false
+  if (choice !== 'latest' && (!target || target.available===false)) return false
   if (side === 'server' && !target && stock!==model.ofcm.stock && !model.ofcm.builds?.some(r=>r.stock===stock)) return false
   s[side+'Revision'] = choice
   if (side==='server') s.stockTag=stock
-  const id = target?.id || (choice==='latest' && db.revisionsChecked ? rows[0]?.id : '')
+  const id = target?.id
   s[side==='client'?'frameworkId':'serverId'] = id || (side==='client'?'@client':'@enhanced')
   return true
 }
@@ -190,30 +190,74 @@ function compose(values = {}) {
   if (values.choose) return chooseDraftMods()
   editDraft()
 }
+function releaseKind(r) {
+  return tr(!r.release ? '源码' : r.release.archived ? '已下架' : r.release.preview ? '预览版' : '正式版')
+}
+function releaseName(r) {
+  if (!r) return ''
+  return releaseKind(r) + ' · ' + (r.release?.tag.replace(/^preview-/, '') || r.commit.slice(0, 8))
+}
+function releaseOptions(rows, current) {
+  return [[ 'latest', tr('最新兼容版本') ], ...rows
+    .filter(r => r.available !== false || r.key === current)
+    .map(r => [r.key, r.title + (r.id ? ' · ' + tr('已就绪') : '')])]
+}
 function editionBuilds(s) {
   if (!s.baseId) return '<div class="fields">'+['客户端增强版本','服务端增强版本'].map((label,i)=>
     select('demoBuild'+i,tr(label),[['demo',tr('最新兼容版本')]],'demo')).join('')+'</div>'
   const stock = s.serverId === '@enhanced' ? s.stockTag || model.ofcm.stock : pkg(s.serverId).version.split('+')[0]
-  const tags=[...new Set(serverChoices(base(s.baseId).version).filter(p=>p.kind==='server').map(p=>p.version))]
-  const service=!draft.id && tags.length ? select('stockVersion',tr('服务端版本'),tags.map(x=>[x,x]),stock) : ''
-  const rows = ['client','server'].map(side=>{
-    if (!(side==='client' ? s.frameworkId : mode(s)>=2)) return ''
-    const choices=buildRows(side,base(s.baseId).version,stock)
-    const options=choices.map(x=>[x.key,x.title+(x.id?' · '+tr('已构建'):'')])
-    const current=buildChoice(s,side)
-    return select(side+'Build',tr(side==='client'?'客户端增强版本':'服务端增强版本'),
-      [['latest',tr('最新兼容版本')],...options],current)
-  }).join('')
-  return rows ? '<div class="fields">'+service+rows+'</div><div class="row">'+
-    hint(tr('首次默认最新，确认后锁定版本。')) + plain(tr('检查增强版本'),'refreshBuilds','draft','refresh')+'</div>' : service
+  const version = base(s.baseId).version
+  const tags = [...new Set([stock, ...serverChoices(version).filter(p=>p.kind==='server').map(p=>p.version)])]
+  const service = !draft.id && tags.length > 1
+    ? select('stockVersion',tr('服务端版本'),tags.map(x=>[x,x]),stock)
+    : '<div class="versionMeta"><small>'+tr('服务端版本')+'</small><strong>'+esc(stock)+'</strong></div>'
+  const sides = ['client','server'].filter(side=>side==='client' ? s.frameworkId : mode(s)>=2)
+  if (!sides.length) return tags.length > 1 && !draft.id ? service : ''
+  const rows = {client:buildRows('client',version,stock),server:buildRows('server',version,stock)}
+  const selected = sides.map(side=>buildChoice(s,side))
+  const shared = rows.server.filter(x=>x.available!==false && rows.client.some(y=>y.key===x.key && y.available!==false))
+  const unified = sides.length===2 && !draft.separate && selected[0]===selected[1] &&
+    (selected[0]==='latest' || shared.some(x=>x.key===selected[0]))
+  const fields = unified
+    ? select('pairedBuild', tr('双端增强版本'), releaseOptions(shared,selected[0]), selected[0])
+    : sides.map((side,i)=>select(side+'Build',tr(side==='client'?'客户端增强版本':'服务端增强版本'),
+      releaseOptions(rows[side],selected[i]),selected[i])).join('')
+  const recommended = shared[0]?.revision || rows[sides[0]].find(x=>x.available!==false)?.revision
+  const info = selected.includes('latest') && recommended ? releaseName(recommended) : tr('已锁定版本')
+  return '<section class="releasePicker"><div class="versionChoices">'+service+fields+'</div>'+
+    '<div class="versionCaption">'+tag(info,'neutral')+
+    (sides.length===2 ? plain(tr(unified?'分别选择':'统一版本'),'linkVersions',unified?'split':'link') : '')+
+    plain(tr('检查增强版本'),'refreshBuilds','draft','refresh')+'</div>'+
+    (selected.includes('latest') ? hint(tr('确认时锁定版本，已有环境不会自动升级。')) : '')+'</section>'
+}
+actions.linkVersions = value => {
+  readDraft(false)
+  draft.separate = value === 'split'
+  if (!draft.separate) {
+    const s = draft.setup
+    const chosen = buildChoice(s,'server')
+    const stock = s.serverId==='@enhanced' ? s.stockTag : pkg(s.serverId).version.split('+')[0]
+    const common = buildRows('client',base(s.baseId).version,stock).some(x=>x.key===chosen && x.available!==false)
+    for (const side of ['client','server']) changeEdition(s,side,true,common ? chosen : 'latest')
+    draft.components = {frameworkId:s.frameworkId,serverId:s.serverId}
+  }
+  editDraft()
 }
 actions.refreshBuilds = async value => {
   const editing = value === 'draft'
   if (editing) readDraft(false)
-  const page = Number(value) || 1
-  return run('revisions',{page}, count=>{
+  const sources = value === 'sources'
+  const page = sources ? sourcePage + 1 : Number(value) || 1
+  return run('revisions',{page,sources}, count=>{
     if (editing) editDraft()
-    else { buildPage=page; draw() }
+    else {
+      if (sources) sourcePage=page
+      else {
+        buildPage=page
+        if (page===1) { sourcePage=0; selectedBuild='' }
+      }
+      draw()
+    }
     toast(count ? tr('兼容版本')+' · '+count : tr('本页没有匹配的增强版本。'))
   })
 }
@@ -410,6 +454,16 @@ function editDraft() {
         if(d.components) d.components.serverId=s.serverId
         editDraft()
       }
+      if ($('pairedBuild')) $('pairedBuild').onchange = () => {
+        readDraft(false)
+        const choice = $('pairedBuild').value
+        const next = { ...s }
+        if (changeEdition(next,'server',true,choice) && changeEdition(next,'client',true,choice)) {
+          Object.assign(s,next)
+          d.components = {frameworkId:s.frameworkId,serverId:s.serverId}
+        }
+        editDraft()
+      }
       for (const side of ['client','server']) {
         const el=$(side+'Build')
         if (el) el.onchange=()=>{
@@ -457,7 +511,7 @@ function installRows(steps = []) {
             line(
               esc(nativeText(x.label)) + (x.bytes ? ' · ' + bytes(x.bytes) : ''),
               tag(nativeText(x.action), x.action === '已就绪' ? 'good' : 'warm')
-            ) + (x.revision ? '<small>OFCM · '+esc(x.revision.commit.slice(0,8))+' · '+esc(x.revision.title)+'</small>' : '') +
+            ) + (x.revision ? '<small>OFCM · '+esc(releaseName(x.revision))+'</small>' : '') +
             (x.source ? '<small>' + esc(x.source) + '</small>' : '')
         )
         .join('')
@@ -474,6 +528,18 @@ function installRows(steps = []) {
     hint(tr('全部校验通过后才应用搭配。已完成的组件可供其他环境复用。'))
   )
 }
+function dependencyReview(plan) {
+  const automatic = [...new Set([...(plan.addedDependencies || []), ...plan.proposed.mods
+    .filter(x=>x.enabled && x.automatic && !(draft?.id && world(draft.id)?.setup.mods.some(y=>y.packageId===x.packageId && y.enabled)))
+    .map(x=>pkg(x.packageId)?.mod?.id).filter(Boolean)])]
+  const name = id => {
+    const m = plan.proposed.mods.map(x=>pkg(x.packageId)?.mod).find(x=>x?.id===id)
+    return m ? m.name + ' ' + m.version : id
+  }
+  return (automatic.length ? note(tr('自动补齐前置')+' · '+automatic.map(id=>esc(name(id))).join('、')) : '') +
+    (plan.loadOrder?.length>1 ? detailBox(tr('依赖顺序')+' · '+plan.loadOrder.length,
+      '<ol class="modOrder">'+plan.loadOrder.map(id=>'<li>'+esc(name(id))+'</li>').join('')+'</ol>') : '')
+}
 function previewBody(plan) {
   const s = plan.proposed
   const list = (items, fallback) =>
@@ -485,9 +551,11 @@ function previewBody(plan) {
         ? ''
         : tag(tr('搭配检查通过'))) +
     installRows(plan.steps) +
+    dependencyReview(plan) +
     [s.frameworkId,s.serverId].map((id,i)=>{
       const sha=id && !id.startsWith('@') && pkg(id)?.source
-      return /^[0-9a-f]{40}$/.test(sha) ? line(tr(i?'服务端增强版本':'客户端增强版本'),sha.slice(0,8)) : ''
+      return /^[0-9a-f]{40}$/.test(sha) ? line(tr(i?'服务端增强版本':'客户端增强版本'),
+        esc(releaseName(model.ofcm.builds?.find(x=>x.commit===sha)) || sha.slice(0,8))) : ''
     }).join('') +
     pairedSections('review', {
       client: panel(tr('客户端'), '', '', 'lantern', list(plan.client, tr('沿用现有客户端'))),
@@ -541,14 +609,13 @@ async function previewSetup() {
   const d = draft
   const args = { id: d.id || '', setup: d.setup, componentPath: d.componentPath || '' }
   if (
-    [d.setup.serverId, d.setup.frameworkId, ...d.setup.mods.map(x => x.packageId)].some(x =>
-      x?.startsWith('@')
-    )
+    d.setup.serverId.startsWith('@') || d.setup.frameworkId.startsWith('@') || d.setup.mods.length
   )
     return run('plan', args, plan => renderPreview(d, plan))
   renderPreview(d, await post('plan', args))
 }
 function renderPreview(d, plan) {
+  d.reviewedSetup = plan.proposed
   const noChanges = d.id && !plan.client.length && !plan.server.length
   const queued = d.id && !d.queued && db.pending.some(p => p.worldId === d.id)
   const running = d.id && d.id === live.worldId
@@ -568,7 +635,7 @@ function renderPreview(d, plan) {
   popup(
     tr('确认变更 · ') + d.name,
     previewBody(plan) +
-      modChanges(d.id ? world(d.id).setup.mods : [], d.setup.mods) +
+      modChanges(d.id ? world(d.id).setup.mods : [], plan.proposed.mods) +
       (d.id
         ? hint(tr('先创建搭配快照。撤销搭配不会回退进度。'))
         : hint(tr('游戏文件可复用 ') + bytes(base(d.setup.baseId).sharedBytes) + '。')) +
@@ -641,7 +708,7 @@ Object.assign(actions, {
   draftBack: () => (reviewReturns.get(draft) || editDraft)(),
   previewDraft,
   commitDraft: () =>
-    run(draft.id ? 'apply' : 'create', draft, w => {
+    run(draft.id ? 'apply' : 'create', { ...draft, setup:draft.reviewedSetup || draft.setup }, w => {
       draft = null
       go('world', w.id, ui.page === 'world' && ui.tab === 'config' ? 'config' : 'overview')
       toast(tr('已准备好 · ') + w.name)
@@ -687,6 +754,7 @@ const detailTabs = labels([
 function configPanel(w, game = base(w.setup.baseId), resolve = pkg) {
   const s = w.setup
   return configSections(
+    (resolve===pkg && needsModReview(w) ? note(tr('后台 MOD 已变化，请先在环境配置中核对。'),'warning') : '') +
     bar(tr('基础设置')) +
     '<div class="grid split">' +
     panel(
@@ -703,6 +771,12 @@ function configPanel(w, game = base(w.setup.baseId), resolve = pkg) {
       group(
         line(tr('游戏文件'), channelName(game) + ' · ' + esc(game.version)) +
           line(tr('本地服务'), esc(serverTitle(resolve(s.serverId)))) +
+          [s.frameworkId,s.serverId].map((id,i)=>{
+            const pack = id && resolve(id)
+            if (!['framework','enhanced'].includes(pack?.kind)) return ''
+            const r=model.ofcm.builds?.find(x=>x.commit===pack.source)
+            return line(tr(i?'服务端增强版本':'客户端增强版本'),esc(r?releaseName(r):pack.version))
+          }).join('') +
           line(tr('登录与启动'), tr('OFCL · 本地单机 · ') + esc(s.region)) +
           line(tr('日志级别'), esc(s.logLevel)) +
           line(
@@ -1339,7 +1413,7 @@ function pendingRows() {
 }
 Object.assign(actions, {
   queue: () =>
-    run('enqueue', { id: draft.id, setup: draft.setup }, () => {
+    run('enqueue', { id: draft.id, setup: draft.reviewedSetup || draft.setup }, () => {
       draft = null
       go('history')
     }),

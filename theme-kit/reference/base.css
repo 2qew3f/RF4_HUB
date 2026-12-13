@@ -183,3 +183,11 @@ button.recordOpen:hover .name{color:var(--accent)}
 .buildFields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:12px;align-items:end;margin-block:14px}
 .buildFields .field{min-width:0}
 .buildFields select{font-variant-numeric:tabular-nums;max-width:100%;font-size:13px}
+.releases{margin-block:12px;padding:12px 14px;border-radius:var(--radius,12px);background:var(--tint);border:1px solid var(--line)}
+.releases .buildFields{margin:0;grid-template-columns:repeat(auto-fit,minmax(min(208px,100%),1fr))}
+.releases .bar{margin-top:8px;gap:6px;align-items:center}
+.releases .bar small{font-weight:600;overflow-wrap:anywhere;color:var(--ink);margin-right:auto}
+.releases .bar button{font-size:13px;min-height:32px;padding:6px 9px}
+.releases select{text-overflow:ellipsis;min-width:0}
+@media(prefers-reduced-motion:no-preference){.releases{animation:release-reveal .2s ease-out}}
+@keyframes release-reveal{from{opacity:.4;transform:translateY(-3px)}}

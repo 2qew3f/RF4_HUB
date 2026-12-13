@@ -23,11 +23,14 @@ const environmentButtons = labels({
   resume: ['继续游戏', 'start', 'play'],
 })
 const controlsFor = w => model.controls[w.id]
+const needsModReview = w => !controlsFor(w).current && model.modDrift?.includes(w.id)
 function status(w) {
+  if (needsModReview(w)) return tag(tr('待核对 MOD'),'warm')
   const [label, tone] = environmentLabels[controlsFor(w).status]
   return tag(label, tone)
 }
 function play(w) {
+  if (needsModReview(w)) return hot(tr('核对后台 MOD'),'reviewMods',w.id,'refresh')
   const [label, action, glyph, css = 'hot'] = environmentButtons[controlsFor(w).primary]
   return button(label, action, action === 'lib' ? 'base' : w.id, css, glyph)
 }

@@ -23,7 +23,7 @@ window.addEventListener('message', event => {
     }
     live = { busy: running, ready: running, worldId: running ? 'demo' : '', status: running ? 'game' : 'idle' }
     model = {
-      root: '', version: '0.4.2', ofcm: {api:'1', compatibleBuilds:[]}, available: 386 * 1024 ** 3, saveIds: ['demo'],
+      root: '', version: '0.4.3', ofcm: {api:'1', compatibleBuilds:[]}, available: 386 * 1024 ** 3, saveIds: ['demo'],
       controls: { demo: { current: running, panel: running, primary: running ? 'returnGame' : fault ? 'diagnose' : 'resume',
         status: running ? 'game' : fault ? 'fault' : 'idle' } },
       appearance: { layouts: layout ? [{ ...layout, id: 'sample' }] : catalog.layouts,

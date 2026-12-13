@@ -1463,3 +1463,66 @@ legend {
   background: var(--accent);
   border-radius: 50%;
 }
+
+/* Match the environment controls and the local OFCM release shelf. */
+.releasePicker, .releaseShelf {
+  padding: 14px 16px;
+  margin: 14px 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  container-type: inline-size;
+}
+.versionChoices,.versionCaption,.releaseChoice > span,.releaseList .versionCaption {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+.versionChoices {align-items: flex-end}
+.versionChoices .field {margin:0;min-width:min(220px,100%);flex:1 1 210px}
+.versionChoices select {text-overflow:ellipsis}
+.versionMeta {display:grid;gap:7px;flex:0 1 auto}
+.versionMeta strong {padding:11px 0}
+.versionCaption {margin-top:8px}
+.versionCaption .plain {padding:5px 8px;font-size:13px}
+.versionCaption > :first-child {margin-right:auto}
+.releasePicker p,.releaseSummary p {margin:6px 0 0;font-size:13px}
+.releaseShelf {display:flex;flex-wrap:wrap;gap:12px 20px}
+.releaseBrowser {min-width:0;flex:1 1 246px}
+.releaseBrowser .versionCaption {gap:5px;justify-content:flex-start}
+.releaseBrowser .versionCaption .plain {margin:0;white-space:normal}
+.releaseList {max-height:310px;overflow:auto;scrollbar-gutter:stable;padding:4px}
+.releaseList button.releaseChoice {
+  display:grid;
+  justify-content:stretch;
+  justify-items:start;
+  background:transparent;
+  border:1px solid transparent;
+  text-align:left;
+  gap:5px;
+  padding:12px;
+  width:100%;
+  margin-bottom:6px;
+  border-radius:12px;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.releaseChoice[aria-pressed=true] {
+  background:color-mix(in srgb,var(--accent) 9%,var(--panel)) !important;
+  border-color:var(--accent) !important;
+}
+.releaseSummary {overflow-wrap:anywhere;min-width:0;flex:1.25 1 328px;padding:0 4px}
+.releaseSummary strong {font-size:18px}
+.releaseSummary .pair {flex-wrap:wrap;gap:6px;padding:10px 0}
+.releaseSummary .pair button {padding:7px 12px}
+.modOrder {padding-inline-start:24px;line-height:1.9;overflow-wrap:anywhere}
+.modOrder li::marker {color:var(--accent);font-weight:600}
+@container (max-width:594px) {
+  .releaseList {max-height:172px}
+}
+@container (max-width:540px) {
+  .versionChoices .field {flex-basis:100%}
+  .versionMeta {display:flex;align-items:center;gap:12px}
+  .versionMeta strong {padding:0}
+}

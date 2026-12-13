@@ -63,7 +63,7 @@ nav button{padding:12px 15px;font-size:14px;white-space:nowrap}
 .platformTitle h1{font-size:23px}
 .platformTitle .kicker{color:#bcdccc}
 .tabs{display:grid;gap:0}
-.tabs button{justify-content:start;border:0!important;position:relative;padding-left:43px}
+.tabs button.btn{justify-content:start;border:0!important;position:relative;padding-left:43px}
 .tabs button:before{content:"";position:absolute;left:15px;width:11px;height:11px;border-radius:50%;background:var(--paper);border:2px solid}
 .tabs button:after{content:"";position:absolute;top:calc(50% + 7px);left:21px;height:calc(100% - 14px);border-left:2px solid var(--accent)}
 .tabs button:last-child:after{display:none}
@@ -78,7 +78,7 @@ nav button{padding:12px 15px;font-size:14px;white-space:nowrap}
 .ops{padding:14px 18px}
 .record:hover .track{background:#fce5bc}
 @media(max-width:1120px){.departure{grid-template-columns:1fr 1.2fr}.coupon aside{display:none}.coupon{display:block}.board{padding:15px 13px}.pick time{display:none}nav button{padding:11px}.station{padding-inline:24px}}
-@media(max-width:950px){nav span{display:none}nav{bottom:24px}.quick button{padding:15px;gap:7px}.quick .sprite{width:42px}.inside{grid-template-columns:1fr}.rail-side{display:flex;flex-wrap:wrap}.platformTitle{flex:1 1 200px}.rail-side .pane{flex:1 1 240px}.tabs{display:flex;flex:1 1 100%;order:5}.tabs button:after{display:none}}
+@media(max-width:950px){nav span{display:none}nav{bottom:24px}.quick button{padding:15px;gap:7px}.quick .sprite{width:42px}.inside{grid-template-columns:1fr}.rail-side{display:flex;flex-wrap:wrap}.platformTitle{flex:1 1 200px}.rail-side .pane{flex:1 1 240px}.tabs{display:flex;flex:1 1 100%;order:5}.tabs button:after,.tabs button:before{display:none}.tabs button.btn{padding-inline:12px}}
 @media(max-width:790px){.departure{grid-template-columns:1fr}.ticket{grid-row:1}.coupon{display:grid}.coupon aside{display:grid}.station{padding-inline:16px}.view{min-height:142px}.pick time{display:block}.board{min-height:230px}.route{height:223px}.quick{gap:10px}header .disk{display:none}}
 @media(max-width:570px){.coupon aside,.pick time{display:none}.coupon{display:block}nav button{padding:9px}.station{padding-inline:12px}.pick{padding:8px}.sign .sprite{width:50px}.lineMap{display:none}header{justify-content:space-between}.pick:before{left:80px}.record .track{min-width:48px}.recordOpen{gap:10px}}
 html{scroll-padding-bottom:105px}

@@ -17,6 +17,8 @@ node check-free.cjs ./my-theme
 
 **增强版本**：参考示例的 `versionFields`。用 `state.services` 和 `state.builds` 展示选项，向 `hub.environment.review` 传入新建时的 `stock` 和两端的 `clientRevision`、`serverRevision`。点检查版本时调用 `hub.environment.refreshBuilds()`。
 
+**0.4.3 新增**：按 `channel` 和 `tag` 显示正式版、预览版或源码。用 `hub.library.prepare(commit, side)` 请求准备单端组件，side 填 `client` 或 `server`。本地 MOD 和社区条目都可用 `key` 提交给 `review`。运行时用 `admin(id)` 查看服务状态，停服后用 `checkMods(id)` 核对后台变化。离线预览里的 Lake Journal 依赖 Weather Glass，Lake Compass 模拟尚未下载的社区条目。
+
 ## 普通主题与旧工具
 
 Hub 的「主题工坊」只微调内置外观。「我的主题」保存这些微调作品。旧版 `RF4-Theme-Studio.html` 可编辑 JSON 布局；`RF4-HTML-Lab.html` 保留早期单页演示。需要自绘布局和动效时请使用上面的自由主题工具。

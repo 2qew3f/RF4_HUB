@@ -9,7 +9,7 @@ function modRow(p, slot) {
     : ''
   const extra = db.preferences.advanced ? '<br>' + esc(m.id) + ' · ' + esc(p.digest.slice(0, 12)) : ''
   return panel(
-    esc(m.name) + '　' + tag(sides(m), 'neutral') + summary,
+    esc(m.name) + '　' + tag(sides(m), 'neutral') + summary + (slot?.automatic ? ' ' + tag(tr('前置 MOD'),'neutral') : ''),
     esc(m.version) + ' · ' + bytes(p.bytes) + extra,
     plain(tr('详情'), 'modInfo', p.id) +
       (slot
@@ -19,10 +19,44 @@ function modRow(p, slot) {
     'tackle'
   )
 }
+actions.reviewMods = id => run('reviewMods', {id}, review => {
+  const rows = [
+    ['后台停用', review.disabled], ['已移出服务端', review.missing],
+    ['同时停用', review.cascade], ['后台新增', review.external], ['内容已变化', review.changed],
+  ]
+  const extras = [...review.external, ...review.changed]
+  const show = () => popup(tr('核对后台 MOD') + ' · ' + world(id).name,
+    !review.hasChanges ? tag(tr('与 Hub 搭配一致')) :
+    group(rows.filter(([,items])=>items.length).map(([label,items])=>line(tr(label),items.map(esc).join('、'))).join('')) +
+    (extras.length ? extras.map(name=>panel(esc(name),'',button(tr('加入本地储备'),'saveExternalMod',name))).join('') : '') +
+    hint(tr('恢复搭配会保留一份旧文件。信任名单和隔离区继续保留。')),
+    cancel() + (review.hasChanges ? button(tr('恢复 Hub 搭配'),'chooseReconcile','restore') +
+      (!extras.length ? hot(tr('同步停用项'),'chooseReconcile','sync') : '') : ''))
+  const apply = (mode,key='') => run('reconcileMods',{id,mode,key,stamp:review.stamp},()=>{
+    if (mode==='collect') {
+      toast(tr('已加入本地储备'))
+      return actions.reviewMods(id)
+    }
+    go('world',id,'config')
+    toast(tr('已更新搭配'))
+  })
+  actions.saveExternalMod = key => apply('collect',key)
+  actions.returnReview = show
+  actions.chooseReconcile = mode => {
+    actions.confirmReconcile = () => apply(mode)
+    popup(tr('确认变更'),note(mode==='sync' ?
+      tr('将同步停用这些 MOD 及其依赖方，保留本地包和设置。') :
+      tr('将按 Hub 当前搭配重新部署 MOD，后台新增的包会移入恢复目录。'),'warning'),
+      plain(tr('返回'),'returnReview') + hot(tr('确认应用'),'confirmReconcile'))
+  }
+  show()
+})
 function installed(w, resolve = pkg) {
   return ('<section class="flowRegion">' +
     bar(
       tr('环境 MOD · ') + counts(w.setup) + tr(' 个已启用'),
+      (resolve === pkg && mode(w.setup)>=2 && !controlsFor(w)?.current
+        ? plain(tr('核对后台 MOD'),'reviewMods',w.id,'refresh') : '') +
       railButtons('installedRail') + hot(w.setup.mods.length ? tr('调整 MOD') : tr('添加 MOD'), 'selectMods', w.id, 'plus')
     ) +
     (w.setup.mods.length ? '<div class="flowItems installedItems">' +
@@ -295,6 +329,7 @@ function matchMods(s) {
   const version = base(s.baseId).version
   const { client, server, enabled } = supportNeeds(s)
   const issues = []
+  const pending = new Set()
   const ids = new Set(enabled.map(m => m.id.toLowerCase()))
   if (ids.size !== enabled.length) issues.push(tr('同一个 MOD 只能选一个版本。'))
   for (const m of enabled) {
@@ -304,7 +339,7 @@ function matchMods(s) {
     if (!['*', version].includes(m.gameVersion))
       issues.push(m.name + tr(' 适配游戏 ') + m.gameVersion + tr('，当前为 ') + version + '。')
     for (const id of m.dependencies)
-      if (!ids.has(id.toLowerCase())) issues.push(m.name + tr(' 还需要选中 ') + id + '。')
+      if (!ids.has(id.toLowerCase())) pending.add(id)
   }
   if (client && !s.frameworkId) changeEdition(s,'client',true)
   if (server && pkg(s.serverId).kind !== 'enhanced') {
@@ -325,6 +360,9 @@ function matchMods(s) {
           needsServer ? badge(true, true) : tag(edition(mode(s) >= 2), mode(s) >= 2 ? 'good' : 'neutral')
         )
     ) +
+    (pending.size ? hint(tr('预览时将查找前置') + ' · ' + [...pending].map(esc).join('、')) : '') +
+    (s.mods.some(x=>x.enabled && x.packageId.startsWith('@mod:')) ?
+      hint(tr('预览会缓存所选 MOD，读取清单后再确认安装。')) : '') +
     (issues.length
       ? note(issues.map(esc).join('<br>'), 'warning')
       : needsClient && !model.localClient && !draft?.componentPath
@@ -340,7 +378,7 @@ function chooseDraftMods(preselected = draft.setup.mods, view = 'local', editing
   const d = draft
   const defaults = d.components || { serverId: d.setup.serverId, frameworkId: d.setup.frameworkId }
   const selected = new Map(structuredClone(preselected).map(x => [x.packageId, x]))
-  const initial = new Map(selected)
+  const initial = structuredClone(selected)
   const planned = new Set(preselected.map(x => x.packageId).filter(id => id.startsWith('@mod:')))
   const searches = { community: '', local: '' }
   const positions = {}
@@ -353,17 +391,19 @@ function chooseDraftMods(preselected = draft.setup.mods, view = 'local', editing
   if (!local().length) view = 'community'
   const items = () => view === 'local' ? local() : community()
   const key = p => p.mod.id.toLowerCase()
-  function include(p, seen = new Set()) {
+  function include(p, seen = new Set(), dependency = false) {
     if (seen.has(key(p))) return
     seen.add(key(p))
     if (p.id.startsWith('@mod:')) planned.add(p.id)
     for (const id of selected.keys())
       if (id !== p.id && key(pkg(id)) === key(p)) selected.delete(id)
-    selected.set(p.id, { ...(selected.get(p.id) || initial.get(p.id)), packageId: p.id, enabled: true })
+    const current = selected.get(p.id) || initial.get(p.id)
+    selected.set(p.id, { ...current, packageId: p.id, enabled: true, automatic: dependency && (current?.automatic ?? !current) })
     for (const dep of p.mod.dependencies) {
-      const matches = local().filter(q => key(q) === dep.toLowerCase())
+      const matches = local().filter(q => key(q) === dep.toLowerCase() && !q.mod.nativePatch &&
+        q.mod.apiVersion === model.ofcm.api && ['*', base(d.setup.baseId).version].includes(q.mod.gameVersion))
       const resolved = matches.find(q => selected.has(q.id)) || (matches.length === 1 ? matches[0] : null)
-      if (resolved) include(resolved, seen)
+      if (resolved) include(resolved, seen, true)
     }
   }
   function optionRows() {
@@ -389,7 +429,12 @@ function chooseDraftMods(preselected = draft.setup.mods, view = 'local', editing
   }
   function toggle(id, checked) {
     if (checked) include(pkg(id))
-    else selected.delete(id)
+    else {
+      selected.delete(id)
+      disableDependents([...selected.values()], [pkg(id).mod.id])
+      for (const [key,slot] of selected)
+        if (!slot.enabled && !initial.has(key)) selected.delete(key)
+    }
   }
   const cancelSelection = () => {
     if (editing || !d.id) editDraft()
@@ -452,7 +497,7 @@ function chooseDraftMods(preselected = draft.setup.mods, view = 'local', editing
       s.mods = s.mods.filter(x => x.enabled || !x.packageId.startsWith('@'))
     }
     const { report, issues } = matchMods(s)
-    const disabled = s.mods.filter(x => !x.enabled && selected.get(x.packageId)?.enabled)
+    const disabled = s.mods.filter(x => !x.enabled && initial.get(x.packageId)?.enabled)
     const changed = d.id && (s.serverId !== d.setup.serverId || s.frameworkId !== d.setup.frameworkId)
     const protectedServer = s.keepPureServer && supportNeeds(s).server
     const forceCopy = protectedServer ||

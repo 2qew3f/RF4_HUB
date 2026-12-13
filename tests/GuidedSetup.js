@@ -86,6 +86,17 @@
       mode(draft.setup) === 3 && db.packages.length === 0 && $('envName').value === 'Deferred',
       'Pure draft, deferred components'
     )
+    const release = model.ofcm.builds.find(x => x.release && !x.release.archived)
+    expect($('pairedBuild')?.value === 'latest' && release, 'Offer a paired release')
+    $('pairedBuild').value = release.commit
+    $('pairedBuild').dispatchEvent(new Event('change'))
+    actions.linkVersions('split')
+    expect($('clientBuild').value === release.commit && $('serverBuild').value === release.commit, 'Split preserves both selections')
+    $('clientBuild').value = 'latest'
+    $('clientBuild').dispatchEvent(new Event('change'))
+    expect(draft.setup.clientRevision === 'latest' && draft.setup.serverRevision === release.commit, 'Separate draft revisions')
+    actions.linkVersions('link')
+    expect($('pairedBuild').value === release.commit && $('envName').value === 'Deferred', 'Rejoin using selected server')
     await actions.switchEdition('server')
     await actions.switchEdition('client')
     expect(

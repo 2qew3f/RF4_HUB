@@ -156,6 +156,35 @@ internal sealed class Offline
                 { Content=new StringContent(Body) });
     }
 
+    private void CheckOfcmReleases()
+    {
+        var preview = Vault.PreviewBaseline;
+        var release = preview.Release!;
+        JsonElement Listing(string tag, string? digest, bool draft = false) => JsonSerializer.SerializeToElement(new {
+            tag_name = tag, draft, prerelease = true, target_commitish = preview.Commit,
+            assets = new[] {
+                new { state = "uploaded", name = OfcmRelease.Player, id = 10, size = 111, digest },
+                new { state = "uploaded", name = OfcmRelease.Patch, id = 11, size = 222, digest }
+            }
+        });
+        var digest = "sha256:" + release.Client.Sha256;
+        Expect(OfcmRelease.Parse(Listing(release.Tag, digest), out var sha)?.Client.Id == 10 && sha == preview.Commit,
+            "read published player archive and overlay with SHA-256");
+        Expect(OfcmRelease.Parse(Listing(release.Tag, null), out _) == null &&
+            OfcmRelease.Parse(Listing(release.Tag, digest, true), out _) == null &&
+            OfcmRelease.Parse(Listing("preview-000000000000", digest), out _) == null,
+            "reject unverified, draft and mismatched preview releases");
+
+        using var v = new Vault(Combine(temp,"release-list"));
+        v.State.OfcmChecked = Now();
+        var archived = preview with { Release = release with { Archived = true } };
+        var stable = preview with { Commit = new string('b',40), Release = release with { Preview = false, Tag = "v0.8.2" } };
+        var newest = stable with { Commit = new string('c',40), Release = stable.Release! with { Tag = "v0.8.10" } };
+        v.State.Revisions.AddRange([archived,stable,newest]);
+        Expect(v.Builds().First() == newest && v.Builds().Last() == archived && !v.CanPrepare(archived,false),
+            "numeric stable version order; withdrawn preview remains identifiable only");
+    }
+
     private void CheckHubReleases()
     {
         using var feed=new ReleaseFeed();
@@ -426,6 +455,7 @@ internal sealed class Offline
                 EnvironmentActions.Resolve(world with { Id = "b" }, game, true, live) is { Current: false, Primary: "blocked" },
                 "only the running environment can offer login and stop");
             CheckOfcmPackages();
+            CheckOfcmReleases();
             CheckHubReleases();
             DiagnosticChecks();
             ArchiveChecks();
@@ -665,15 +695,18 @@ internal sealed class Offline
             return v.ImportMod(dir,new());
         }
         var a = ServerMod("service.base", []);
-        var b = ServerMod("service.addon", ["service.base"]);
+        var b = ServerMod("service.base.added", ["service.base"]);
         var active = setup with { Mods = [new(a.Id),new(b.Id)] };
         v.Change(id,active,new());
         var root = Combine(v.WorldPath(id),"server","ofcm-mods");
+        Put(root,"service.base/main.txt","changed");
+        Fails(() => v.CheckWorld(id,new(),false), "server content change blocks even a fast launch");
+        Put(root,"service.base/main.txt","sample");
         Put(root, ".ofcm-trust.json", "{}");
         Put(root, ".ofcm-uninstalled/old/file", "preserve");
         Put(root, ".ofcm-disabled", "#test\nservice.base\n");
         var review = v.ReviewMods(id,new());
-        Expect(review.Disabled.SequenceEqual(["service.base"]) && review.Cascade.SequenceEqual(["service.addon"]),
+        Expect(review.Disabled.SequenceEqual(["service.base"]) && review.Cascade.SequenceEqual(["service.base.added"]),
             "read gateway disabled ids and dependent mods");
         Fails(() => v.Change(id, setup, new()), "ordinary edit cannot erase gateway changes");
         Put(root, "extra/files.txt", "external");

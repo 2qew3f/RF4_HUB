@@ -247,6 +247,15 @@ internal sealed partial class HubForm
             await Click("lib", key);
             if (key == "space")
                 await Until("!job && !!spaceSnapshot");
+            if (key == "framework" && vault.State.Packages.Count == 0)
+            {
+                foreach (var side in new[] { "client", "server" })
+                {
+                    await Click("prepareRevision",side);
+                    await Until("dlg.open && dlg.querySelector('[data-action=startRevision]')");
+                    await Click("close");
+                }
+            }
             await Capture("lib-" + key);
         }
         await Click("measure");
@@ -260,6 +269,7 @@ internal sealed partial class HubForm
         await Click("close");
         if (vault.State.Worlds.Count > 0)
         {
+            await Click("nav", "worlds");
             await Click("world");
             foreach (var key in new[] { "overview", "config", "save", "diagnose" })
             {
@@ -269,6 +279,18 @@ internal sealed partial class HubForm
             await Click("nav", "worlds");
             await Click("new");
             await Capture("create");
+            var pair = vault.Builds().FirstOrDefault(r => r.Release != null &&
+                vault.State.Packages.Any(p => p.Kind == "enhanced" && p.Source == r.Commit) &&
+                vault.State.Packages.Any(p => p.Kind == "framework" && p.Source == r.Commit));
+            if (pair != null && Environment.GetEnvironmentVariable("RF4HUB_CHECK_COMMIT") != "1")
+            {
+                await Click("switchEdition","client");
+                await Click("switchEdition","server");
+                await Until("!!$('pairedBuild')");
+                await Js($"$('pairedBuild').value='{pair.Commit}';$('pairedBuild').dispatchEvent(new Event('change'))");
+                await Until($"$('pairedBuild')?.value==='{pair.Commit}'");
+                await Capture("create-paired");
+            }
             await Click("previewDraft");
             await Until("document.querySelector('[data-action=commitDraft]')");
             await Capture("preview");
@@ -343,8 +365,20 @@ internal sealed partial class AdminWindow
     private bool fixture;
     internal static async Task CheckIsolation(Form owner)
     {
+        const string status = "https://127.0.0.1/ofcm/v1/admin/status";
+        if (!ModRequest("https://127.0.0.1/ofcm/admin", true) || !ModRequest(status) ||
+            ModRequest(status, true) || ModRequest("https://127.0.0.1/ofcm/v1/server/status") ||
+            ModRequest("http://127.0.0.1/ofcm/admin") || ModRequest("https://127.0.0.1:9500/ofcm/admin") ||
+            ModRequest("https://example.org/ofcm/admin"))
+            throw new Exception("Unexpected scope for MOD admin");
         var demo = new World(Guid.NewGuid().ToString("N"), "Preview", 0, new("", "", "", "", "", []), "");
-        using var form = new AdminWindow(demo)
+        await CheckAdminFixture(owner, demo, null);
+        await CheckAdminFixture(owner, demo, new string('A',64));
+    }
+
+    private static async Task CheckAdminFixture(Form owner, World demo, string? pin)
+    {
+        using var form = new AdminWindow(demo, pin:pin)
         {
             fixture = true,
             StartPosition = FormStartPosition.Manual,
@@ -355,7 +389,8 @@ internal sealed partial class AdminWindow
         for (int i = 0; i < 100; i++)
         {
             await Task.Delay(100);
-            if (form.browser.CoreWebView2 is not { } web || !LocalPage(web.Source))
+            if (form.browser.CoreWebView2 is not { } web ||
+                !(form.IsMod ? ModRequest(web.Source,true) : LocalPage(web.Source)))
                 continue;
             if (await web.ExecuteScriptAsync("document.querySelector('#draft')?.value==='unchanged'") != "true")
                 continue;

@@ -2,7 +2,7 @@
   "api": 4,
   "id": "contour",
   "name": "林野测绘 · Contour",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "author": "RF4 Hub Studio",
   "extends": "morning",
   "description": "地形图与野外手册。为喜欢探索、规划和分档的玩家设计，用路径、图签和索引定位资源。",

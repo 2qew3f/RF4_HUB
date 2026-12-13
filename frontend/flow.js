@@ -31,7 +31,7 @@ function choiceCard(p, index, slot) {
     <div class="actions">${plain(tr('详情'), 'choiceInfo', p.id)}
       <label class="choiceCheck">
         <input type="checkbox" id="${id}" data-package="${esc(p.id)}" aria-label="${esc(m.name)}" ${slot ? 'checked' : ''}>
-        <span>${slot ? slot.enabled ? tr('已选') : tr('已停用') : tr('选择')}</span>
+        <span>${slot ? slot.enabled ? (slot.automatic ? tr('前置 MOD') : tr('已选')) : tr('已停用') : tr('选择')}</span>
       </label>
     </div></article>`
 }

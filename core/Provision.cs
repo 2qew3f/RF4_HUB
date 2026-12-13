@@ -129,8 +129,10 @@ public sealed partial class Vault
 
         var wantsClient = s.FrameworkId == ClientIntent && s.ClientRevision != "";
         var wantsServer = s.ServerId == ServerIntent && s.ServerRevision != "";
+        // The community retains a single rolling preview. Recheck it more often than stable tags.
+        var ttl = Builds().First().Release is { Preview:false } ? TimeSpan.FromHours(12) : TimeSpan.FromMinutes(10);
         if ((wantsClient && s.ClientRevision == "latest" || wantsServer && s.ServerRevision == "latest") &&
-            (!DateTimeOffset.TryParse(State.OfcmChecked, out var checkedAt) || DateTimeOffset.UtcNow - checkedAt > TimeSpan.FromHours(12)))
+            (!DateTimeOffset.TryParse(State.OfcmChecked, out var checkedAt) || DateTimeOffset.UtcNow - checkedAt > ttl))
         {
             try { await Discover(work, first:true); }
             catch (Exception e) when (!work.Token.IsCancellationRequested && e is HttpRequestException or
@@ -141,7 +143,8 @@ public sealed partial class Vault
         if (s.FrameworkId == ClientIntent)
         {
             Require(version == GameVersion, "当前版本缺少匹配的客户端增强组件。");
-            var client = wantsClient ? Pick(s.ClientRevision) : null;
+            var client = wantsClient ? Pick(s.ClientRevision,
+                wantsServer && s.ServerRevision == "latest" && s.ClientRevision == "latest" ? s.StockTag : null) : null;
             var available = client == null ? InstalledClient(version) : Built("framework", client);
             var path = "";
             try { if (available == null) path=ClientSource(source,s.BaseId,wantsClient,client?.Release!=null); }

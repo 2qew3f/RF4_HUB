@@ -82,10 +82,10 @@ const unsubscribe = hub.subscribe(render)
 | --- | --- |
 | page、selected、recent、preview | 页面、选中和最近环境的 ID、是否使用演示数据 |
 | language、locale、version、reducedMotion | zh / en / fr / ru、本地化格式、Hub 版本和动效偏好 |
-| worlds | 环境的 id、name、game、service、created、lastRun、status、primary、current、panel、pinned、archived、hasSave、issues 数量，以及 client / server 增强开关、locked 纯净锁定、mods 搭配 |
-| community、mods | 社区条目与本地包。社区用 id，**写入环境用本地包的 key**。可读 name、version、author、description、game、client、server |
-| builds、services | 兼容提交（commit、date、stock、game）和可选的纯净服务端版本 |
-| games、components、available | 游戏和组件版本、容量、可用字节数 |
+| worlds | 环境的 id、name、game、service、created、lastRun、status、primary、current、panel、pinned、archived、hasSave、issues 数量，以及 client / server 增强开关、locked 纯净锁定、mods 搭配和 modDrift 后台差异提示 |
+| community、mods | 社区条目与本地包。用 id 查看社区详情，用 key 提交选择。可读 name、version、author、description、game、client、server、api、dependencies、loadAfter、nativePatch。社区条目的前置以预览读取的包清单为准 |
+| builds、services | 兼容版本（commit、date、stock、game、api、channel、tag、archived、clientAvailable、serverAvailable、clientBytes、overlayBytes）和可选的纯净服务端版本 |
+| games、components、available、modApi | 游戏和组件版本、容量、可用字节数、支持的 MOD 接口版本 |
 | backups、events | 备份 id、worldId、name、created、bytes、count；最近任务 worldId、when、task、state |
 | pending、externalCount、snapshotCount | 待办、外部目录、快照的数量 |
 | design、look、themes | 当前作品 ID、显示名和本地作品摘要 |
@@ -94,10 +94,10 @@ const unsubscribe = hub.subscribe(render)
 
 | 接口 | 调用 |
 | --- | --- |
-| hub.environment | create()；start、stop、configure、edit、copy、verify、admin、remove 均传环境 id。start 根据当前状态执行主操作 |
+| hub.environment | create()；start、stop、configure、edit、copy、verify、admin、checkMods、remove 均传环境 id。start 根据当前状态执行主操作 |
 | hub.mods | get(社区 id) 查看获取信息、import() 导入、refresh() 刷新 |
 | hub.saves | create(环境 id)；check、restore、remove 传备份 id；transfer() 或 transfer(来源环境 id, 目标环境 id) 打开迁移 |
-| hub.library | add()、import()、measure() |
+| hub.library | add()、import()、measure()、prepare(完整提交号, "client" 或 "server") |
 | hub.preferences | preview(主题 id)、language(语言代码)、motion(是否减少动效) |
 
 要自绘环境配置，将完整搭配交给 `review`：
@@ -112,7 +112,9 @@ const result = await hub.environment.review({
 
 可选字段 `clientRevision`、`serverRevision` 接受 `latest`、清单中的完整提交号或对应本地组件的 `revision`。编辑时从环境的同名字段读取，省略时保留原有选择。新建时可传 `stock`（取自 `state.services`）。服务端清单按 `stock` 过滤。用户点击检查版本时调用 `hub.environment.refreshBuilds()`。主题只提交选择，构建和应用都在 Hub 确认后执行。
 
-新建时传 `id: ""`，并填 `name`（1–40 字符）。每项 `id` 对应 `state.mods` 的 `key`，同一包最多出现一次，最多 256 项。Hub 按版本、纯净锁和依赖重新核对，用户确认后才执行。使用 `configure(id)` 可直接打开原生配置流程。
+新建时传 `id: ""`，并填 `name`（1–40 字符）。每项 `id` 使用 `state.mods` 或 `state.community` 的 `key`，同一包最多出现一次，最多 200 项。社区请求需启用，每次连同前置最多 24 项。Hub 按版本、纯净锁和依赖重新核对，用户确认后才执行。使用 `configure(id)` 可直接打开原生配置流程。
+
+0.4.3 沿用 API 4。按 `channel` 区分 `stable`、`preview` 和 `source`，用两端的 Available 字段判断是否可选。服务运行时 `admin(id)` 打开服务状态，停服时 `checkMods(id)` 打开核对页。旧版 Hub 缺少新字段、方法或社区 key 时，使用 `configure(id)` 回到内置配置。
 
 ## 文件和资源
 

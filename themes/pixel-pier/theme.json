@@ -2,7 +2,7 @@
   "api": 4,
   "id": "pixel-pier",
   "name": "像素雨港 · Pixel Pier",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "author": "RF4 Hub Studio",
   "extends": "dusk",
   "description": "像素小屋与雨夜港湾。适合怀旧游戏爱好者，深紫菜单、金色选框和存档槽延续掌机的节奏。",

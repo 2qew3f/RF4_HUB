@@ -7,9 +7,10 @@ function themeFixture(catalog,examples) {
     bases:[], pending:[], snapshots:[], community:[], backups:[], releases:[], externals:[],
   }
   const model = {
-    db, appearance:catalog, version:'0.4.2', root:'Library', available:225485783040, downloadSize:0,
-    ofcm:{api:'1',stock:'v0.1.13',compatibleBuilds:['plus'],
-      builds:['a','b'].map(x=>({commit:x.repeat(40),stock:'v0.1.13',date:'2026-12-12',game:'4.0.25034'}))}, controls:{}, saveIds:[], themeBundles:examples, partials:[], diagnostics:{}
+    db, appearance:catalog, version:'0.4.3', root:'Library', available:225485783040, downloadSize:0,
+    ofcm:{api:'0.8.0',stock:'v0.1.13',compatibleBuilds:['plus'],
+      builds:['a','b'].map(x=>({commit:x.repeat(40),stock:'v0.1.13',date:'2026-12-12',game:'4.0.25034',
+        api:'0.8.0',release:x==='a'?{tag:'preview-'+x.repeat(12),preview:true,client:{bytes:97908879},overlay:{bytes:186183}}:null}))}, controls:{}, saveIds:[], themeBundles:examples, partials:[], diagnostics:{}
   }
   const v='4.0.25034'
   db.bases.push({id:'b',version:v,channel:'standalone-win64',proof:'package',healthy:true,
@@ -21,16 +22,17 @@ function themeFixture(catalog,examples) {
     ['Lake Compass','在地图上标记上次垂钓的位置。'],
   ].map(([name,description],i)=>({
     id:'note'+i,name,description,sides:i===0||i===3?['client','server']:['client'],
-    categories:[],author:'RF4 Hub',version:'1.0.'+i,apiVersion:'1',gameVersion:v
+    categories:[],author:'RF4 Hub',version:'1.0.'+i,apiVersion:'0.8.0',gameVersion:v
   }))
-  db.packages = db.community.map(m=>({
-    id:m.id, mod:{...m,client:true,server:m.sides.length>1,dependencies:[],capabilities:[],entryFiles:[],settings:{}},
+  // The last listing is intentionally not yet in the local library.
+  db.packages = db.community.slice(0,-1).map(m=>({
+    id:m.id, mod:{...m,client:true,server:m.sides.length>1,dependencies:m.id==='note0'?['note1']:[],capabilities:[],entryFiles:[],settings:{}},
     kind:'mod',digest:'sample',bytes:160000,version:m.version,gameVersion:v
   }))
   db.packages.push(
     {id:'stock',kind:'server',version:'v0.1.13',gameVersion:v,bytes:120795955},
     {id:'plus',kind:'enhanced',version:'v0.1.13+demo',gameVersion:v,bytes:121634816},
-    {id:'client',kind:'framework',version:'1',gameVersion:v,bytes:81516000}
+    {id:'client',kind:'framework',version:'0.8.0',gameVersion:v,bytes:81516000}
   )
   for(const [i,name] of ['我的湖畔','松林水库','星辰大海','落日渔场','小河弯'].entries()){
     const id='world-'+i
@@ -63,7 +65,9 @@ function themeState(page,selected,preview=false) {
     id:m.id, name:text(m.name), version:text(m.version), author:text(m.author),
     description:text(m.description,500), game:text(m.gameVersion),
     client:!!(m.client||m.required||m.sides?.includes('client')),
-    server:!!(m.server||m.sides?.includes('server'))
+    server:!!(m.server||m.sides?.some(x=>x.startsWith('server'))),
+    dependencies:(m.dependencies||[]).map(x=>text(x,128)),loadAfter:(m.loadAfter||[]).map(x=>text(x,128)),
+    api:text(m.apiVersion),required:!!m.required,nativePatch:!!m.nativePatch
   })
   const revision = p => /^[a-f0-9]{40}$/.test(p?.source) ? p.source : p?.id
   const worlds=source.worlds.map(w=>{
@@ -75,7 +79,8 @@ function themeState(page,selected,preview=false) {
       server:srv?.kind==='enhanced',client:!!s.frameworkId,created:w.created,lastRun:w.lastRun||'',
       archived:!!w.archived,pinned:!!w.pinned,hasSave:saves.has(w.id),current:!!c.current,panel:!!c.panel,locked:!!s.keepPureServer,
       status:c.status||'fault',primary:c.primary||'diagnose',
-      mods:s.mods.map(slot=>({id:slot.packageId,enabled:!!slot.enabled})),
+      modDrift:!!data.modDrift?.includes(w.id),
+      mods:s.mods.map(slot=>({id:slot.packageId,enabled:!!slot.enabled,automatic:!!slot.automatic})),
       issues:(data.diagnostics?.[w.id]||[]).length
     }
   }).sort((a,b)=>Number(b.pinned)-Number(a.pinned)||(b.lastRun||b.created||'').localeCompare(a.lastRun||a.created||''))
@@ -88,10 +93,14 @@ function themeState(page,selected,preview=false) {
     page,preview,version:model.version,language:language(),locale:locale(),reducedMotion:!!db.preferences.reducedMotion,
     available:data.available,selected:worlds.some(x=>x.id===selected) ? selected : (recent||''),
     worlds,recent:recent||'',
-    community:source.community.map(mod),
+    community:source.community.map(m=>({...mod(m),key:'@mod:'+m.id})),
     mods:source.packages.filter(p=>p.kind==='mod' && p.mod).map(p=>({...mod(p.mod),key:p.id,bytes:p.bytes})),
     games:source.bases.map(b=>({version:text(b.version),ready:!!usableBase(b),bytes:b.bytes,shared:b.sharedBytes})),
-    builds:(data.ofcm?.builds||[]).map(r=>({commit:r.commit,stock:r.stock,date:r.date.slice(0,10),game:r.game})),
+    modApi:text(data.ofcm?.api),
+    builds:(data.ofcm?.builds||[]).map(r=>({commit:r.commit,stock:r.stock,date:r.date.slice(0,10),game:r.game,
+      channel:!r.release?'source':r.release.preview?'preview':'stable',tag:text(r.release?.tag),api:text(r.api),
+      clientBytes:r.release?.client.bytes||0,overlayBytes:r.release?.overlay.bytes||0,archived:!!r.release?.archived,
+      clientAvailable:r.clientAvailable!==false,serverAvailable:r.serverAvailable!==false})),
     services:[...new Set([...source.packages.filter(x=>x.kind==='server').map(x=>x.version),...source.releases.map(x=>x.tag)])],
     components:source.packages.filter(p=>['server','enhanced','framework'].includes(p.kind))
       .map(p=>({kind:p.kind,revision:revision(p),version:text(p.version),game:text(p.gameVersion),bytes:p.bytes})),

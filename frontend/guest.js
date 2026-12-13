@@ -48,13 +48,13 @@
       native:(page,id='')=>request('native',{page,id}),
       environment:Object.freeze({
         start:target('start'),stop:target('stop'),configure:target('configure'),
-        edit:target('edit'),copy:target('clone'),verify:target('verify'),admin:target('admin'),
+        edit:target('edit'),copy:target('clone'),verify:target('verify'),admin:target('admin'),checkMods:target('reviewMods'),
         remove:target('remove'),create:()=>request('new'),review:choices=>request('review',choices),refreshBuilds:()=>request('refreshBuilds')
       }),
       mods:Object.freeze({get:target('getMod'),import:()=>request('importMod'),refresh:()=>request('refreshMods')}),
       saves:Object.freeze({create:target('backup'),check:target('checkSave'),restore:target('restoreBackup'),
         remove:target('deleteSave'),transfer:(source='',target='')=>request('transfer',{source,target})}),
-      library:Object.freeze({add:()=>request('add'),import:()=>request('existing'),measure:()=>request('measure')}),
+      library:Object.freeze({add:()=>request('add'),import:()=>request('existing'),measure:()=>request('measure'),prepare:(revision,side)=>request('prepareBuild',{revision,side})}),
       preferences:Object.freeze({preview:target('previewTheme'),language:value=>request('language',{value}),motion:value=>request('motion',{value})})
     })
     Object.defineProperty(window,'hub',{value:hub,configurable:false,writable:false})

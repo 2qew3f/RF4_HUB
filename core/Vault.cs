@@ -157,7 +157,7 @@ public sealed partial class Vault : IDisposable
         }
         Disk.Remove(Root, stage);
     }
-    private record Journal(string WorldId, string CommitId, string[] Entries, bool KeepOld = false);
+    private record Journal(string WorldId, string CommitId, string[] Entries, bool KeepOld = false, string[]? Added = null);
     private void Recover()
     {
         foreach (var stage in Directory.EnumerateDirectories(Combine(Root, "staging")))
@@ -215,7 +215,9 @@ public sealed partial class Vault : IDisposable
             var old = Disk.Child(Combine(stage, "old"), item);
             var next = Disk.Child(Combine(stage, "new"), item);
             Disk.NoLinks(target);
-            if (!Path.Exists(next) && Path.Exists(target) && (Path.Exists(old) || File.Exists(next + ".added")))
+            // Pre-0.4.3 journals kept markers next to the staged files.
+            var added = op.Added?.Contains(item, CI) ?? File.Exists(next + ".added");
+            if (!Path.Exists(next) && Path.Exists(target) && (Path.Exists(old) || added))
                 MoveItem(target, next);
             if (Path.Exists(old))
                 MoveItem(old, target);
@@ -224,19 +226,15 @@ public sealed partial class Vault : IDisposable
     private void Swap(Stage stage, Snapshot snap, string[] entries, Action commit, bool keepOld = false)
     {
         var world = WorldPath(snap.WorldId);
-        var op = new Journal(snap.WorldId, snap.Id, entries, keepOld);
+        var added = new List<string>();
         string record = Combine(stage.Path, "operation.json");
         foreach (var rel in entries)
         {
             var target = Disk.Child(world, rel);
             Disk.NoLinks(target);
-            if (!Path.Exists(target))
-            {
-                var marker = Disk.Child(Combine(stage.Path, "new"), rel) + ".added";
-                Directory.CreateDirectory(GetDirectoryName(marker)!);
-                File.WriteAllText(marker, "");
-            }
+            if (!Path.Exists(target)) added.Add(rel);
         }
+        var op = new Journal(snap.WorldId, snap.Id, entries, keepOld, [..added]);
         Disk.Write(record, op);
         try
         {

@@ -2,7 +2,7 @@
   "api": 4,
   "id": "mist-scroll",
   "name": "烟雨汀洲 · Ink Valley",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "author": "RF4 Hub Studio",
   "extends": "cabin",
   "description": "淡墨留白，朱印为记。偏爱中式山水和安静界面的玩家可以像翻册页一样查看环境、配置与进度。",

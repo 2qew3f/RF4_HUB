@@ -31,6 +31,67 @@ if (args is ["build-server-check", var serverScratch, var archivePath])
     return;
 }
 
+if (args is ["release-check", var releaseScratch, var game, var interop])
+{
+    Require(GetFileName(GetFullPath(releaseScratch)).StartsWith("hub-check-"), "仅用于独立测试库。");
+    using var v = new Vault(GetFullPath(releaseScratch));
+    Require(v.Runtime().Status == "idle" && v.State.Worlds.All(x=>x.Name == "Provision release"), "需要闲置的测试环境。");
+    var work = new Work(p => { if (p.Total == 0) Console.WriteLine(p.Stage); });
+    var b = v.State.Bases.SingleOrDefault() ?? v.ImportBase(v.Scan(GetFullPath(game),false,null,work),work,true);
+    var stock = v.State.Packages.Single(p=>p.Kind == "server");
+    var plain = new Setup(b.Id,stock.Id,"","CN","info",[]);
+    var w = v.State.Worlds.SingleOrDefault() ?? v.Create("Provision release", 0, plain, work);
+    var setup = plain with { FrameworkId=Vault.ClientIntent, ServerId=Vault.ServerIntent,
+        ClientRevision="latest", ServerRevision="latest", StockTag=stock.Version,
+        Mods=[new(Vault.ModIntent+"community.ofcm.remote-shop")] };
+    var plan = await v.PreviewInstall(setup, w.Id, GetFullPath(interop), work);
+    Require(plan.Blocks.Count==0,string.Join(";",plan.Blocks));
+    var next = await v.Provision(plan,w.Id,work);
+    Require(next.ClientRevision==next.ServerRevision && next.ClientRevision!="latest","版本未锁定");
+    if (v.Plan(next, w.Id).Client.Count + v.Plan(next, w.Id).Server.Count > 0)
+        v.Change(w.Id,next,work);
+    v.CheckWorld(w.Id,work,false);
+    try
+    {
+        var state = v.StartEnvironment(w.Id, work, false);
+        Require(state.Ready,"服务未就绪");
+        var ctrl = await v.Controller(w.Id,work.Token);
+        Console.WriteLine(ctrl.Mods);
+        Require(ctrl.Mods is { Total:1, Enabled:1 }, "未读到已部署的服务端 MOD。");
+        var pin = v.ModCertificate(w.Id);
+        using var admin = new HttpClient(new HttpClientHandler
+        {
+            UseProxy = false, AllowAutoRedirect = false, UseCookies = false,
+            ServerCertificateCustomValidationCallback = (_,cert,_,_) =>
+                cert?.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256) == pin
+        }) { Timeout = TimeSpan.FromSeconds(8) };
+        var page = await admin.GetStringAsync(Vault.ModAdminPage);
+        Require(page.Contains("/ofcm/v1/admin/status",StringComparison.Ordinal), "MOD 后台页面未就绪");
+        var sample = v.State.Package(next.Mods.Single().PackageId).Mod!.Id;
+        var endpoint = Vault.ModAdminApi + "mods/" + Uri.EscapeDataString(sample) + "/enabled";
+        using var request = new StringContent("""{"enabled":false}""", System.Text.Encoding.UTF8, "application/json");
+        using var result = await admin.PostAsync(endpoint,request);
+        result.EnsureSuccessStatusCode();
+        var updated = await v.Controller(w.Id,work.Token);
+        Console.WriteLine(updated.Mods);
+        Require(updated.Mods is { Total:1, Enabled:0 }, "后台停用状态未更新。");
+    }
+    finally
+    {
+        if (v.Runtime().WorldId==w.Id) v.StopEnvironment(w.Id,work);
+    }
+    var review = v.ReviewMods(w.Id,work);
+    Require(review.Disabled.Length == 1 && v.HasModDrift(v.State.World(w.Id)), "未能读取后台停用记录。");
+    v.ReconcileMods(w.Id,review.Stamp,"sync","",work);
+    Require(!v.State.World(w.Id).Setup.Mods.Single().Enabled && !v.ReviewMods(w.Id,work).HasChanges,
+        "后台停用变更未正确同步。");
+    v.Change(w.Id,next,work);
+    v.Change(w.Id,plain,work);
+    v.CheckWorld(w.Id,work,false);
+    Console.WriteLine("OK: matching OFCM release, sample, live MOD admin, sync, re-enable and return to stock");
+    return;
+}
+
 if (args is ["migration-check", var migrationLibrary])
 {
     MigrationChecks.Run(migrationLibrary);

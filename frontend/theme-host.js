@@ -13,11 +13,11 @@ const ThemeHost=(()=>{
   const worldPages=['world','overview','diagnose','config','editor','chooser','detail','review']
   const playerRoute=p=>FreeTheme.screens.includes(p)
   function review(args) {
-    // Use only local IDs. Preserve settings/flags of existing packages, and never
+    // Only registered package IDs and catalog keys can be proposed. Preserve settings/flags of existing packages, and never
     // accept a path, an arbitrary configuration or a client-supplied deployment plan.
     const {id,client,server,mods,name}=args
     if(!validId(id) || typeof client!=='boolean' || typeof server!=='boolean' ||
-      !Array.isArray(mods) || mods.length>256 || mods.some(x=>!x || !validId(x.id) || typeof x.enabled!=='boolean') ||
+      !Array.isArray(mods) || mods.length>200 || mods.some(x=>!x || !validId(x.id) || typeof x.enabled!=='boolean') ||
       new Set(mods.map(x=>x.id)).size!==mods.length) return false
     const w=id && world(id)
     if(id && (!w || w.archived)) return false
@@ -31,10 +31,14 @@ const ThemeHost=(()=>{
       return nativePage('config',id)
     }
     if(server && setup.keepPureServer) return false
-    if(mods.some(x=>!db.packages.some(p=>p.kind==='mod' && p.id===x.id && p.mod))) return false
-    setup.mods=mods.map(x=>({
-      ...(setup.mods.find(slot=>slot.packageId===x.id)||{packageId:x.id,settings:{}}), enabled:x.enabled
-    }))
+    if(mods.some(x=>x.id.startsWith('@mod:') ? !x.enabled || !getListing(x.id.slice(5)) :
+      !db.packages.some(p=>p.kind==='mod' && p.id===x.id && p.mod))) return false
+    const prerequisites=new Set(mods.filter(x=>x.enabled).flatMap(x=>pkg(x.id).mod.dependencies).map(id=>id.toLowerCase()))
+    setup.mods=mods.map(x=>{
+      const existing=setup.mods.find(slot=>slot.packageId===x.id)
+      const auto=x.automatic===true && prerequisites.has(pkg(x.id).mod.id.toLowerCase())
+      return {...(existing||{packageId:x.id,settings:{}}),enabled:x.enabled,automatic:existing?.automatic ?? auto}
+    })
     if(!id && args.stock) {
       const stock = serverChoices(game.version).find(p=>p.kind==='server' && p.version===args.stock)
       if(!stock) return false
@@ -57,6 +61,7 @@ const ThemeHost=(()=>{
     return previewSetup()
   }
   function primary(w,c) {
+    if(needsModReview(w)) return actions.reviewMods(w.id)
     const label=environmentButtons[c.primary]
     if(!label) return false
     const id=w.id
@@ -81,6 +86,9 @@ const ThemeHost=(()=>{
       case 'review': return review(a)
       case 'importMod': return actions.pickMod()
       case 'refreshBuilds': return confirm(tr('检查增强版本'),'OFCM · GitHub',()=>actions.refreshBuilds('1'))
+      case 'prepareBuild':
+        if(!['client','server'].includes(a.side) || !model.ofcm.builds?.some(r=>r.commit===a.revision)) return false
+        return actions.prepareRevision(a.side,a.revision)
       case 'refreshMods': return confirm(tr('刷新名录'),tr('探索社区'),actions.refreshCommunity)
       case 'add': return actions.scan()
       case 'existing': return actions.existing()
@@ -121,6 +129,7 @@ const ThemeHost=(()=>{
       case 'verify': return actions.verify(id)
       case 'remove': return actions.deleteWorld(id)
       case 'admin': return c.panel?actions.controller(id):false
+      case 'reviewMods': return !c.current && mode(w.setup)>=2 ? actions.reviewMods(id) : false
       case 'backup': return model.saveIds.includes(id) && !c.current ?
         confirm(tr('创建备份'),w.name,()=>actions.backup(id)):false
       default: return false

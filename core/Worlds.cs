@@ -271,7 +271,7 @@ public sealed partial class Vault
         var srv = State.Package(setup.ServerId);
         var enhanced = srv.Kind == "enhanced";
         CheckPlan(setup);
-        Require(!HasModDrift(w), "后台 MOD 已变化，请先在环境配置中核对。");
+        Require(!enhanced || !InspectMods(w,work).HasChanges, "后台 MOD 已变化，请先在环境配置中核对。");
         Require(File.Exists(Configuration.GameExe(root)) && File.Exists(Combine(server, "config.yaml")),
             "客户端或服务端不完整，请从资料库重建副本。");
         CheckDataRoot(server);
@@ -316,16 +316,13 @@ public sealed partial class Vault
         foreach (var slot in setup.Mods.Where(x => x.Enabled))
         {
             var mod = State.Package(slot.PackageId).Mod!;
-            foreach (var side in new[] { mod.Client ? "client/Mods/OFCM" : null, mod.Server ? "server/ofcm-mods" : null })
-            {
-                if (side == null)
-                    continue;
-                var folder = Disk.Child(root, side + "/" + mod.Id);
-                ValidateManifest(State.Package(slot.PackageId), slot, folder);
-                VerifyFiles(mod.ClientBundle ? client : folder, Index("packages", slot.PackageId).Where(x => x.Path != (mod.ClientBundle ? BundleRoot(mod)+"/mod.json" : "mod.json") && (deep ||
-                    x.Path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || x.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)))
-                    .ToList(), work, "检查 Mod");
-            }
+            // InspectMods checks the entire server package, including scripts and data.
+            if (!mod.Client) continue;
+            var folder = Disk.Child(root, "client/Mods/OFCM/" + mod.Id);
+            ValidateManifest(State.Package(slot.PackageId), slot, folder);
+            VerifyFiles(mod.ClientBundle ? client : folder, Index("packages", slot.PackageId).Where(x => x.Path != (mod.ClientBundle ? BundleRoot(mod)+"/mod.json" : "mod.json") && (deep ||
+                x.Path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || x.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)))
+                .ToList(), work, "检查 Mod");
         }
         if (deep)
         {

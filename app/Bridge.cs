@@ -187,7 +187,7 @@ internal sealed partial class HubForm
                     else
                     {
                         adminWindow?.Close();
-                        adminWindow = new AdminWindow(vault.State.World(id), () => vault.Focus(id), modAdmin ? vault.ModCertificate(id) : null);
+                        adminWindow = new AdminWindow(vault.State.World(id), () => vault.Focus(id), modAdmin ? vault.ModCertificate(id) : null, UiText);
                         adminWindow.Show(this);
                     }
                     Result(true);

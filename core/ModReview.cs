@@ -75,7 +75,12 @@ public sealed partial class Vault
     {
         var w = State.World(id);
         EnsureOffline(id);
-        var folder = Disk.Child(WorldPath(id), ModRoot);
+        return InspectMods(w, work);
+    }
+
+    private ModReview InspectMods(World w, Work work)
+    {
+        var folder = Disk.Child(WorldPath(w.Id), ModRoot);
         var selected = ServerSlots(w);
         var dirs = ModFolders(folder).Order(CI).ToArray();
         var disabled = DisabledIds(folder).Distinct(CI).Order(CI).ToArray();

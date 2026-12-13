@@ -2,7 +2,7 @@
   "api": 4,
   "id": "moonwake",
   "name": "月下静航 · Moonwake",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "author": "RF4 Hub Studio",
   "extends": "lake",
   "description": "为深夜长时间使用设计。低亮度靛蓝、月光和柔和的细线分区，让操作与记录容易分辨。",

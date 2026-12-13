@@ -2,7 +2,7 @@
   "api": 4,
   "id": "lake-express",
   "name": "湖畔站 · Lake Express",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "author": "RF4 Hub Studio",
   "extends": "morning",
   "description": "复古车票与站台时刻表。多环境玩家可以在首页选站，去票夹查找每一次备份。",

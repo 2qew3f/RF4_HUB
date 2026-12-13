@@ -28,6 +28,7 @@ Object.assign(actions, {
     )
   },
   admin: id => post('admin', { id }),
+  modAdmin: id => post('modAdmin', { id }),
   focus: id => post('focus', { id }),
   controller: id =>
     run('controller', { id }, info => {
@@ -67,6 +68,10 @@ Object.assign(actions, {
           plain(tr('刷新状态'), 'controller', id, 'refresh') +
           '</div>' +
           (details || hint(tr('控制中心正在读取服务列表。'))) +
+          (info.mods ? panel(tr('服务端 MOD') + '　' + tag(info.mods.enabled + ' / ' + info.mods.total,'neutral'),
+            (info.mods.restartRequired ? tr('重启服务后生效') : tr('已启用') + ' ' + info.mods.enabled) +
+            (info.mods.warnings ? ' · ' + tr('警告') + ' ' + info.mods.warnings : ''),
+            button(tr('MOD 后台'),'modAdmin',id,'','external')) : '') +
           detailBox(
             tr('连接信息'),
             group(

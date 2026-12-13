@@ -2,7 +2,7 @@
   "api": 4,
   "id": "neon-tide",
   "name": "霓虹潮汐 · Neon Tide",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "author": "RF4 Hub Studio",
   "extends": "lake",
   "description": "夜间控制台。适合频繁检查 MOD 和运行状态的玩家，横向仪表和高对比度操作区方便扫读。",

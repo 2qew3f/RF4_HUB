@@ -11,7 +11,8 @@ internal sealed partial class AdminWindow : Form
 {
     private const string Address = "http://127.0.0.1:9500/admin/";
     private readonly WebView2 browser = new() { Dock = DockStyle.Fill, AllowExternalDrop = false };
-    private readonly ToolStripLabel status = new("正在打开社区后台…");
+    private readonly ToolStripLabel status = new();
+    private readonly Func<string,string,string,string,string> ui;
     internal string WorldId
     {
         get;
@@ -20,21 +21,27 @@ internal sealed partial class AdminWindow : Form
     private readonly Action? openControlCenter;
     private readonly string? certificate;
     internal bool IsMod => certificate != null;
-    internal AdminWindow(World world, Action? focus = null, string? pin = null)
+    internal AdminWindow(World world, Action? focus = null, string? pin = null,
+        Func<string,string,string,string,string>? localize = null)
     {
         certificate = pin;
-        if (IsMod) status.Text = "正在打开 MOD 后台…";
+        ui = localize ?? ((zh, _, _, _) => zh);
+        status.Text = IsMod
+            ? ui("正在打开 MOD 后台…", "Opening MOD admin…", "Ouverture du panneau MOD…", "Открытие панели модов…")
+            : ui("正在打开社区后台…", "Opening admin…", "Ouverture du panneau…", "Открытие панели управления…");
         openControlCenter = focus;
         WorldId = world.Id;
-        Text = world.Name + (IsMod ? "   ·   MOD 管理" : "   ·   服务端管理") + "   /   RF4 Hub";
+        Text = world.Name + "   ·   " + (IsMod
+            ? ui("MOD 管理", "MOD admin", "Gestion des MOD", "Управление модами")
+            : ui("服务端管理", "Server admin", "Gestion du serveur", "Управление сервером")) + "   /   RF4 Hub";
         StartPosition = FormStartPosition.CenterParent;
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         MinimumSize = new Size(760, 530);
         Size = new Size(LogicalToDeviceUnits(1440), LogicalToDeviceUnits(930));
         BackColor = Color.FromArgb(22, 42, 51);
         var bar = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, Padding = new Padding(8, 4, 8, 4) };
-        bar.Items.Add("刷新", null, (_, _) => browser.CoreWebView2?.Reload());
-        bar.Items.Add("控制中心", null, (_, _) => OpenPanel());
+        bar.Items.Add(ui("刷新", "Reload", "Actualiser", "Обновить"), null, (_, _) => browser.CoreWebView2?.Reload());
+        bar.Items.Add(ui("控制中心", "Control center", "Centre de contrôle", "Центр управления"), null, (_, _) => OpenPanel());
         bar.Items.Add(status);
         Controls.Add(browser);
         Controls.Add(bar);
@@ -43,7 +50,7 @@ internal sealed partial class AdminWindow : Form
     private void OpenPanel()
     {
         try { openControlCenter?.Invoke(); }
-        catch (Exception) { status.Text = "控制中心暂时无法打开。"; }
+        catch (Exception) { status.Text = ui("控制中心暂时无法打开。", "Control center unavailable.", "Centre de contrôle indisponible.", "Центр управления недоступен."); }
     }
 
     private static bool LocalPage(string uri) =>
@@ -102,7 +109,14 @@ internal sealed partial class AdminWindow : Form
             web.FrameNavigationStarting += (_, args) => args.Cancel = true;
             web.PermissionRequested += (_, args) => args.State = CoreWebView2PermissionState.Deny;
             web.NavigationCompleted += (_, args) =>
-                status.Text = args.IsSuccess ? (IsMod ? "MOD 管理 · 修改后请停服并在 Hub 核对搭配" : "社区管理后台") : "后台连接失败，请检查服务状态。";
+                status.Text = !args.IsSuccess
+                    ? ui("后台连接失败，请检查服务状态。", "Connection failed. Check service status.",
+                        "Échec de connexion. Vérifiez les services.", "Нет связи. Проверьте состояние служб.")
+                    : IsMod
+                        ? ui("MOD 管理 · 修改后请停服并在 Hub 核对搭配", "After editing, stop the server and review MODs in Hub.",
+                            "Après modification, arrêtez le serveur et vérifiez les MOD dans Hub.",
+                            "После изменений остановите сервер и сверьте моды в Hub.")
+                        : ui("社区管理后台", "Community admin", "Administration communautaire", "Панель сообщества");
             web.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
             web.WebResourceRequested += (_, args) =>
             {
@@ -124,7 +138,8 @@ internal sealed partial class AdminWindow : Form
         catch (Exception)
         {
             if (!IsDisposed)
-                status.Text = "独立窗口启动失败，请从 Hub 打开原版控制中心。";
+                status.Text = ui("窗口打开失败，请在 Hub 检查服务状态。", "Cannot open window. Check services in Hub.",
+                "Ouverture impossible. Vérifiez les services dans Hub.", "Не удалось открыть окно. Проверьте службы в Hub.");
         }
     }
 

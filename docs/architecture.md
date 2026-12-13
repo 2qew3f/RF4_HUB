@@ -95,9 +95,9 @@ Hub 使用 Windows Forms + WebView2，本机核心使用 .NET 10。页面、插�
 
 社区正式版按发布记录、游戏适配版本、文件长度及 SHA-256 收录。首次使用的离线参考位于 [stable.json](../catalog/servers/stable.json)。下载中断保留 .part，若上游拒绝 Range 则重新获取。新版本可并存，现有环境继续引用原有摘要。
 
-[兼容清单](../integrations/Revisions.cs) 从 OFCM 提交历史读取上游锁文件与 API 版本，按游戏、编译工具和接口过滤。内置回退版本见 Build.cs。首次预览解析 latest，确认时只使用预览锁定的提交。两端独立记录来源；本地构建按类型、游戏、版本和完整提交号复用。清单更新不改环境。
+[版本清单](../integrations/Revisions.cs) 优先读取 [OFCM 发布包](../integrations/OfcmRelease.cs)，按上游锁文件检查服务端、游戏、Go 与接口版本。正式版按版本号降序排列，之后是滚动预览和用户查询的源码提交。首次预览把 `latest` 解析到具体提交，两端可以共用一个提交或单独锁定。更新清单保留旧记录，已下架的预览版依靠已安装组件或校验通过的本机缓存。
 
-[客户端](../integrations/ClientBuild.cs) 从本地运行库或互操作目录准备引用，用随 Hub 发布的 Roslyn 编译三个 OFCM 程序集。[预检与编译](../integrations/OfcmInventory.cs) 共用必需引用清单，先读程序集元数据并核对名称。仅提供互操作文件时，预检通过后才下载并校验 BepInEx 运行库。服务端按 [OFCM Overlay](https://github.com/OpenFisherCommunity/OFCM/blob/main/docs/SERVER_OVERLAY.md) 锁定的模拟器提交核对补丁、执行上游 Go 测试并编译。元数据匹配不代表已实测每个提交。
+[客户端](../integrations/ClientBuild.cs) 校验官方 Client ZIP 的长度、SHA-256 和内部清单，结合匹配的本机 interop 生成可复用组件。只有选源码时才用 Roslyn 编译插件。[服务端](../integrations/Build.cs) 校验 ServerOverlay ZIP，检出补丁锁定的模拟器提交，预检并应用补丁，再运行完整的 Go 测试和编译。已安装组件按类型、游戏、版本和完整提交号复用。
 
 1. 先排除已有游戏及端口冲突。核对当前环境的受管程序和本地回环地址。
 2. OFCL 的 launcher.exe 使用本环境 config.yaml 启动服务控制中心。等同一环境下的 gameserver 和 gateway 就绪，再交给随包的 join.exe。该登录器优先读取自己旁边的 join.json，Hub 在交接前绑定对应的游戏路径、本机连接和匹配的社区配置。
@@ -113,6 +113,10 @@ Hub 使用 Windows Forms + WebView2，本机核心使用 .NET 10。页面、插�
 客户端由 FrameworkId 决定，服务端由 ServerId 指向的包类型决定。KeepPureServer 是环境与搭配方案中的显式约束。切换仅在本地环境停服后提交；前端预览影响范围，Plan 复核锁定、版本及依赖。切换服务端限同一发行版本，复用或构建独立组件包，仅替换受管程序和配置；保留证书、账号、数据目录。Change 在交换日志的事务内复核新布局，失败回滚。
 
 随附名录来自 [社区索引](https://github.com/OpenFisherCommunity/OFCM/blob/main/community-mods/mods.json)，保留项目标识、作者与版本并简写介绍。刷新由用户发起。[发布包适配](../integrations/ModCatalog.cs) 限定作者仓库的发行附件并校验摘要、版本与标识。[组合包](../core/ModBundles.cs) 仅支持单个客户端清单及独立插件、工具子目录，检查路径归属和冲突。
+
+[前置解析](../core/ModDependencies.cs) 在暂存区读取已经校验的社区包。按 `dependencies` 递归查找已选、兼容本地包和社区候选，多个候选要求手选。`loadAfter` 只排列已选项。确认前展示补齐项、加载顺序和阻断原因，写入前再核对包摘要和实际清单。
+
+[MOD 后台](../integrations/ModAdmin.cs) 与原版后台使用独立入口。Hub 按环境核对本机证书，只向界面传数量、警告数和重启标记。停服后[核对](../core/ModReview.cs)服务端文件、清单及停用记录；同步会停用依赖方。恢复搭配时保留旧文件、信任名单和隔离区。
 
 ## 确认后准备
 

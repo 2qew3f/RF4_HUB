@@ -54,6 +54,22 @@ const icons = {
   flag:'M5 22V3q3-2 7 0t8 0v10q-4 2-8 0t-7 0',
 }
 const dictionary={
+"已下架":{"en":"Archived","fr":"Retirée","ru":"Снята с публикации"},
+"预览版":{"en":"Preview","fr":"Préversion","ru":"Предварительная"},
+"正式版":{"en":"Stable","fr":"Stable","ru":"Стабильная"},
+"源码":{"en":"Source","fr":"Sources","ru":"Исходники"},
+"双端增强版本":{"en":"Client and server","fr":"Client et serveur","ru":"Клиент и сервер"},
+"统一版本":{"en":"Use one version","fr":"Version commune","ru":"Одна версия"},
+"分别选择":{"en":"Choose separately","fr":"Choisir séparément","ru":"Выбрать отдельно"},
+"安装客户端":{"en":"Install client","fr":"Installer le client","ru":"Установить клиент"},
+"构建客户端":{"en":"Build client","fr":"Compiler le client","ru":"Собрать клиент"},
+"构建服务端":{"en":"Build server","fr":"Compiler le serveur","ru":"Собрать сервер"},
+"补丁":{"en":"Patch","fr":"Correctif","ru":"Патч"},
+"前置 MOD":{"en":"Dependency","fr":"Dépendance","ru":"Зависимость"},
+"排序参考":{"en":"Load after","fr":"Charger après","ru":"Загружать после"},
+"预览会缓存所选 MOD，读取清单后再确认安装。":{"en":"Preview caches the selected MODs and checks their manifests before you confirm installation.","fr":"L’aperçu met les MOD en cache et vérifie leurs manifestes avant la confirmation.","ru":"При проверке Hub кеширует выбранные моды и читает манифесты до подтверждения установки."},
+"待核对 MOD":{"en":"Review MODs","fr":"MOD à vérifier","ru":"Проверить моды"},
+"核对后台 MOD":{"en":"Compare server MODs","fr":"Comparer les MOD du serveur","ru":"Сверить моды сервера"},
 "最新兼容版本":{"en":"Latest compatible","fr":"Dernière compatible","ru":"Последняя совместимая"},
 "客户端增强版本":{"en":"Client revision","fr":"Révision du client","ru":"Сборка клиента"},
 "服务端增强版本":{"en":"Server revision","fr":"Révision du serveur","ru":"Сборка сервера"},
@@ -300,8 +316,8 @@ const when=(s,clock=false)=>{
   return date+(clock?' '+pad(d.getHours())+':'+pad(d.getMinutes()):'')
 }
 const edition=w=>t(w?.client ? w.server?'双端增强':'客户端增强' : w?.server?'服务端增强':'纯净版')
-const label=w=>t(primary[w?.primary]||'检查环境')
-const stateText=w=>t(status[w?.status]||'本地单机')
+const label=w=>w?.modDrift&&!w.current?t('核对后台 MOD'):t(primary[w?.primary]||'检查环境')
+const stateText=w=>w?.modDrift&&!w.current?t('待核对 MOD'):t(status[w?.status]||'本地单机')
 const modSide=m=>t(m?.server ? m.client?'双端':'服务端':'客户端')
 const btn=(act,k,text='',icon='',c='',titleText='')=>tap(act,k,(icon?ico(icon):'')+
   (text?`<span>${E(t(text))}</span>`:''),'btn '+c+(text?'':' square'),titleText?t(titleText):'')
@@ -329,52 +345,101 @@ const idName=id=>state.worlds.find(x=>x.id===id)?.name||'RF4 Hub'
 const recent=(count=3)=>`<section class="log"><div class="cap"><h3>${t('最近动态')}</h3>${goto('history','全部记录','arrow','quiet')}</div>${state.events.slice(0,count).map(e=>tap('event',e.worldId,
  ico(({create:'plus',apply:'prefs',backup:'saves'})[e.task]||'history')+`<strong>${eventTitle(e)}</strong><span>${E(idName(e.worldId))}</span><time>${when(e.when,true)}</time>`)).join('') || `<small>${t('暂无记录')}</small>`}</section>`
 const space=()=>tap('go','space',ico('disk')+`<span>${t('可用空间')}</span><b>${measure(state.available)}</b>`,'disk',t('可用空间')+' '+measure(state.available))
+const releaseTitle = r => t(r.archived?'已下架':r.channel==='stable'?'正式版':r.channel==='preview'?'预览版':'源码')+
+  ' · '+(r.tag?.replace(/^preview-/,'')||r.commit.slice(0,8))
+const releaseRef = key => {
+  const r=state.builds?.find(x=>x.commit===key)
+  return key==='latest'?t('最新兼容版本'):r?releaseTitle(r):(key||'').slice(0,8)
+}
 const versionFields=()=>{
   const stock=draft.stock
-  const field=(title,attr,items,value)=>`<label class="field">${t(title)}<select data-revision="${attr}">${items.map(([k,x])=>`<option value="${E(k)}"${k===value?' selected':''}>${E(x)}</option>`).join('')}</select></label>`
-  const controls=['client','server'].map(side=>{
-    if(!draft[side]) return ''
-    const key=side+'Revision'
+  const field=(title,attr,items,value)=>'<label class="field">'+t(title)+'<select data-revision="'+attr+'">'+
+    items.map(([k,x])=>'<option value="'+E(k)+'"'+(k===value?' selected':'')+'>'+E(x)+'</option>').join('')+'</select></label>'
+  const suitable=(r,side)=>r[side+'Available']!==false && (side==='client'||r.stock===stock)
+  const paired=draft.client && draft.server && !draft.separate && draft.clientRevision===draft.serverRevision &&
+    (draft.clientRevision==='latest' || state.builds.some(r=>r.commit===draft.clientRevision && suitable(r,'server') && suitable(r,'client')))
+  const controls=(paired?['paired']:['client','server']).map(side=>{
+    if(!draft[side]&&!paired) return ''
+    const key=side+'Revision', current=paired?draft.serverRevision:draft[key]
     const list=[['latest',t('最新兼容版本')]]
+    const sides=paired?['server','client']:[side]
     for(const r of state.builds||[]){
-      if(side==='server' && r.stock!==stock) continue
-      const ready=state.components.some(c=>c.kind===(side==='client'?'framework':'enhanced')&&c.revision===r.commit)
-      list.push([r.commit,(ready?'✓ ':'')+r.commit.slice(0,8)+' · '+r.date])
+      if(!sides.every(k=>suitable(r,k)) && r.commit!==current) continue
+      const ready=sides.every(k=>state.components.some(c=>c.kind===(k==='client'?'framework':'enhanced')&&c.revision===r.commit))
+      list.push([r.commit,(ready?'✓ ':'')+releaseTitle(r)+(r.date?' · '+r.date:'')])
     }
-    for(const c of state.components){
+    if(!paired) for(const c of state.components){
       if(c.kind!==(side==='client'?'framework':'enhanced') || !c.revision || list.some(([k])=>k===c.revision) ||
         side==='server' && c.version.split('+')[0]!==stock) continue
       list.push([c.revision,'✓ '+c.version+' · '+c.revision.slice(0,8)])
     }
-    return field(side==='client'?'客户端增强版本':'服务端增强版本',key,list,draft[key])
+    return field(paired?'双端增强版本':side==='client'?'客户端增强版本':'服务端增强版本',key,list,current)
   }).join('')
-  const service=!draft.id && state.services?.length?field('服务端','stock',state.services.map(x=>[x,x]),stock):''
-  return service||controls?`<div class="buildFields">${service+controls}${controls?btn('refreshBuilds','','检查增强版本','refresh','quiet'):''}</div>`:''
+  const service=!draft.id && state.services?.length>1?field('服务端','stock',state.services.map(x=>[x,x]),stock):''
+  const pairToggle=draft.client && draft.server?btn('linkVersions',paired?'split':'link',paired?'分别选择':'统一版本','','quiet'):''
+  const rec=state.builds.find(r=>(!draft.server||suitable(r,'server'))&&(!draft.client||suitable(r,'client')))
+  const latest=['client','server'].some(side=>draft[side]&&draft[side+'Revision']==='latest')
+  return service||controls?'<section class="releases"><div class="buildFields">'+service+controls+'</div>'+
+    (controls?'<div class="bar"><small>'+E(latest&&rec?releaseTitle(rec):stock)+'</small>'+pairToggle+
+      btn('refreshBuilds','','检查增强版本','refresh','quiet')+'</div>':'')+'</section>':''
 }
 const initDraft=(w=null)=>({
   clientRevision:w?.clientRevision||'latest',serverRevision:w?.serverRevision||'latest',
   stock:w?.service?.split('+')[0]||state.services?.[0]||'',
   id:w?.id||'',name:w?.name||t('我的湖畔'),client:!!w?.client,server:!!w?.server,mods:w?w.mods.map(x=>({...x})):[]
 })
-function choose(id) {
-  const m=state.mods.find(x=>x.key===id)
+const modFor=id=>state.mods.find(x=>x.key===id)||state.community.find(x=>x.key===id)
+function disableDependents(ids){
+  const off=new Set(ids)
+  let more=true
+  while(more){
+    more=false
+    for(const slot of draft.mods){
+      const m=modFor(slot.id)
+      if(slot.enabled && m && (off.has(m.id)||m.dependencies?.some(id=>off.has(id)))){
+        off.add(m.id)
+        slot.enabled=false
+        more=true
+      }
+    }
+  }
+  draft.mods=draft.mods.filter(slot=>slot.enabled||!slot.id.startsWith('@mod:'))
+}
+function choose(id){
+  const m=modFor(id)
   if(!m) return
-  const slot=draft.mods.find(x=>x.id===id)
-  if(slot?.enabled) slot.enabled=false
-  else {
-    if(!slot) draft.mods.push({id,enabled:true})
-    else slot.enabled=true
+  const current=draft.mods.find(x=>x.id===id)
+  if(current?.enabled) return disableDependents([m.id])
+  const seen=new Set()
+  const include=(m,auto)=>{
+    if(seen.has(m.id)) return
+    seen.add(m.id)
+    draft.mods=draft.mods.filter(x=>x.id===m.key||modFor(x.id)?.id!==m.id)
+    const slot=draft.mods.find(x=>x.id===m.key)
+    if(!slot) draft.mods.push({id:m.key,enabled:true,automatic:auto})
+    else {slot.enabled=true;if(!auto)slot.automatic=false}
     if(m.client) draft.client=true
     if(m.server) draft.server=true
+    for(const dep of m.dependencies||[]){
+      const known=draft.mods.map(x=>modFor(x.id)).find(x=>x?.id===dep)
+      const game=view.w?.game||state.games.find(x=>x.ready)?.version
+      const matches=state.mods.filter(x=>x.id===dep&&!x.nativePatch&&(!state.modApi||x.api===state.modApi)&&
+        (!game||!x.game||x.game==='*'||x.game===game))
+      const next=known||(matches.length===1?matches[0]:null)
+      if(next) include(next,true)
+    }
+  }
+  const previous=JSON.parse(JSON.stringify(draft))
+  include(m,false)
+  if(draft.server && draft.id && view.w?.locked){
+    draft=previous
+    notify('纯净版服务端已锁定')
   }
 }
 function disable(side) {
   draft[side]=!draft[side]
-  if(!draft[side]) for(const m of draft.mods)
-    if(state.mods.find(x=>m.id===x.key)?.[side]) m.enabled=false
+  if(!draft[side]) disableDependents(draft.mods.map(x=>modFor(x.id)).filter(x=>x?.[side]).map(x=>x.id))
 }
-
-const modFor=id=>state.mods.find(x=>x.key===id)
 const link=(p,id,label,icon,c)=>btn(p,id,label,icon,c)
 const records=(v)=>{
   const {w,s,worlds,p}=v
@@ -405,7 +470,9 @@ const records=(v)=>{
     if(!m) return
     const slot=draft.mods.find(x=>x.id===m.key)
     const selected=!!slot?.enabled
-    show('mods',m.name,modSide(m)+' · '+m.version,t(selected?'已启用':slot?'已停用':'未添加'),m.description,
+    const requirements=m.dependencies?.length ? t('前置 MOD')+' · '+m.dependencies.join(', ') : ''
+    show('mods',m.name,modSide(m)+' · '+m.version,t(selected?slot.automatic?'前置 MOD':'已启用':slot?'已停用':'未添加'),
+      [requirements,m.description].filter(Boolean).join(' · '),
       btn('info',m.key,'详情','','quiet')+btn('toggle',m.key,selected?'停用':'启用',selected?'check':'plus',selected?'chosen':'')+
       (slot?btn('drop',m.key,'','minus','danger','移除'):''),'toggle',m.key,selected?'active':'')
   }
@@ -481,22 +548,28 @@ const records=(v)=>{
         notice('所需组件会在确认后准备。')+
         (p==='review'?setupNav():bar(goto('review','检查并预览','arrow','primary'))))
       if(!creation && p==='config') tools=selectWorld()+btn('configure',draft.id,'高级设置','prefs')
+      if(p==='config'&&original?.server&&!original.current)
+        tools+=btn('checkMods',draft.id,'核对后台 MOD','refresh',original.modDrift?'primary':'quiet')
       if(p==='chooser') {
         tools=goto(back,'完成选择','check','primary')
-        tabs=options('filter',[['all','本地储备',s.mods.length],['enabled','已启用',n],['client','客户端'],['server','服务端']])
+        tabs=options('filter',[['all','本地储备',s.mods.length],['community','探索社区',s.community.length],['enabled','已启用',n],['client','客户端'],['server','服务端']])
         search=true
-        for(const m of s.mods) {
-          if(local.filter==='all'||local.filter==='enabled'&&draft.mods.some(x=>x.id===m.key&&x.enabled)||
+        if(local.filter==='community') {
+          for(const m of s.community) pickMod(s.mods.find(x=>x.id===m.id&&x.version===m.version)||m)
+          after=notice('预览会缓存所选 MOD，读取清单后再确认安装。')
+        }
+        for(const m of [...s.mods,...s.community.filter(x=>draft.mods.some(k=>k.id===x.key))]) {
+          if(local.filter==='all'&&!m.key.startsWith('@mod:')||local.filter==='enabled'&&draft.mods.some(x=>x.id===m.key&&x.enabled)||
             ['client','server'].includes(local.filter)&&m[local.filter]) pickMod(m)
         }
-        if(!s.mods.length) after=bar(goto('mods','浏览 MOD','mods')+btn('importMod','','导入本地包','plus'))
+        if(!s.mods.length && local.filter!=='community') after=bar(btn('filter','community','探索社区','mods')+btn('importMod','','导入本地包','plus'))
         empty=t(s.mods.length?'暂无匹配结果':'先到 MOD 中心下载或导入本地包。')
       } else if(p==='review'){
         tools=btn('returnDraft','','返回修改','left')
         const kind=on=>t(on?'MOD 增强版':'纯净版')
         for(const key of ['client','server']) show(key==='server'?'server':'layout',t(key==='client'?'客户端':'服务端'),
-          original?kind(original[key]):t('新建环境'),kind(draft[key])+(draft[key]?' · '+(draft[key+'Revision']==='latest'?t('最新兼容版本'):draft[key+'Revision'].slice(0,8)):''),'', '', 'returnDraft','',
-          original?.[key]===draft[key]?'':'active')
+          original?kind(original[key]):t('新建环境'),kind(draft[key])+(draft[key]?' · '+releaseRef(draft[key+'Revision']):''),'', '', 'returnDraft','',
+          original?.[key]===draft[key] && original?.[key+'Revision']===draft[key+'Revision']?'':'active')
         const all=new Set([...(original?.mods||[]),...draft.mods].map(x=>x.id))
         for(const key of all) {
           const prev=original?.mods.find(x=>x.id===key)
@@ -550,6 +623,9 @@ const records=(v)=>{
             lastModPage==='chooser'||lastModPage==='config'||lastModPage==='editor'?
               btn('backMod','','返回选择','back'):obtained(m)?badge(t('已获取')):btn('getMod',m.id,'获取','download','primary'))
           const local=localPack(m)
+          const source=local||m
+          if(source.dependencies?.length) show('mods',t('前置 MOD'),source.dependencies.join(', '))
+          if(source.loadAfter?.length) show('history',t('排序参考'),source.loadAfter.join(', '))
           if(local) {
             for(const x of worlds.filter(x=>x.mods.some(slot=>slot.id===local.key)))
               show('worlds',x.name,edition(x),amount(x)+' MOD','','','config',x.id)
@@ -616,6 +692,19 @@ const records=(v)=>{
         show('mods',t('本地储备'),s.mods.length+' MOD',measure(s.mods.reduce((a,b)=>a+b.bytes,0)),'','','go','mods')
         aside=pane(notice('文件大小包含共享资源，不能直接相加。')+bar(goto('storage')))
       } else {
+        if(p==='framework') {
+          tools=btn('refreshBuilds','','检查增强版本','refresh')+host(p,'管理')
+          for(const r of s.builds||[]){
+            const client=s.components.some(x=>x.kind==='framework'&&x.revision===r.commit)
+            const server=s.components.some(x=>x.kind==='enhanced'&&x.revision===r.commit)
+            const options=(client?badge('✓ '+t('客户端')):r.clientAvailable===false?'':btn('prepareClient',r.commit,r.channel==='source'?'构建客户端':'安装客户端','download'))+
+              (server?badge('✓ '+t('服务端')):r.serverAvailable===false?'':btn('prepareServer',r.commit,'构建服务端','server'))
+            show('mods',releaseTitle(r),'RF4 '+r.game+' · '+t('服务端')+' '+r.stock, r.date,
+              ['API '+r.api,r.clientBytes?t('客户端')+' '+measure(r.clientBytes):'',r.overlayBytes?t('补丁')+' '+measure(r.overlayBytes):''].filter(Boolean).join(' · '),
+              options,'','',r.archived?'':'active')
+          }
+          after=notice('所需组件会在确认后准备。')
+        }
         for(const x of s.components.filter(x=>p==='framework'?x.kind!=='server':x.kind!=='framework'))
           show(x.kind==='framework'?'mods':'server',t(x.kind==='framework'?'客户端':x.kind==='server'?'纯净版':'服务端增强'),
             x.version+(x.kind==='server'?'':' · '+(x.revision||'').slice(0,8)),measure(x.bytes),'RF4 '+x.game,host(p,'详情'))
@@ -720,7 +809,18 @@ const actions={
     choose(key)
     render()
   },
-  drop:key=>{draft.mods=draft.mods.filter(x=>x.id!==key);render()},
+  drop:key=>{disableDependents([modFor(key)?.id]);draft.mods=draft.mods.filter(x=>x.id!==key);render()},
+  checkMods:id=>hub.environment.checkMods(id),
+  prepareClient:revision=>hub.library.prepare(revision,'client'),
+  prepareServer:revision=>hub.library.prepare(revision,'server'),
+  linkVersions:key=>{
+    draft.separate=key==='split'
+    if(!draft.separate){
+      const locked=state.builds.find(r=>r.commit===draft.serverRevision&&r.clientAvailable!==false)
+      draft.serverRevision=draft.clientRevision=locked?locked.commit:'latest'
+    }
+    render()
+  },
   info:key=>{lastModPage=state.page;chosenMod=modFor(key);return go('detail')},
   listing:id=>{lastModPage='mods';chosenMod=state.community.find(x=>x.id===id);return go('detail')},
   backMod:()=>go(lastModPage||'mods'),
@@ -830,8 +930,10 @@ function mount(design) {
   document.addEventListener('change',e=>{
     const target=e.target
     if(target.dataset.revision && draft){
-      draft[target.dataset.revision]=target.value
-      if(target.dataset.revision==='stock') draft.serverRevision='latest'
+      const field=target.dataset.revision
+      if(field==='pairedRevision') draft.clientRevision=draft.serverRevision=target.value
+      else draft[field]=target.value
+      if(field==='stock') draft.serverRevision='latest'
       render()
     }
     if(target.dataset.change)act(target.dataset.change,target.value)

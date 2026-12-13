@@ -6,7 +6,7 @@
 
 [使用指南](docs/guide.md) · [参与维护](CONTRIBUTING.md) · [项目结构](docs/architecture.md) · [制作主题](docs/free-themes.md) · [发布检查](docs/acceptance.md)
 
-**[下载便携版](https://github.com/OpenFisherCommunity/RF4_HUB/releases)** · [0.4.2 更新内容与旧版升级步骤](docs/releases/0.4.2.md)
+**[下载便携版](https://github.com/OpenFisherCommunity/RF4_HUB/releases)** · [0.4.3 更新内容与升级步骤](docs/releases/0.4.3.md)
 
 ## 第一次游玩
 
@@ -22,7 +22,7 @@
 
 | 想做什么 | 去哪里 |
 | --- | --- |
-| 保存或尝试 MOD | 在「MOD 中心」下载，在「我的环境 → 环境配置」启用。客户端和服务端可分别切换增强版。 |
+| 保存或尝试 MOD | 在「环境配置」选版本和 MOD，预览前置后一并安装。也可以先在「MOD 中心」下载收藏。 |
 | 换环境继续玩 | 在「存档与备份」选择迁移。默认按角色迁入，整服替换和新建副本需另选。 |
 | 节省磁盘空间 | 在「资料库」查看共享资源和备份占用。同一 NTFS 卷可按提示链接原目录。 |
 | 更换语言或配色 | 右上角切换中文、English、Français、Русский；「设置与帮助」提供七套普通主题和十套[自由主题](docs/theme-review.md)。 |

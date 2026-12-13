@@ -330,6 +330,7 @@ if (args.Length > 0 && args[0] == "packages")
 {
     using var v = new Vault(GetFullPath(args[1]));
     var work = new Work();
+    OfcmInventory.Preview(GetFullPath(args[2]), "4.0.25034");
     var framework = v.ImportFramework(GetFullPath(args[2]), work);
     var mod = v.ImportMod(GetFullPath(args[3]), work);
     Require(framework.Kind == "framework" && mod.Mod is { Client: true, Server: false }, "包识别失败");

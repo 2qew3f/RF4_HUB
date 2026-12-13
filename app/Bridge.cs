@@ -169,13 +169,16 @@ internal sealed partial class HubForm
                     vault.ReturnToGame(id);
                     Result(true);
                     return;
+                case "modAdmin":
                 case "admin":
+                    bool modAdmin = action == "modAdmin";
                     operation = new CancellationTokenSource();
                     started = true;
                     var snapshot = await vault.Controller(id, operation.Token);
                     Require(snapshot.PathMatches && snapshot.RegionMatches && snapshot.AdminReady,
                         "请等待本环境的管理后台就绪，并确认控制中心的路径和区域。");
-                    if (adminWindow is { IsDisposed: false } panel && panel.WorldId == id)
+                    Require(!modAdmin || snapshot.Mods != null, "MOD 后台暂不可用，请刷新服务状态。");
+                    if (adminWindow is { IsDisposed: false } panel && panel.WorldId == id && panel.IsMod == modAdmin)
                     {
                         if (panel.WindowState == FormWindowState.Minimized)
                             panel.WindowState = FormWindowState.Normal;
@@ -184,7 +187,7 @@ internal sealed partial class HubForm
                     else
                     {
                         adminWindow?.Close();
-                        adminWindow = new AdminWindow(vault.State.World(id), () => vault.Focus(id));
+                        adminWindow = new AdminWindow(vault.State.World(id), () => vault.Focus(id), modAdmin ? vault.ModCertificate(id) : null);
                         adminWindow.Show(this);
                     }
                     Result(true);

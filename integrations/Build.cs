@@ -71,8 +71,20 @@ public sealed partial class Vault
         }
         Require((await Run(stage.Path, go, "检查 Go 环境", "version")).Contains("go1.27.3 windows/amd64"),
             "此增强版需要 Windows x64 Go 1.27.3。");
-        await Fetch("OFCM", selected.Commit, ofcm);
-        ValidateSource(ofcm, selected);
+        if (selected.Release!=null)
+        {
+            var zip=await ReleaseZip(selected,false,work);
+            Archives.Unpack(zip,ofcm,work,64L<<20);
+            var locked=InspectLock(selected.Commit,selected.Date,selected.Title,
+                Disk.Read<JsonElement>(Combine(ofcm,"server/overlay/upstream.lock.json"),65536),
+                selected.Api);
+            Require(locked==(selected with {Release=null}),"源码与预览版本不符，请重新检查。");
+        }
+        else
+        {
+            await Fetch("OFCM", selected.Commit, ofcm);
+            ValidateSource(ofcm, selected);
+        }
         await Fetch("rf4_server_simulator", selected.Simulator, sim);
         var overlay = Combine(ofcm, "server", "overlay");
         var patch = Combine(overlay, "patches", "core.patch");

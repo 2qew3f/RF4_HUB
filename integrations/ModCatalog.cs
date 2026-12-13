@@ -82,6 +82,18 @@ public sealed partial class Vault
     {
         var item = Listed(id);
         Require((await FindModAssets(id, work)).Contains(selected), "发布文件发生变化，请重新选择。");
+        return ImportMod(await ModArchive(item, selected, work), work, item);
+    }
+
+    // Read the same immutable archive for dependency inspection and installation.
+    private async Task<string> ModArchive(CommunityMod item, ModAsset selected, Work work)
+    {
+        Require(selected.Bytes is > 0 and <= (256L << 20) && selected.Sha256.Length == 64 &&
+            selected.Sha256.All(char.IsAsciiHexDigit), "作者发布包校验失败，已停止导入。");
+        var cached = Disk.Child(Combine(Root, "downloads"), "mod-" + selected.Sha256 + ".zip");
+        Disk.NoLinks(cached);
+        if (File.Exists(cached) && new FileInfo(cached).Length == selected.Bytes && Disk.Sha(cached) == selected.Sha256)
+            return cached;
         using var stage = new Stage(this);
         var path = Combine(stage.Path, "download.zip");
         Disk.Space(Root, selected.Bytes);
@@ -100,6 +112,7 @@ public sealed partial class Vault
         }
         Require(new FileInfo(path).Length == selected.Bytes && Disk.Sha(path) == selected.Sha256,
             "作者发布包校验失败，已停止导入。");
-        return ImportMod(path, work, item);
+        File.Move(path, cached, true);
+        return cached;
     }
 }

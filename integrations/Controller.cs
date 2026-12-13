@@ -5,7 +5,7 @@ namespace Rf4Hub;
 
 public record ServiceInfo(string Name, string State, int Pid, int Restarts, long Seconds);
 public record ControlSummary(bool PathMatches, bool RegionMatches, bool AdminReady,
-    bool HasError, ServiceInfo[] Services, bool SeedFailed = false);
+    bool HasError, ServiceInfo[] Services, bool SeedFailed = false, ModStatus? Mods = null);
 
 public sealed partial class Vault
 {
@@ -26,6 +26,8 @@ public sealed partial class Vault
         Require(live.WorldId == id && live.Panel != null, "此环境的服务控制中心尚未就绪。");
         var world = State.World(id);
         var result = await ReadController(world, 9500, token);
+        if (live.Ready && result.PathMatches && result.RegionMatches && State.Package(world.Setup.ServerId).Kind == "enhanced")
+            result = result with { Mods = await ReadModStatus(id, token) };
         Require(Runtime().WorldId == id, "当前运行的环境已变化，请刷新。");
         return result;
     }

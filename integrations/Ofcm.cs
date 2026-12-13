@@ -107,7 +107,10 @@ public sealed partial class Vault
         return FinishPackage(folder, list, "framework", OfcmVersion, "OFCM 客户端", GameVersion, origin, work);
     }
 
-    public Package ImportMod(string path, Work work, CommunityMod? expected = null)
+    public Package ImportMod(string path, Work work, CommunityMod? expected = null) =>
+        ReadPackage(path, work, expected, null);
+
+    private Package ReadPackage(string path, Work work, CommunityMod? expected, string? previewId)
     {
         path = Disk.Input(path);
         using var stage = new Stage(this);
@@ -143,6 +146,13 @@ public sealed partial class Vault
         }
         Require(expected == null || (mod.Id == expected.Id && mod.Version == expected.Version),
             "发布包的 MOD 标识或版本与社区名录不同，未导入。");
+        if (expected != null)
+            Require(mod.Client == expected.Sides.Contains("client") &&
+                mod.Server == expected.Sides.Any(x => x.StartsWith("server", StringComparison.Ordinal)) &&
+                mod.ApiVersion == expected.ApiVersion, "MOD 运行端或接口与名录不符，请重新预览。");
+        if (previewId != null)
+            return new(previewId, "mod", mod.Version, mod.Name, Disk.Digest(list), list.Sum(f => f.Bytes),
+                "", mod.GameVersion, mod, expected!.Repo);
         return FinishPackage(output, list, "mod", mod.Version, mod.Name, mod.GameVersion, expected?.Repo ?? "local", work, mod);
     }
 
@@ -190,6 +200,14 @@ public sealed partial class Vault
                     paths.Add(entry);
             }
             paths.AddRange(ArrayOf(side, "contentFiles"));
+        }
+        if (client)
+        {
+            var required = ArrayOf(c, "requiredFiles");
+            Require(required.Length <= 4096 && required.Distinct(CI).Count() == required.Length &&
+                required.All(p => !p.Contains('\\') && p.Split('/').All(x => x.Length > 0 && x is not "." and not "..")),
+                "MOD 必需文件路径重复或无效。");
+            paths.AddRange(required);
         }
         if (data.TryGetProperty("shared", out var share))
         {

@@ -67,6 +67,52 @@ internal sealed class Offline
         Put(dir, "ui.txt", "data");
         return v.ImportMod(dir, new());
     }
+    private void CheckModResolution(Vault v, Setup setup, Package a, Package b, Package c)
+    {
+        ChangeSet Preview(params Slot[] slots) =>
+            v.PreviewInstall(setup with { Mods = [..slots] }, null, null, new()).GetAwaiter().GetResult();
+        var resolved = Preview(new Slot(c.Id));
+        Expect(resolved.Blocks.Count == 0 && resolved.LoadOrder!.SequenceEqual(["demo.b","demo.a","demo.c"]) &&
+            resolved.Proposed.Mods.Count(x => x.Automatic) == 2 && setup.Mods.Count == 0,
+            "preview resolves transitive local dependencies without mutating draft");
+        var toggled = Preview(new(a.Id), new(b.Id, false, new() { ["zoom"] = "2" }));
+        Expect(toggled.Proposed.Mods[1].Enabled && toggled.Proposed.Mods[1].Settings!["zoom"] == "2",
+            "re-enable selected dependency without losing settings");
+        var hint = Mod(v, "demo.hint", after:["absent.mod"]);
+        Expect(Preview(new Slot(hint.Id)).Proposed.Mods.Count == 1, "loadAfter is not a required dependency");
+        var other = b with { Id = NewId(), Version = "1.1" };
+        v.State.Packages.Add(other);
+        Expect(Preview(new Slot(c.Id)).Blocks.Count > 0 && Preview(new(c.Id),new(b.Id)).Blocks.Count == 0,
+            "multiple dependency choices require an explicit selection");
+        v.State.Packages.Remove(other);
+        var root = Combine(temp, "required");
+        void Manifest(string[] paths) => Disk.Write(Combine(root, "mod.json"), new
+        {
+            id = "demo.files", version = "1.0", apiVersion = "0.8.0", client = new { enabled=true, requiredFiles=paths }
+        });
+        Manifest(["lib/test.dat"]);
+        Fails(() => v.ImportMod(root, new()), "reject missing requiredFiles");
+        Put(root, "lib/test.dat", "content");
+        Expect(v.ImportMod(root,new()).Mod!.EntryFiles.Contains("lib/test.dat"), "verify required client payload");
+        Manifest(["lib/test.dat", "lib/Test.dat"]);
+        Fails(() => v.ImportMod(root, new()), "reject duplicate requiredFiles");
+        Manifest(["../test.dat"]);
+        Fails(() => v.ImportMod(root, new()), "reject requiredFiles traversal");
+
+        const string sample = "community.ofcm.skip-intro";
+        var entry = v.State.Community.Single(m => m.Id == sample);
+        if (Vault.Sample(entry) == null) return;
+        var dependent = Mod(v, "demo.online", [sample]);
+        var count = v.State.Packages.Count;
+        var plan = Preview(new Slot(dependent.Id));
+        Expect(plan.AddedDependencies!.SequenceEqual([sample]) && plan.Blocks.Count == 0 &&
+            plan.Steps!.Single().Digest?.Length == 64 && count == v.State.Packages.Count,
+            "preview real community manifest without installing a package");
+        var installed = v.Provision(plan,null,new()).GetAwaiter().GetResult();
+        Expect(v.State.Package(installed.Mods.Last().PackageId).Mod?.Id == sample,
+            "provision only the verified, previewed dependency");
+    }
+
     private void DiagnosticChecks()
     {
         string root = Combine(temp, "logs-check");
@@ -416,6 +462,8 @@ internal sealed class Offline
                 var compiled = cached with { Source = rev.Commit, Version = rev.Api, Id = NewId() };
                 v.State.Revisions.Add(rev);
                 v.State.RevisionsChecked = Now();
+                Expect(v.Builds().First().Release?.Preview==true, "0.4.2 source list does not hide the first release");
+                v.State.OfcmChecked = Now();
                 v.State.Packages.Add(compiled);
                 var both = request with { ClientRevision = "latest", ServerRevision = Vault.FrameworkPin,
                     StockTag = rev.Stock, ServerId = Vault.ServerIntent };
@@ -427,6 +475,7 @@ internal sealed class Offline
                     "preview locks the two builds independently even after a catalog refresh");
                 v.State.Revisions.Clear();
                 v.State.RevisionsChecked = null;
+                v.State.OfcmChecked = null;
                 v.State.Packages.Remove(compiled);
                 v.State.Packages.Remove(stale);
                 v.State.Packages.Remove(pinned);
@@ -450,6 +499,7 @@ internal sealed class Offline
                 var b = Mod(v, "demo.b");
                 var c = Mod(v, "demo.c", ["demo.a"]);
                 var cycle = Mod(v, "cycle", after: ["cycle"]);
+                CheckModResolution(v, setup, a, b, c);
                 Fails(() => v.CheckPlan(setup with { Mods = [new(a.Id)] }), "missing required mod");
                 Fails(() => v.CheckPlan(setup with { Mods = [new(cycle.Id)] }), "circular load order");
                 Fails(() => v.CheckPlan(setup with { Strict = true }), "strict negotiation needs both frameworks");
@@ -578,6 +628,7 @@ internal sealed class Offline
         v.Change(migrated.Id,enhancedSetup,new());
         Expect(File.ReadAllText(bin)=="test enhanced" && v.State.Backups.Any(x=>x.WorldId==migrated.Id && !x.Setup.HasClient),
             "server switch replaces executable and backs up existing progress");
+        CheckModAdmin(v, migrated.Id, enhancedSetup);
         var broken = Add(v,"server",("bin/other.exe","wrong executable"));
         Fails(()=>v.Change(migrated.Id,pure with {ServerId=broken.Id},new()),"unexpected layout rolls back staged switch");
         Expect(!File.Exists(Combine(root,"server","bin","other.exe")) && v.State.World(migrated.Id).Setup.ServerId==enhanced.Id,
@@ -599,6 +650,45 @@ internal sealed class Offline
         v.Forget(ext.Id);
         Expect(File.Exists(Combine(temp, "external", "config.yaml")), "forgetting external leaves source intact");
     }
+    private void CheckModAdmin(Vault v, string id, Setup setup)
+    {
+        using var sample = JsonDocument.Parse("""
+            {"mods":[{"enabled":true,"directory":"private"},{"enabled":false}],"restartRequired":true,"warnings":["private"]}
+            """);
+        Expect(Vault.ProjectStatus(sample.RootElement) == new ModStatus(2,1,true,1), "project admin counts without paths or warnings");
+        Package ServerMod(string name, string[] deps)
+        {
+            var dir = Combine(temp, "server-mod", name);
+            Disk.Write(Combine(dir,"mod.json"), new {id=name, version="1.0", apiVersion=Vault.OfcmVersion,
+                dependencies=deps, server=new { enabled=true,entry="main.txt" }});
+            Put(dir,"main.txt","sample");
+            return v.ImportMod(dir,new());
+        }
+        var a = ServerMod("service.base", []);
+        var b = ServerMod("service.addon", ["service.base"]);
+        var active = setup with { Mods = [new(a.Id),new(b.Id)] };
+        v.Change(id,active,new());
+        var root = Combine(v.WorldPath(id),"server","ofcm-mods");
+        Put(root, ".ofcm-trust.json", "{}");
+        Put(root, ".ofcm-uninstalled/old/file", "preserve");
+        Put(root, ".ofcm-disabled", "#test\nservice.base\n");
+        var review = v.ReviewMods(id,new());
+        Expect(review.Disabled.SequenceEqual(["service.base"]) && review.Cascade.SequenceEqual(["service.addon"]),
+            "read gateway disabled ids and dependent mods");
+        Fails(() => v.Change(id, setup, new()), "ordinary edit cannot erase gateway changes");
+        Put(root, "extra/files.txt", "external");
+        Fails(() => v.ReconcileMods(id, review.Stamp, "sync", "", new()), "refuse stale reconciliation");
+        var diff = v.ReviewMods(id,new());
+        Expect(diff.External.SequenceEqual(["extra"]), "distinguish new mods from quarantine");
+        v.ReconcileMods(id,diff.Stamp,"restore","",new());
+        Expect(!v.ReviewMods(id,new()).HasChanges && File.Exists(Combine(root,".ofcm-trust.json")) &&
+            File.Exists(Combine(root,".ofcm-uninstalled/old/file")), "restore keeps gateway-owned data");
+        Put(root,".ofcm-disabled","service.base");
+        v.ReconcileMods(id,v.ReviewMods(id,new()).Stamp,"sync","",new());
+        Expect(v.State.World(id).Setup.Mods.All(slot=>!slot.Enabled), "sync disabled mods on both sides");
+        v.Change(id,setup,new());
+    }
+
     private void LinkChecks()
     {
         if (!OperatingSystem.IsWindows() || new DriveInfo(GetPathRoot(temp)!).DriveFormat != "NTFS") return;

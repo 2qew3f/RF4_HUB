@@ -64,10 +64,36 @@ public sealed partial class Vault
     {
         var revision = Revision(sha);
         if (Built("framework", revision) is {} cached) return cached;
-        source = ClientSource(source, build:true);
+        source = ClientSource(source, build:true, playerOnly:revision.Release!=null);
         Require(source.Length > 0, "客户端增强需要匹配的本机运行组件。可在这里指定已有增强客户端或离线包。");
         using var stage = new Stage(this);
         Disk.Space(Root, 512L << 20);
+        if (revision.Release!=null)
+        {
+            var zip=await ReleaseZip(revision,true,work);
+            var player=Combine(stage.Path,"player");
+            Archives.Unpack(zip,player,work,1L<<30);
+            player=Archives.FindRoot(player,"ofcm-package.json");
+            Require(File.Exists(Combine(player,"ofcm-package.json")), "OFCM 包缺少文件清单。");
+            if (File.Exists(source))
+            {
+                var unpack=Combine(stage.Path,"local");
+                Archives.Unpack(source,unpack,work);
+                source=Archives.FindRoot(unpack,"BepInEx/core");
+            }
+            var local=InteropOnly(source) ? source : Combine(Archives.FindRoot(source,"BepInEx/core"),"BepInEx/interop");
+            Disk.NoLinks(local);
+            var target=Combine(player,"BepInEx/interop");
+            Require(!Directory.Exists(target),"OFCM 互操作组件与清单声明不符。");
+            foreach (var file in Directory.EnumerateFiles(local,"*.dll"))
+            {
+                Disk.NoLinks(file);
+                var name=GetFileName(file);
+                Disk.Transfer(file,Disk.Child(target,name),name,work,"准备本地组件");
+            }
+            OfcmInventory.CheckReferences(target,bare:true,playerOnly:true);
+            return PrepareFramework(player,work,revision.Commit,null);
+        }
         if (InteropOnly(source)) source = await Bootstrap(source, stage, work);
         var folder = await ClientSources(stage, revision, work);
         return PrepareFramework(source, work, revision.Commit, folder);

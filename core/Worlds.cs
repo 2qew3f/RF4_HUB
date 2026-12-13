@@ -171,15 +171,21 @@ public sealed partial class Vault
         Commit("更新环境信息", item.Name, id);
         return item;
     }
-    public World Change(string id, Setup proposed, Work work, string reason = "更新环境搭配")
+    public World Change(string id, Setup proposed, Work work, string reason = "更新环境搭配") =>
+        ApplySetup(id, proposed, work, reason, null);
+
+    private World ApplySetup(string id, Setup proposed, Work work, string reason, ModReview? review)
     {
         var w = State.World(id);
         EnsureOffline(id);
         var plan = CheckPlan(proposed, id);
-        Require(plan.Client.Count + plan.Server.Count != 0, "当前搭配没有变化。");
+        Require(review != null || plan.Client.Count + plan.Server.Count != 0, "当前搭配没有变化。");
         var root = WorldPath(id);
         Disk.Space(Root, plan.Temporary);
-        if (plan.SaveRisk && HasSave(id))
+        var checkMods = State.Package(w.Setup.ServerId).Kind == "enhanced" || State.Package(proposed.ServerId).Kind == "enhanced";
+        if (checkMods && review == null)
+            Require(!ReviewMods(id, work).HasChanges, "后台 MOD 已变化，请先在环境配置中核对。");
+        if ((plan.SaveRisk || review != null) && HasSave(id))
             Backup(id, work);
         using var stage = new Stage(this);
         var next = Combine(stage.Path, "new");
@@ -226,8 +232,7 @@ public sealed partial class Vault
             paths.Add("client/" + f);
         }
         StageConfiguration(next, root, root, proposed, work);
-        if (State.Package(proposed.ServerId).Kind == "enhanced" || State.Package(w.Setup.ServerId).Kind == "enhanced")
-            paths.Add("server/ofcm-mods");
+        if (checkMods) paths.AddRange(ModSwaps(root, next));
         var snap = new Snapshot(NewId(), id, w.Name, w.Setup, Now(), reason, SaveStamp(root));
         var changed = w with
         {
@@ -237,13 +242,14 @@ public sealed partial class Vault
         };
         EnsureOffline(id);
         work.Token.ThrowIfCancellationRequested();
+        if (review != null) Require(ReviewMods(id, work).Stamp == review.Stamp, "后台 MOD 已变化，请重新核对。");
         Swap(stage, snap, paths.ToArray(), () =>
         {
             State.Worlds[State.Worlds.IndexOf(w)] = changed;
-            if (clientChanged || serverChanged) CheckWorld(id, work, false);
+            if (clientChanged || serverChanged || review != null) CheckWorld(id, work, false);
             State.Pending.RemoveAll(p => p.WorldId == id);
             Commit(reason, w.Name, id);
-        });
+        }, keepOld: review != null);
         return changed;
     }
     public World Undo(string snapshot, Work work)
@@ -265,6 +271,7 @@ public sealed partial class Vault
         var srv = State.Package(setup.ServerId);
         var enhanced = srv.Kind == "enhanced";
         CheckPlan(setup);
+        Require(!HasModDrift(w), "后台 MOD 已变化，请先在环境配置中核对。");
         Require(File.Exists(Configuration.GameExe(root)) && File.Exists(Combine(server, "config.yaml")),
             "客户端或服务端不完整，请从资料库重建副本。");
         CheckDataRoot(server);

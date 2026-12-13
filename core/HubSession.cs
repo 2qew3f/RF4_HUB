@@ -25,7 +25,10 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
             ofcm = new
             {
                 api = Vault.OfcmVersion, stock = Vault.EnhancedSourceVersion, buildSpace = Vault.BuildSpace,
-                builds = vault.Builds().ToArray(),
+                builds = vault.Builds().Select(r=>new {
+                    r.Commit,r.Date,r.Title,r.Stock,r.Simulator,r.Api,r.Game,r.Go,r.ServerVersion,r.Release,
+                    clientAvailable=vault.CanPrepare(r,true), serverAvailable=vault.CanPrepare(r,false)
+                }).ToArray(),
                 compatibleBuilds = vault.Builds().Select(r => vault.Built("enhanced",r)?.Id).OfType<string>().ToArray()
             },
             available = new DriveInfo(Path.GetPathRoot(vault.Root)!).AvailableFreeSpace,
@@ -34,6 +37,7 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
             appearance = Appearance.Current,
             themeBundles = withThemes ? ThemeBundle.BuiltIn.Value : null,
             saveIds,
+            modDrift = db.Worlds.Where(vault.HasModDrift).Select(w => w.Id).ToArray(),
             diagnostics = db.Worlds.ToDictionary(w => w.Id, w => vault.Diagnostics(w.Id)),
             downloadSize = vault.DownloadSize(),
             partials = db.Releases.Select(r => new { r.Tag, r.Bytes, received = vault.PartialSize(r) }).Where(x => x.received > 0).ToArray(),
@@ -61,6 +65,10 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
         {
             case "state":
                 return Model(!Flag("themesLoaded"));
+            case "reviewMods":
+                return vault.ReviewMods(id, work);
+            case "reconcileMods":
+                return vault.ReconcileMods(id, Text("stamp"), Text("mode"), Text("key"), work);
             case "controller":
                 return await vault.Controller(id, work.Token);
             case "scan":
@@ -104,7 +112,7 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
             case "mod":
                 return vault.ImportMod(Chosen(Text("path")), work);
             case "revisions":
-                return await vault.Discover(work, a.GetProperty("page").GetInt32());
+                return await vault.Discover(work, a.GetProperty("page").GetInt32(), sources:Flag("sources"));
             case "buildClient":
                 return await vault.BuildClient(Text("revision"), optional("path"), work);
             case "buildServer":

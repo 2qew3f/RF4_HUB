@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
@@ -16,11 +18,15 @@ internal sealed partial class AdminWindow : Form
     }
 
     private readonly Action? openControlCenter;
-    internal AdminWindow(World world, Action? focus = null)
+    private readonly string? certificate;
+    internal bool IsMod => certificate != null;
+    internal AdminWindow(World world, Action? focus = null, string? pin = null)
     {
+        certificate = pin;
+        if (IsMod) status.Text = "正在打开 MOD 后台…";
         openControlCenter = focus;
         WorldId = world.Id;
-        Text = world.Name + "   ·   服务端管理   /   RF4 Hub";
+        Text = world.Name + (IsMod ? "   ·   MOD 管理" : "   ·   服务端管理") + "   /   RF4 Hub";
         StartPosition = FormStartPosition.CenterParent;
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         MinimumSize = new Size(760, 530);
@@ -44,6 +50,11 @@ internal sealed partial class AdminWindow : Form
         Uri.TryCreate(uri, UriKind.Absolute, out var url) &&
         url.GetLeftPart(UriPartial.Path) == Address;
 
+    private static bool ModRequest(string address, bool navigation = false) =>
+        Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.Scheme == "https" && uri.Host == "127.0.0.1" &&
+        uri.IsDefaultPort && uri.UserInfo.Length == 0 && (uri.AbsolutePath == "/ofcm/admin" ||
+            !navigation && uri.AbsolutePath.StartsWith("/ofcm/v1/admin/", StringComparison.Ordinal));
+
     protected override async void OnShown(EventArgs e)
     {
         base.OnShown(e);
@@ -54,11 +65,26 @@ internal sealed partial class AdminWindow : Form
                 return;
             var options = env.CreateCoreWebView2ControllerOptions();
             options.IsInPrivateModeEnabled = true;
-            options.ProfileName = "world-" + WorldId;
+            options.ProfileName = (IsMod ? "mods-" + certificate![..12] + "-" : "world-") + WorldId;
             await browser.EnsureCoreWebView2Async(env, options);
             if (IsDisposed)
                 return;
             var web = browser.CoreWebView2;
+            if (IsMod)
+            {
+                web.ServerCertificateErrorDetected += (_, args) =>
+                {
+                    args.Action = CoreWebView2ServerCertificateErrorAction.Cancel;
+                    if (!ModRequest(args.RequestUri)) return;
+                    try
+                    {
+                        using var leaf = X509Certificate2.CreateFromPem(args.ServerCertificate.ToPemEncoding());
+                        if (leaf.GetCertHashString(HashAlgorithmName.SHA256) == certificate)
+                            args.Action = CoreWebView2ServerCertificateErrorAction.AlwaysAllow;
+                    }
+                    catch (CryptographicException) { }
+                };
+            }
             web.Settings.IsWebMessageEnabled = false;
             web.Settings.AreHostObjectsAllowed = false;
             web.Settings.IsPasswordAutosaveEnabled = false;
@@ -67,7 +93,7 @@ internal sealed partial class AdminWindow : Form
             web.NewWindowRequested += (_, args) => args.Handled = true;
             web.NavigationStarting += (_, args) =>
             {
-                args.Cancel = !LocalPage(args.Uri);
+                args.Cancel = IsMod ? !ModRequest(args.Uri, true) : !LocalPage(args.Uri);
                 if (args.IsUserInitiated && args.Uri == "http://127.0.0.1:9500/")
                 {
                     OpenPanel();
@@ -76,12 +102,12 @@ internal sealed partial class AdminWindow : Form
             web.FrameNavigationStarting += (_, args) => args.Cancel = true;
             web.PermissionRequested += (_, args) => args.State = CoreWebView2PermissionState.Deny;
             web.NavigationCompleted += (_, args) =>
-                status.Text = args.IsSuccess ? "社区管理后台" : "后台连接失败，请检查服务状态。";
+                status.Text = args.IsSuccess ? (IsMod ? "MOD 管理 · 修改后请停服并在 Hub 核对搭配" : "社区管理后台") : "后台连接失败，请检查服务状态。";
             web.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
             web.WebResourceRequested += (_, args) =>
             {
                 if (Uri.TryCreate(args.Request.Uri, UriKind.Absolute, out var uri) &&
-                    (uri.Scheme is "data" or "blob" || new Uri(Address).IsBaseOf(uri)))
+                    (uri.Scheme is "data" or "blob" || (IsMod ? ModRequest(args.Request.Uri) : new Uri(Address).IsBaseOf(uri))))
                     return;
                 args.Response = env.CreateWebResourceResponse(null, 403, "Local admin only", "");
             };
@@ -93,7 +119,7 @@ internal sealed partial class AdminWindow : Form
                     request.Response = env.CreateWebResourceResponse(new MemoryStream(data), 200, "OK", "Content-Type: text/html");
                 };
 #endif
-            web.Navigate(Address);
+            web.Navigate(IsMod ? Vault.ModAdminPage : Address);
         }
         catch (Exception)
         {

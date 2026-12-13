@@ -18,7 +18,7 @@ public record Package(string Id, string Kind, string Version, string Label, stri
 public record ModInfo(string Id, string Name, string Version, string ApiVersion, string GameVersion,
     bool Client, bool Server, bool Required, string[] Dependencies, string[] LoadAfter, string[] Capabilities,
     string[] EntryFiles, string? WireHash, bool NativePatch, bool DefaultEnabled, Dictionary<string, string> Settings, bool ClientBundle = false);
-public record Slot(string PackageId, bool Enabled = true, Dictionary<string, string>? Settings = null);
+public record Slot(string PackageId, bool Enabled = true, Dictionary<string, string>? Settings = null, bool Automatic = false);
 public record Setup(string BaseId, string ServerId, string FrameworkId, string Region, string LogLevel,
     List<Slot> Mods, bool Strict = false, bool KeepPureServer = false, string ClientRevision = "", string ServerRevision = "", string? StockTag = null)
 {
@@ -44,7 +44,8 @@ public record Preferences(string Theme = "morning", bool ReducedMotion = false, 
 public record CommunityMod(string Id, string Name, string Author, string Repo, string Version, string ApiVersion,
     string[] Sides, string[] Categories, string Description);
 public record ChangeSet(Setup Proposed, List<string> Client, List<string> Server, List<string> Notices,
-    List<string> Blocks, long Additional, long Temporary, bool SaveRisk, List<InstallStep>? Steps = null);
+    List<string> Blocks, long Additional, long Temporary, bool SaveRisk, List<InstallStep>? Steps = null,
+    List<string>? LoadOrder = null, List<string>? AddedDependencies = null);
 public record LiveState(string? WorldId, string Status, bool Busy, string[] Active, int[] Conflicts, string? Panel, bool Ready = false,
     DateTime? GameSince = null, bool Launching = false, bool ExclusiveGame = true);
 public record ProgressUpdate(string Stage, long Done = 0, long Total = 0, string? Item = null);
@@ -85,6 +86,7 @@ public sealed class Library
     public List<ServerRelease> Releases { get; init; } = [];
     public List<BuildRevision> Revisions { get; init; } = [];
     public string? RevisionsChecked { get; set; }
+    public string? OfcmChecked { get; set; }
     public List<CommunityMod> Community { get; init; } = [];
     public Preferences Preferences { get; set; } = new();
     public string? CheckedAt

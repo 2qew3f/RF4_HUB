@@ -21,7 +21,9 @@ if (args is ["build-server-check", var serverScratch, var archivePath])
     Require(GetFileName(GetFullPath(serverScratch)).StartsWith("hub-check-"), "需要隔离测试库。");
     using var v = new Vault(GetFullPath(serverScratch));
     var w = new Work();
-    var r = v.Builds().First();
+    await v.Discover(w);
+    var r = v.Builds().First(x=>x.Release!=null);
+    Console.WriteLine($"OFCM {r.Release!.Tag} · {r.Stock} · {r.Simulator}");
     var stock = v.ImportServer(GetFullPath(archivePath),w);
     var p = await v.BuildEnhanced(stock.Id,null,w,r);
     Require(v.Built("enhanced",r)?.Id == p.Id, "server cache mismatch");

@@ -126,7 +126,7 @@ internal sealed class OfcmInventory
         "0Harmony", "Il2CppInterop.HarmonySupport", "BepInEx.Unity.IL2CPP"];
 
     internal static void CheckReferences(string source, bool bare = false, Dictionary<string,ZipArchiveEntry>? entries = null,
-        string prefix = "")
+        string prefix = "", bool playerOnly = false)
     {
         List<string> invalid = [];
         void Inspect(string path, string assembly)
@@ -157,15 +157,16 @@ internal sealed class OfcmInventory
             input.ReadExactly(bytes);
             return new MemoryStream(bytes, false);
         }
-        foreach (var name in CompilerInterop.Append("Assembly-CSharp"))
+        string[] needed = playerOnly ? ["UnityEngine.CoreModule","Il2Cppmscorlib"] : CompilerInterop;
+        foreach (var name in needed.Append("Assembly-CSharp"))
             Inspect((bare ? "" : "BepInEx/interop/") + name + ".dll", name);
-        if (!bare)
+        if (!bare && !playerOnly)
             foreach (var name in CompilerCore) Inspect("BepInEx/core/" + name + ".dll", name);
         Require(invalid.Count == 0, "缺失或无效的构建组件：" + string.Join(", ", invalid));
     }
 
     // Metadata only. No plug-in code runs during preview.
-    internal static void Preview(string source, string gameVersion, bool compile = false)
+    internal static void Preview(string source, string gameVersion, bool compile = false, bool playerOnly = false)
     {
         void Check(Func<string, bool> exists, OfcmInventory? inventory)
         {
@@ -183,7 +184,7 @@ internal sealed class OfcmInventory
         {
             var root = Archives.FindRoot(source, "BepInEx/core", InventoryName);
             var manifest = Open(root, gameVersion);
-            if (compile) CheckReferences(root);
+            if (compile) CheckReferences(root,playerOnly:playerOnly);
             Check(p => File.Exists(Disk.Child(root, p)), manifest);
             return;
         }
@@ -210,7 +211,7 @@ internal sealed class OfcmInventory
             using var stream = entry.Open();
             inventory = Read(source, stream, entry.Length, gameVersion, Contains);
         }
-        if (compile) CheckReferences(source, false, entries, prefix);
+        if (compile) CheckReferences(source, false, entries, prefix,playerOnly);
         Check(Contains, inventory);
     }
 

@@ -34,7 +34,7 @@ public sealed partial class Vault
         var shared = PrepareFiles(next, root, setup, plan.Temporary, work);
         var size = Disk.Files(next).Sum(f => new FileInfo(f).Length) - (State.Schema == 1 ? shared : 0);
         var paths = new[]{"client","client-files.json","server/bin","server/config.yaml",
-            "server/certs","server/server_data","server/ofcm-mods"};
+            "server/certs","server/server_data"}.Concat(ModSwaps(root, next)).ToArray();
         var snap = new Snapshot(NewId(), id, w.Name, w.Setup, Now(), "修复前的搭配", SaveStamp(root));
         var changed = w with
         {

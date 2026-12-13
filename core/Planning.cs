@@ -122,6 +122,7 @@ public sealed partial class Vault
         }
         try { Companions(s with { Mods=s.Mods.Where(x=>!x.PackageId.StartsWith('@')).ToList() }); }
         catch (HubError ex) { blocks.Add(ex.Message); }
+        List<string> order = [];
         var visit = new Dictionary<string, int>(CI);
         void Visit(string id)
         {
@@ -140,9 +141,10 @@ public sealed partial class Vault
                     Visit(dep);
             foreach (string after in m.LoadAfter.Where(selected.ContainsKey))
                 Visit(after);
+            order.Add(id);
             visit[id] = 2;
         }
-        foreach (var id in selected.Keys)
+        foreach (var id in selected.Keys.Order(StringComparer.Ordinal))
             Visit(id);
         if (selected.Values.Select(x => x.WireHash).Where(x => x != null).Distinct().Count() > 1)
             blocks.Add("多个扩展声明了不同的全局配置资源。");
@@ -157,7 +159,7 @@ public sealed partial class Vault
             notes.Add("服务端内容有变化。已有存档将在应用前另行备份。");
         if (s.HasClient && enhanced)
             notes.Add("文件检查完成后，实际协商结果以本地登录为准。");
-        return new(s, client, server, notes.Distinct().ToList(), blocks.Distinct().ToList(), additional, bytes, changedServer && before != null);
+        return new(s, client, server, notes.Distinct().ToList(), blocks.Distinct().ToList(), additional, bytes, changedServer && before != null, LoadOrder: blocks.Count == 0 ? order : []);
     }
 
     public SharePlan ExportPlan(Setup s, bool includeSettings = false)

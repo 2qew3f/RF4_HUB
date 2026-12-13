@@ -77,6 +77,7 @@ public sealed partial class Vault
             foreach (var dir in Directory.EnumerateDirectories(folder))
             {
                 Disk.NoLinks(dir);
+                if (!isClient && GatewayData(GetFileName(dir))) continue;
                 var package = packages.SingleOrDefault(p => CI.Equals(p.Mod!.Id, GetFileName(dir)));
                 Require(package != null, "发现未登记的 Mod 目录：" + GetFileName(dir) + "，请修复或从 Mod 中心重新导入。");
                 CheckExtras(dir, "", ModEntries(package).Select(f => f.Path).ToHashSet(CI));

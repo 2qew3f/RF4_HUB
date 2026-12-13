@@ -60,7 +60,7 @@ internal sealed class OfcmInventory
         Require((CI.Equals(data.Target, "Client") || CI.Equals(data.Target, "Staging")) &&
             data.Platform == "win-x64", "需要 Windows x64 的 OFCM 客户端运行库。");
         Require(data.ApiVersion == Vault.OfcmVersion && data.GameVersion == gameVersion,
-            $"需要适配 {gameVersion} 的 OFCM {Vault.OfcmVersion} 运行库。");
+            $"需要匹配的游戏和框架版本（RF4 {gameVersion} / OFCM {Vault.OfcmVersion}）");
         if (data.Framework is { } fw)
         {
             Require(fw.Schema == 1 && fw.Interop is "local" or "bundled" &&

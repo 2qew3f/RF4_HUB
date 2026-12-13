@@ -5,6 +5,13 @@
     if (!ok) throw Error(label)
   }
   try {
+    const filename = 'BepInEx/interop/Il2Cppmscorlib.dll'
+    for (const language of ['en', 'fr', 'ru']) {
+      db = { ...original.db, preferences: { ...original.db.preferences, language } }
+      const message = nativeText('该 OFCM 包需要本地互操作组件。请补齐 ' + filename + ' 后选择完整的客户端目录。')
+      expect(message.includes(filename) && !/[一-龥]/.test(message), 'Localized interop warning ' + language)
+    }
+    db = original.db
     const version = '4.0.25034'
     const steam = { id: 'steam', healthy: true, version, channel: 'steam-win64' }
     const game = { ...steam, id: 'local', channel: 'standalone-win64', proof: 'package' }

@@ -33,17 +33,20 @@ internal static class PortableUpdate
         return process.ExitCode==0 && File.Exists(Path.Combine(sandbox,"reports","startup.json"));
     }
 
-    internal static void Start(HubPackage stage,bool restart, bool safeTheme)
+    internal static void Start(HubPackage stage,bool restart, bool safeTheme, bool recovery=false)
     {
         Require(CI.Equals(Environment.ProcessPath,stage.App),"请从完整解压的便携版更新。");
         var signal = @"Local\RF4Hub-ready-" + NewId();
         using var ready = new EventWaitHandle(false,EventResetMode.ManualReset,signal);
-        File.Copy(stage.App,stage.Worker);
-        var info = new ProcessStartInfo(stage.Worker)
+        // Only run a fresh copy of the currently installed program during recovery.
+        var worker=recovery ? Path.Combine(stage.Folder,"recover-"+NewId()+".exe") : stage.Worker;
+        File.Copy(stage.App,worker);
+        var info = new ProcessStartInfo(worker)
         {
             UseShellExecute=false, WorkingDirectory=stage.Folder, CreateNoWindow=true,
-            ArgumentList={"--finish-update",Environment.ProcessId.ToString(),stage.Version,
-                stage.VerifiedDigest,signal,restart ? (safeTheme ? "safe" : "restart") : "exit"}
+            ArgumentList={recovery?"--recover-update":"--finish-update",Environment.ProcessId.ToString(),recovery?"recovery":stage.Version,
+                recovery?"recovery":stage.VerifiedDigest,signal,restart ? (safeTheme ? "safe" : "restart") : "exit",
+                stage.PublishedSha.Length==0 ? "-" : stage.PublishedSha}
         };
         using var helper = Process.Start(info)!;
         for (int i=0;i<160;i++)
@@ -56,27 +59,42 @@ internal static class PortableUpdate
 
     internal static int Finish(string[] args)
     {
-        if (args is not ["--finish-update",var pid,var version,var digest,var signal,var mode] ||
+        if (args is not ["--finish-update" or "--recover-update",var pid,var version,var digest,var signal,var mode,var publishedSha] ||
             !int.TryParse(pid,out var parentId) || mode is not ("restart" or "safe" or "exit")) return 2;
         var stage=HubPackage.Open(AppContext.BaseDirectory,version);
+        bool recovery=args[0]=="--recover-update";
         bool success=false;
         using (var active=new EventWaitHandle(false,EventResetMode.ManualReset,Key(stage.Root),out var owned))
         {
             if (!owned) return 2;
             using var parent=Process.GetProcessById(parentId);
-            if (!CI.Equals(parent.MainModule?.FileName,stage.App) || !CI.Equals(Environment.ProcessPath,stage.Worker) ||
-                Disk.Sha(stage.App)!=Disk.Sha(stage.Worker)) return 2;
+            string worker=Environment.ProcessPath!;
+            if (!CI.Equals(parent.MainModule?.FileName,stage.App) || !CI.Equals(Path.GetDirectoryName(worker),stage.Folder) ||
+                recovery!=stage.Pending || Disk.Sha(stage.App)!=Disk.Sha(worker)) return 2;
             using var ready=EventWaitHandle.OpenExisting(signal);
             ready.Set();
             if (!parent.WaitForExit(30000)) return 2;
             string result;
             try
             {
-                stage.Install(digest,()=>Check(stage));
-                success=true;
-                result="installed";
+                if (recovery)
+                {
+                    stage.Recover();
+                    result="rollback";
+                }
+                else if (publishedSha!="-" && !new HubUpdates(stage.Root,Application.ProductVersion?.Split('+')[0] ?? "")
+                    .StillPublished(version,publishedSha).GetAwaiter().GetResult())
+                {
+                    result="withdrawn";
+                }
+                else
+                {
+                    stage.Install(digest,()=>Check(stage));
+                    success=true;
+                    result="installed";
+                }
             }
-            catch (AggregateException)
+            catch (Exception) when (stage.Pending)
             {
                 MessageBox.Show("RF4 Hub · 更新还原未完成。请保留以下目录中的备份 / Keep the backup at:\n"+stage.Folder,
                     "RF4 Hub",MessageBoxButtons.OK,MessageBoxIcon.Error);
@@ -98,6 +116,6 @@ internal static class PortableUpdate
             if (mode=="safe") start.ArgumentList.Add("--safe-theme");
             Process.Start(start)?.Dispose();
         }
-        return success?0:1;
+        return success || recovery ? 0 : 1;
     }
 }

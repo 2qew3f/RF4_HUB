@@ -62,7 +62,7 @@ public sealed partial class HubUpdates
         using var request = new HttpRequestMessage(HttpMethod.Get,Endpoint);
         request.Headers.UserAgent.ParseAdd("RF4-Hub");
         request.Headers.Accept.ParseAdd("application/vnd.github+json");
-        using var response = await Client.SendAsync(request,work.Token);
+        using var response = await Metadata.SendAsync(request,work.Token);
         var body = await response.Content.ReadAsStringAsync(work.Token);
         var info = Inspect(response.StatusCode,body);
         Require(info.Status=="available" && info.Latest==version,"正式版已变化，请重新检查更新。");
@@ -84,6 +84,25 @@ public sealed partial class HubUpdates
         using var data = new MemoryStream();
         await Fetch(tag,name+".sha256",data,sidecar.GetProperty("size").GetInt64(),work);
         return (tag,info.Bytes,Checksum(Encoding.ASCII.GetString(data.ToArray()),name));
+    }
+
+    // Never consult the daily cache for the final decision to replace files.
+    public async Task<bool> StillPublished(string version,string hash,HubUpdate? lookup=null)
+    {
+        if (hash.Length!=64) return false;
+        if (lookup!=null)
+        {
+            if (lookup.Status!="available" || lookup.Latest!=version) return false;
+            if (!string.IsNullOrEmpty(lookup.Digest)) return CI.Equals(lookup.Digest,"sha256:"+hash);
+        }
+        try
+        {
+            using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var release=await Resolve(version,new Work(null,stop.Token)).ConfigureAwait(false);
+            return CI.Equals(release.Hash,hash);
+        }
+        catch (Exception e) when (e is HubError or HttpRequestException or OperationCanceledException or IOException or
+            InvalidOperationException or JsonException or KeyNotFoundException or FormatException) { return false; }
     }
 
     public string LocalVersion(string path)
@@ -130,6 +149,7 @@ public sealed partial class HubUpdates
             }
             work.Report("校验 Hub 更新包");
             stage.Unpack(hash,work);
+            if (local==null) stage.PublishedSha=hash;
             File.Delete(stage.Zip);
             return stage;
         }

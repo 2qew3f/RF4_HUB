@@ -72,7 +72,11 @@ public sealed partial class Vault
             try
             {
                 var local = Disk.Input(path);
-                if (build && InteropOnly(local)) return local;
+                if (build && InteropOnly(local))
+                {
+                    OfcmInventory.CheckReferences(local, bare:true);
+                    return local;
+                }
                 if (!manual && !MatchesClient(local, false, build)) continue;
                 OfcmInventory.Preview(local,GameVersion,build);
                 return local;

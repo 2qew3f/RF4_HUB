@@ -11,6 +11,7 @@ public sealed class HubPackage
     public string Version { get; }
     public string Folder { get; }
     public string Root { get; }
+    public string PublishedSha { get; internal set; } = "";
     public string VerifiedDigest { get; private set; } = "";
     public string Manifest => Combine(Folder,"files.json");
     internal string Zip => Combine(Folder,"download.zip");
@@ -84,6 +85,7 @@ public sealed class HubPackage
                 output.Write(buffer,0,count);
                 hash.AppendData(buffer,0,count);
             }
+            output.Flush(true);
             Require(written==e.Length,"更新包大小不匹配。");
             files.Add(new(name,written,Convert.ToHexStringLower(hash.GetHashAndReset())));
         }
@@ -96,56 +98,107 @@ public sealed class HubPackage
 
     public static HubPackage Open(string folder, string version) => new(folder,version);
 
-    // The parent passes the digest directly, never a list of destination paths from the webview.
-    public void Install(string digest, Func<bool> healthy)
+    // Write the complete undo plan before changing the first destination. The journal
+    // remains live through the new executable's startup probe and any interrupted undo.
+    internal sealed record Entry(string Path, string Before, string After);
+    private string Journal => Combine(Folder,"transaction.json");
+    public bool Pending => File.Exists(Journal);
+    public static HubPackage? Interrupted(string root)
+    {
+        HubPackage? pending = null;
+        foreach (var dir in Directory.EnumerateDirectories(root,".rf4-update-*"))
+        {
+            if (!Regex.IsMatch(GetFileName(dir),@"\A\.rf4-update-[a-f0-9]{32}\z")) continue;
+            var stage = new HubPackage(dir,"");
+            if (!stage.Pending) continue;
+            Require(pending==null,"发现多次未完成的更新，请保留更新目录并检查备份。");
+            Disk.NoLinks(stage.Journal);
+            pending=stage;
+        }
+        return pending;
+    }
+
+    internal List<Entry> BeginInstall(string digest)
     {
         Disk.NoLinks(Manifest);
-        Require(Disk.Sha(Manifest)==digest,"更新包校验失败。");
+        Require(!Pending && Disk.Sha(Manifest)==digest,"更新包校验失败。");
         var records = Disk.Read<List<FileRecord>>(Manifest,1<<20);
-        var applied = new Stack<(string Name,bool Existed)>();
-        foreach (var f in records)
+        var plan = new List<Entry>();
+        var seen = new HashSet<string>(CI);
+        foreach (var f in records.OrderBy(x=>x.Path=="RF4Hub.exe"))
         {
-            _ = Item(f.Path);
-            Require(Disk.Sha(Item(f.Path,"next"))==f.Sha256,"更新包校验失败。");
+            var file=Item(f.Path);
+            Require(seen.Add(f.Path) && Disk.Sha(Item(f.Path,"next"))==f.Sha256,"更新包校验失败。");
+            string before=File.Exists(file) ? Disk.Sha(file) : "";
+            if (before!=f.Sha256) plan.Add(new(f.Path,before,f.Sha256));
         }
+        Disk.Write(Journal,plan);
+        return plan;
+    }
+
+    internal void Replace(Entry e)
+    {
+        var target=Item(e.Path);
+        var next=Item(e.Path,"next");
+        Directory.CreateDirectory(GetDirectoryName(target)!);
+        if (e.Before=="") File.Move(next,target);
+        else
+        {
+            var backup=Item(e.Path,"old");
+            Directory.CreateDirectory(GetDirectoryName(backup)!);
+            Require(Disk.Sha(target)==e.Before,"程序文件已变化，更新已停止。");
+            File.Replace(next,target,backup);
+        }
+    }
+
+    private void Settle() => File.Move(Journal,Combine(Folder,"settled.json"));
+
+    public void Recover()
+    {
+        Disk.NoLinks(Journal);
+        var plan=Disk.Read<List<Entry>>(Journal,2<<20);
+        var seen=new HashSet<string>(CI);
+        foreach (var e in plan.AsEnumerable().Reverse())
+        {
+            var target=Item(e.Path);
+            Require(seen.Add(e.Path) && e.After.Length==64 && e.Before.Length is 0 or 64,"更新记录无效。");
+            var current=File.Exists(target) ? Disk.Sha(target) : "";
+            if (current==e.Before) continue;
+            Require(current==e.After || current=="","程序文件已变化，已保留备份。");
+            if (e.Before=="")
+            {
+                Require(!File.Exists(Item(e.Path,"next")),"程序文件已变化，已保留备份。");
+                File.Delete(target);
+            }
+            else
+            {
+                var backup=Item(e.Path,"old");
+                Require(Disk.Sha(backup)==e.Before,"更新备份校验失败。");
+                File.Move(backup,target,true);
+            }
+        }
+        Settle();
+    }
+
+    public void Install(string digest, Func<bool> healthy)
+    {
+        var plan=BeginInstall(digest);
         try
         {
-            foreach (var f in records.OrderBy(x=>x.Path=="RF4Hub.exe"))
-            {
-                var target=Item(f.Path);
-                var source=Item(f.Path,"next");
-                var backup=Item(f.Path,"old");
-                bool existed=File.Exists(target);
-                Directory.CreateDirectory(GetDirectoryName(target)!);
-                if (existed)
-                {
-                    Directory.CreateDirectory(GetDirectoryName(backup)!);
-                    File.Replace(source,target,backup);
-                }
-                else File.Move(source,target);
-                applied.Push((f.Path,existed));
-            }
+            foreach (var entry in plan) Replace(entry);
             Require(healthy(),"新版启动检查未通过。");
+            Settle();
         }
         catch
         {
-            List<Exception> errors = [];
-            foreach (var (name,existed) in applied)
-            {
-                try
-                {
-                    if (existed) File.Move(Item(name,"old"),Item(name),true);
-                    else File.Delete(Item(name));
-                }
-                catch (Exception ex) { errors.Add(ex); }
-            }
-            if (errors.Count!=0) throw new AggregateException("更新回滚未完成。",errors);
+            Recover();
             throw;
         }
     }
 
     public void Discard()
     {
+        if (Pending) return;
         try { Disk.Remove(Root,Folder); }
         catch (Exception ex) when (ex is HubError or IOException or UnauthorizedAccessException) { }
     }

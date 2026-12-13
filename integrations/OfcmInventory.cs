@@ -1,4 +1,6 @@
 using System.IO.Compression;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 
 namespace Rf4Hub;
 
@@ -118,8 +120,51 @@ internal sealed class OfcmInventory
         }
     }
 
-    // Preview reads the ZIP directory and at most one bounded manifest. Import still verifies
-    // copied bytes, assembly metadata and the loader entry point before committing anything.
+    internal static readonly string[] CompilerInterop = ["UnityEngine.CoreModule", "UnityEngine.UIModule",
+        "UnityEngine.UI", "UnityEngine.TextRenderingModule", "Il2Cppmscorlib"];
+    internal static readonly string[] CompilerCore = ["Il2CppInterop.Runtime", "BepInEx.Core", "BepInEx.Unity.Common",
+        "0Harmony", "Il2CppInterop.HarmonySupport", "BepInEx.Unity.IL2CPP"];
+
+    internal static void CheckReferences(string source, bool bare = false, Dictionary<string,ZipArchiveEntry>? entries = null,
+        string prefix = "")
+    {
+        List<string> invalid = [];
+        void Inspect(string path, string assembly)
+        {
+            try
+            {
+                using var input = OpenReference(path);
+                using var pe = new PEReader(input, PEStreamOptions.PrefetchMetadata);
+                var meta = pe.GetMetadataReader();
+                if (meta.IsAssembly && CI.Equals(meta.GetString(meta.GetAssemblyDefinition().Name), assembly)) return;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or
+                BadImageFormatException or InvalidOperationException or ArgumentException or HubError) { }
+            invalid.Add(path);
+        }
+        Stream OpenReference(string path)
+        {
+            if (entries == null)
+            {
+                var file = Disk.Child(source, path);
+                Disk.NoLinks(file);
+                return File.OpenRead(file);
+            }
+            Require(entries.TryGetValue(prefix + path, out var entry) && entry.Length is > 0 and <= 128L << 20,
+                "无效的程序集。");
+            using var input = entry.Open();
+            var bytes = new byte[entry.Length];
+            input.ReadExactly(bytes);
+            return new MemoryStream(bytes, false);
+        }
+        foreach (var name in CompilerInterop.Append("Assembly-CSharp"))
+            Inspect((bare ? "" : "BepInEx/interop/") + name + ".dll", name);
+        if (!bare)
+            foreach (var name in CompilerCore) Inspect("BepInEx/core/" + name + ".dll", name);
+        Require(invalid.Count == 0, "缺失或无效的构建组件：" + string.Join(", ", invalid));
+    }
+
+    // Metadata only. No plug-in code runs during preview.
     internal static void Preview(string source, string gameVersion, bool compile = false)
     {
         void Check(Func<string, bool> exists, OfcmInventory? inventory)
@@ -137,7 +182,9 @@ internal sealed class OfcmInventory
         if (Directory.Exists(source))
         {
             var root = Archives.FindRoot(source, "BepInEx/core", InventoryName);
-            Check(p => File.Exists(Disk.Child(root, p)), Open(root, gameVersion));
+            var manifest = Open(root, gameVersion);
+            if (compile) CheckReferences(root);
+            Check(p => File.Exists(Disk.Child(root, p)), manifest);
             return;
         }
 
@@ -163,6 +210,7 @@ internal sealed class OfcmInventory
             using var stream = entry.Open();
             inventory = Read(source, stream, entry.Length, gameVersion, Contains);
         }
+        if (compile) CheckReferences(source, false, entries, prefix);
         Check(Contains, inventory);
     }
 

@@ -102,9 +102,30 @@ internal sealed class Offline
             !watcher.Saved(), "incremental grouped summary excludes private values and avoids duplicate notifications");
     }
 
+    private sealed class ReleaseFeed : HttpMessageHandler
+    {
+        public string Body = "";
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token) =>
+            Task.FromResult(new HttpResponseMessage(Body=="" ? System.Net.HttpStatusCode.NotFound : System.Net.HttpStatusCode.OK)
+                { Content=new StringContent(Body) });
+    }
+
     private void CheckHubReleases()
     {
-        var updates = new HubUpdates(temp, "0.4.2");
+        using var feed=new ReleaseFeed();
+        using var metadata=new HttpClient(feed);
+        var updates = new HubUpdates(temp, "0.4.2") { Metadata=metadata };
+        var hash=new string('a',64);
+        feed.Body=JsonSerializer.Serialize(new { tag_name="v0.4.10",draft=false,prerelease=false,assets=new[] {
+            new { name="RF4-Hub-v0.4.10-win-x64.zip",state="uploaded",size=100,digest="sha256:"+hash }
+        }});
+        bool Matches(HubUpdate? lookup=null) => updates.StillPublished("0.4.10",hash,lookup).GetAwaiter().GetResult();
+        HubUpdate Refresh() => updates.Check(true).GetAwaiter().GetResult();
+        Expect(Matches(Refresh()) && Matches(),"staged package still matches published digest");
+        feed.Body=feed.Body.Replace(hash,new string('b',64));
+        Expect(!Matches() && !Matches(Refresh()),"cancel same-version replacement despite cached version");
+        feed.Body="";
+        Expect(!Matches() && !Matches(Refresh()),"cancel withdrawn release before installation");
         HubUpdate Inspect(string tag, bool pre = false, bool zip = true) => updates.Inspect(System.Net.HttpStatusCode.OK,
             JsonSerializer.Serialize(new { tag_name = tag, draft = false, prerelease = pre, assets = new[] {
                 new { name = zip ? $"RF4-Hub-{tag}-win-x64.zip" : "SDK.zip", state = "uploaded", size = 100 }
@@ -140,6 +161,32 @@ internal sealed class Offline
         Fails(()=>patch.Install(Disk.Sha(patch.Manifest),()=>false),"failed Hub startup");
         Expect(File.ReadAllText(Combine(app,"web/start.js"))=="original" && !File.Exists(Combine(app,"web/new.js")) &&
             File.ReadAllText(Combine(app,"Config/library.txt"))=="keep","restore original files and remove additions");
+        foreach (var cut in new[]{0,1,2,3})
+        {
+            var root=Combine(temp,"recover-"+cut);
+            Put(root,"web/start.js","old page");
+            Put(root,"RF4Hub.exe","old program");
+            Put(root,"Library/data","keep");
+            var stage=HubPackage.Create(root,"0.4.10");
+            var incoming=Combine(stage.Folder,"next");
+            Disk.Write(stage.Manifest,new[]{Put(incoming,"RF4Hub.exe","new program"),
+                Put(incoming,"web/start.js","new page"),Put(incoming,"web/extra.js","added")});
+            var plan=stage.BeginInstall(Disk.Sha(stage.Manifest));
+            foreach (var change in plan.Take(cut)) stage.Replace(change);
+            HubPackage.Cleanup(root);
+            var interrupted=HubPackage.Interrupted(root)!;
+            if (cut==3)
+            {
+                File.WriteAllText(Combine(root,"web/start.js"),"external edit");
+                Fails(interrupted.Recover,"protect external edit during recovery");
+                Expect(interrupted.Pending,"retry partial recovery after next restart");
+                File.WriteAllText(Combine(root,"web/start.js"),"new page");
+            }
+            HubPackage.Interrupted(root)!.Recover();
+            Expect(HubPackage.Interrupted(root)==null && File.ReadAllText(Combine(root,"web/start.js"))=="old page" &&
+                !File.Exists(Combine(root,"web/extra.js")) && File.ReadAllText(Combine(root,"RF4Hub.exe"))=="old program" &&
+                File.ReadAllText(Combine(root,"Library/data"))=="keep","update interrupted after file "+cut);
+        }
         var path = Combine(temp,"hub-update.json");
         Disk.Write(path,available);
         Expect(updates.Check(false).GetAwaiter().GetResult() == available &&
@@ -345,6 +392,13 @@ internal sealed class Offline
                 Fails(() => { using var other = new Vault(Root); }, "single writer per library");
                 var setup = Prepare(v);
                 var request = setup with { FrameworkId = Vault.ClientIntent };
+                var sparse = Combine(temp,"interop");
+                Put(sparse,"UnityEngine.CoreModule.dll","not an assembly");
+                File.Copy(typeof(Offline).Assembly.Location, Combine(sparse,"Il2Cppmscorlib.dll"));
+                var badRefs = v.PreviewInstall(request with { ClientRevision=Vault.FrameworkPin }, null, sparse, new()).GetAwaiter().GetResult();
+                Expect(badRefs.Blocks.Any(b => OfcmInventory.CompilerInterop.All(n=>b.Contains(n+".dll")) &&
+                    b.Contains("Assembly-CSharp.dll")) && !badRefs.Steps!.Any(step => step.Key=="tool"),
+                    "list missing, malformed and renamed interop assemblies before fetching tools");
                 var incomplete = Put(temp, "partial.zip", "broken zip");
                 var missing = v.PreviewInstall(request, null, Combine(temp, incomplete.Path), new()).GetAwaiter().GetResult();
                 Expect(missing.Blocks.Count > 0 && missing.Steps!.Single().Source == "" &&

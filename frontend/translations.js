@@ -1,5 +1,8 @@
 'use strict'
 const translations = {
+  "更新包已变化，已取消待安装的更新。请重新检查。": {"en":"The package changed. The pending update was cancelled. Check again.","fr":"Le paquet a changé. Mise à jour annulée. Relancez la vérification.","ru":"Пакет изменился. Установка отменена. Проверьте обновления ещё раз."},
+  "无法确认更新包仍然有效，已保留当前版本。": {"en":"Could not revalidate the update. Your current version was kept.","fr":"Mise à jour impossible à reconfirmer. Votre version actuelle est conservée.","ru":"Не удалось подтвердить актуальность пакета. Сохранена текущая версия."},
+  "缺失或无效的构建组件：": {"en":"Missing or invalid build dependencies:","fr":"Dépendances de compilation absentes ou invalides :","ru":"Отсутствуют или повреждены компоненты сборки:"},
   "请选择版本更高的 Hub 便携包。": {"en":"Select a newer Hub portable ZIP.","fr":"Choisissez un ZIP portable plus récent.","ru":"Выберите более новую портативную версию Hub."},
   "请从完整解压的便携版更新。": {"en":"Update from the extracted portable app.","fr":"Mettez à jour depuis le dossier extrait.","ru":"Обновляйте из распакованной версии."},
   "更新包大小不匹配。": {"en":"Unexpected package size.","fr":"Taille du paquet incorrecte.","ru":"Размер пакета не совпадает."},

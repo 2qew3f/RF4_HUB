@@ -89,7 +89,7 @@ Hub 使用 Windows Forms + WebView2，本机核心使用 .NET 10。页面、插�
 
 [下载器](../integrations/UpdateDownload.cs) 重新查询正式版，按仓库和版本构造下载地址，使用 GitHub [发布资产摘要](https://docs.github.com/en/rest/releases/assets) 或同版校验文件核对 SHA-256。私测用系统文件选择框指定可信 ZIP，读取同目录下的 `.zip.sha256`。校验和用于检查内容完整性；请通过可信渠道取得离线包和校验文件。
 
-[安装器](../integrations/HubPackage.cs) 限制文件路径、数量和总大小，校验程序名与版本。原程序副本作为[更新进程](../app/PortableUpdate.cs)，等待原进程退出，复核暂存文件，逐个备份并替换程序文件，最后替换 EXE。新版用独立的 `--check-startup --workspace` 验证启动；失败按逆序还原。已完成的临时目录在下次启动清理。回滚遇到文件锁时保留旧文件供人工恢复。
+[安装器](../integrations/HubPackage.cs) 限制文件路径、数量和总大小，校验程序名与版本。在线包在刷新和安装前复核版本与 ZIP 摘要；最终校验绕过每日缓存。离线包只使用本地校验文件。原程序副本作为[更新进程](../app/PortableUpdate.cs)，等待原进程退出，复核暂存文件，将逐文件的新旧摘要写入 `transaction.json`，再逐个备份并替换程序文件，最后替换 EXE。新版用独立的 `--check-startup --workspace` 验证启动；失败按逆序还原。正常启动时，若有未完成的事务，先从当前程序启动独立恢复进程，按摘要还原再重启。遇到外部修改时保留备份并暂停。已完成的临时目录在下次启动清理。回滚遇到文件锁时保留旧文件供人工恢复。
 
 ## 上游与启动交接
 
@@ -97,7 +97,7 @@ Hub 使用 Windows Forms + WebView2，本机核心使用 .NET 10。页面、插�
 
 [兼容清单](../integrations/Revisions.cs) 从 OFCM 提交历史读取上游锁文件与 API 版本，按游戏、编译工具和接口过滤。内置回退版本见 Build.cs。首次预览解析 latest，确认时只使用预览锁定的提交。两端独立记录来源；本地构建按类型、游戏、版本和完整提交号复用。清单更新不改环境。
 
-[客户端](../integrations/ClientBuild.cs) 从本地运行库或互操作目录准备引用，用随 Hub 发布的 Roslyn 编译三个 OFCM 程序集。仅提供互操作文件时，先下载并校验 BepInEx 运行库。服务端按 [OFCM Overlay](https://github.com/OpenFisherCommunity/OFCM/blob/main/docs/SERVER_OVERLAY.md) 锁定的模拟器提交核对补丁、执行上游 Go 测试并编译。元数据匹配不代表已实测每个提交。
+[客户端](../integrations/ClientBuild.cs) 从本地运行库或互操作目录准备引用，用随 Hub 发布的 Roslyn 编译三个 OFCM 程序集。[预检与编译](../integrations/OfcmInventory.cs) 共用必需引用清单，先读程序集元数据并核对名称。仅提供互操作文件时，预检通过后才下载并校验 BepInEx 运行库。服务端按 [OFCM Overlay](https://github.com/OpenFisherCommunity/OFCM/blob/main/docs/SERVER_OVERLAY.md) 锁定的模拟器提交核对补丁、执行上游 Go 测试并编译。元数据匹配不代表已实测每个提交。
 
 1. 先排除已有游戏及端口冲突。核对当前环境的受管程序和本地回环地址。
 2. OFCL 的 launcher.exe 使用本环境 config.yaml 启动服务控制中心。等同一环境下的 gameserver 和 gateway 就绪，再交给随包的 join.exe。该登录器优先读取自己旁边的 join.json，Hub 在交接前绑定对应的游戏路径、本机连接和匹配的社区配置。

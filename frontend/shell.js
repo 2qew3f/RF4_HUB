@@ -105,6 +105,7 @@ function updateStatus() {
     available: stageFailed ? tr('后台下载未完成，可以手动重试。') : tr('可更新至'),
     current: tr('已是最新正式版'),
     ahead: tr('当前版本高于公开版'),
+    changed: tr('更新包已变化，已取消待安装的更新。请重新检查。'),
     pending: tr('便携包尚未就绪'),
     unavailable: tr('未找到公开正式版。仓库可能为私有，请登录 GitHub 查看。'),
     limited: tr('GitHub 暂时限制请求，请稍后重试。'),
@@ -154,6 +155,7 @@ async function checkHub(manual) {
   } catch {
     hubRelease = { status:'failed' }
   } finally {
+    if (hubRelease?.status!=='available' || stagedHub!==hubRelease.latest) stagedHub=''
     checkingHub = false
     refreshUpdateStatus()
   }

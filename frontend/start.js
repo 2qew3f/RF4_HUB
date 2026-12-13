@@ -23,7 +23,8 @@ async function openLibrary() {
     await reload()
     draw()
     if (window.chrome?.webview) void post('hubResult').then(status=>{
-      if (status) toast(status==='installed'?tr('Hub 已更新')+' · v'+model.version:tr('更新失败，已恢复旧版。'))
+      if (status) toast(status==='installed'?tr('Hub 已更新')+' · v'+model.version:
+        status==='withdrawn'?tr('无法确认更新包仍然有效，已保留当前版本。'):tr('更新失败，已恢复旧版。'))
     }).catch(()=>{})
     if (db.preferences.checkUpdates) void checkHub(false)
   } catch (e) {

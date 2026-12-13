@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace Rf4Hub;
 
-public sealed record HubUpdate(string Status, string Current, string Latest, DateTimeOffset CheckedAt, long Bytes = 0);
+public sealed record HubUpdate(string Status, string Current, string Latest, DateTimeOffset CheckedAt, long Bytes = 0, string Digest = "");
 
 /// Cached results are hints only. Always resolve a fresh release before installation.
 public sealed partial class HubUpdates(string profile, string current)
@@ -15,6 +15,7 @@ public sealed partial class HubUpdates(string profile, string current)
         Timeout = TimeSpan.FromSeconds(10),
         MaxResponseContentBufferSize = 1 << 20
     };
+    internal HttpClient Metadata { get; init; } = Client;
     private readonly SemaphoreSlim gate = new(1,1);
     private readonly string cache = Combine(profile, "hub-update.json");
 
@@ -40,7 +41,9 @@ public sealed partial class HubUpdates(string profile, string current)
             var files = release.GetProperty("assets").EnumerateArray().Where(a =>
                 a.GetProperty("name").GetString() == zip && a.GetProperty("state").GetString() == "uploaded").ToArray();
             long size = files.Length == 1 ? files[0].GetProperty("size").GetInt64() : 0;
-            return Result(size is > 0 and <= HubPackage.MaxZip ? "available" : "pending", latest.ToString()) with { Bytes = size };
+            var digest = files.Length == 1 && files[0].TryGetProperty("digest", out var field) ? field.GetString() : null;
+            return Result(size is > 0 and <= HubPackage.MaxZip ? "available" : "pending", latest.ToString())
+                with { Bytes = size, Digest = digest ?? "" };
         }
         catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {
@@ -78,7 +81,7 @@ public sealed partial class HubUpdates(string profile, string current)
                 using var request = new HttpRequestMessage(HttpMethod.Get, Endpoint);
                 request.Headers.UserAgent.ParseAdd("RF4-Hub");
                 request.Headers.Accept.ParseAdd("application/vnd.github+json");
-                using var response = await Client.SendAsync(request).ConfigureAwait(false);
+                using var response = await Metadata.SendAsync(request).ConfigureAwait(false);
                 result = Inspect(response.StatusCode, await response.Content.ReadAsStringAsync().ConfigureAwait(false));
             }
             catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException or InvalidOperationException)

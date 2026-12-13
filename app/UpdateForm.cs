@@ -21,6 +21,28 @@ internal sealed partial class HubForm
         Require(!live.Busy && live.WorldId==null && !live.Launching && live.Active.Length==0 && !vault.HoldingLinks,
             "请先关闭游戏和本地服务，再更新 Hub。");
     }
+    private bool checkingUpdate;
+    private async Task<HubUpdate> CheckUpdate(bool manual)
+    {
+        Require(!checkingUpdate && !installingHub && !restartForUpdate,"请先等待当前任务完成。");
+        checkingUpdate=true;
+        backgroundStop?.Cancel();
+        var stage=prepared;
+        try
+        {
+            var lookup=await Task.Run(()=>updates.Check(manual || stage!=null));
+            if (stage!=null && !terminating &&
+                !await updates.StillPublished(stage.Version,stage.PublishedSha,lookup) && prepared==stage)
+            {
+                StopBackground();
+                if (lookup.Status=="available" && lookup.Latest==stage.Version)
+                    return lookup with { Status="changed" };
+            }
+            return lookup;
+        }
+        finally { checkingUpdate=false; }
+    }
+
     private bool FinishUpdate()
     {
         if (backgroundStop!=null && !restartForUpdate)
@@ -29,7 +51,7 @@ internal sealed partial class HubForm
             backgroundStop.Cancel();
             return false;
         }
-        if (prepared==null || !restartForUpdate && !AutoInstall) return true;
+        if (checkingUpdate || prepared==null || !restartForUpdate && !AutoInstall) return true;
         try
         {
             UpdateIdle();
@@ -50,7 +72,7 @@ internal sealed partial class HubForm
 
     private async Task<bool> StageBackground(string version)
     {
-        if (!Program.CanUpdate || !AutoInstall || backgroundStop!=null || restartForUpdate || installingHub) return false;
+        if (checkingUpdate || !Program.CanUpdate || !AutoInstall || backgroundStop!=null || restartForUpdate || installingHub) return false;
         if (prepared?.Version==version) return true;
         using var stop=new CancellationTokenSource();
         backgroundStop=stop;
@@ -90,7 +112,10 @@ internal sealed partial class HubForm
             Disk.NoLinks(path);
             var info=Disk.Read<System.Text.Json.JsonElement>(path,512);
             File.Delete(path);
-            return info.GetProperty("result").GetString()=="installed" ? "installed" : "rollback";
+            return info.GetProperty("result").GetString() switch
+            {
+                "installed" => "installed", "withdrawn" => "withdrawn", _ => "rollback"
+            };
         }
         catch { return null; }
     }
@@ -98,6 +123,7 @@ internal sealed partial class HubForm
     private bool installingHub;
     private async Task InstallUpdate(string version,string? local,Work work)
     {
+        Require(!checkingUpdate,"请先等待当前任务完成。");
         UpdateIdle();
         backgroundStop?.Cancel();
         if (local!=null || prepared?.Version!=version)

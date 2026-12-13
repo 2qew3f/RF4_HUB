@@ -109,7 +109,7 @@ internal static class Program
     private static void Main(string[] args)
     {
         Startup.Start();
-        if (args is ["--finish-update", ..])
+        if (args is ["--finish-update" or "--recover-update", ..])
         {
             try { Environment.ExitCode = PortableUpdate.Finish(args); }
             catch { Environment.ExitCode = 2; }
@@ -132,6 +132,11 @@ internal static class Program
                 if (PortableUpdate.Active(AppContext.BaseDirectory))
                 {
                     MessageBox.Show("RF4 Hub 正在更新。 / Update in progress.", "RF4 Hub");
+                    return;
+                }
+                if (HubPackage.Interrupted(AppContext.BaseDirectory) is {} interrupted)
+                {
+                    PortableUpdate.Start(interrupted,true,safeTheme,recovery:true);
                     return;
                 }
                 HubPackage.Cleanup(AppContext.BaseDirectory);

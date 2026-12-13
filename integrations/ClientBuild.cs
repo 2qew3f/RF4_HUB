@@ -44,7 +44,9 @@ public sealed partial class Vault
         "5b63d7d0e92a2448ccd13b738ff95ff1cc1026c6d718555d4df8e6c824953ac4");
 
     private static bool InteropOnly(string source) => Directory.Exists(source) &&
-        File.Exists(Combine(source, "UnityEngine.CoreModule.dll")) && File.Exists(Combine(source,"Il2Cppmscorlib.dll"));
+        !File.Exists(Combine(source, "ofcm-package.json")) && !Directory.Exists(Combine(source, "BepInEx")) &&
+        (CI.Equals(GetFileName(source),"interop") ||
+         OfcmInventory.CompilerInterop.Any(name => File.Exists(Combine(source, name + ".dll"))));
 
     private async Task<string> Bootstrap(string source, Stage stage, Work work)
     {
@@ -98,11 +100,9 @@ public sealed partial class Vault
             work.Report("编译客户端增强组件", 0, 0, name);
             if (part == "BepInEx")
             {
-                foreach (var lib in new[] { "Il2CppInterop.Runtime", "BepInEx.Core", "BepInEx.Unity.Common",
-                    "0Harmony", "Il2CppInterop.HarmonySupport", "BepInEx.Unity.IL2CPP" })
+                foreach (var lib in OfcmInventory.CompilerCore)
                     Reference(Combine(runtime, "BepInEx/core", lib + ".dll"));
-                foreach (var lib in new[] { "UnityEngine.CoreModule", "UnityEngine.UIModule", "UnityEngine.UI",
-                    "UnityEngine.TextRenderingModule", "Il2Cppmscorlib" })
+                foreach (var lib in OfcmInventory.CompilerInterop)
                     Reference(Combine(runtime, "BepInEx/interop", lib + ".dll"));
             }
             var root = Combine(source, "client/src", name);

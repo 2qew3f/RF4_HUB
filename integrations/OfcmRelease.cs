@@ -36,10 +36,10 @@ public sealed partial class Vault
     // Offline baseline verified against the release inventory shipped at the time of this Hub build.
     internal static BuildRevision PreviewBaseline => Fallback with
     {
-        Commit = "9e6697924ee5be1e3abc22b6dfa7848d6d320076", Date = "2026-12-13", Title = "preview-9e6697924ee5",
-        Release = new("preview-9e6697924ee5",true,
-            new(874325003,97931731,"9aba0917b9f2a010185bb637cca5602015d070b4d315c47cfbb5769374997d7a"),
-            new(874325297,186183,"48f90b1eda186255eafdc0f74ecf4a293db33e8709330fdf2b2d0a538dd976d7"))
+        Commit = "45553de2d5c56b202eafdbc59953303d09ad1986", Date = "2026-12-13", Title = "preview-45553de2d5c5",
+        Release = new("preview-45553de2d5c5",true,
+            new(874945204,97958106,"1e98b6b9238db18c2c76e3b956e9a5ccd06dab4c62f9e163e24c033537c835f5"),
+            new(874945588,187243,"fd4d47c0d5a5ba82f429483f14003cd202d61700aba6e36e4f54f0a712af0a40"))
     };
 
     private string ReleasePath(OfcmFile file) => Disk.Child(Combine(Root,"downloads"),file.Sha256+".zip");

@@ -87,7 +87,11 @@ internal static class Configuration
         }
     }
 
-    // Only rebase a managed launch path that retains this world's exact identity.
+    // Both launch and staged component switches may follow the same world after a move.
+    internal static bool IsManagedClient(string world, string path) =>
+        IsPathFullyQualified(path) && path.EndsWith(DirectorySeparatorChar +
+            Combine("worlds", GetFileName(world), "client", "rf4_x64.exe"), StringComparison.OrdinalIgnoreCase);
+
     internal static void Rebase(string world, Setup setup, bool enhanced)
     {
         var file = Combine(world, "server", "config.yaml");
@@ -96,8 +100,7 @@ internal static class Configuration
         var yaml = Load(file);
         string old = Get(yaml, "launcher", "game_path");
         string target = GameExe(world);
-        var suffix = DirectorySeparatorChar + Combine("worlds", GetFileName(world), "client", "rf4_x64.exe");
-        if (CI.Equals(old, target) || !IsPathFullyQualified(old) || !old.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+        if (CI.Equals(old, target) || !IsManagedClient(world, old))
             return;
         CheckLocal(yaml, setup, enhanced);
         Set(Section(yaml, "launcher"), "game_path", target);

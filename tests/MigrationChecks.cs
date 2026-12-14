@@ -48,6 +48,17 @@ internal static class MigrationChecks
             Seed(Combine(v.WorldPath(copy.Id), "server"));
             Disk.CopyTree(v.SavePath(point.Id), GetDirectoryName(sourceDb)!, work, "测试副本");
             Seed(Combine(v.WorldPath(target.Id), "server"));
+            string Bindings(string worldId) => Combine(v.WorldPath(worldId), "hub-state", "item-bindings.json");
+            var sourceMap = Bindings(source.Id);
+            var targetMap = Bindings(target.Id);
+            const string original = """
+                {"schema":1,"nextCandidate":142,"items":[{"contentId":"demo.rod","systemId":"demo_rod","numericId":141}]}
+                """;
+            var other = original.Replace("rod", "float");
+            Directory.CreateDirectory(GetDirectoryName(sourceMap)!);
+            Directory.CreateDirectory(GetDirectoryName(targetMap)!);
+            File.WriteAllText(sourceMap, original);
+            File.WriteAllText(targetMap, other);
             using (var db = new SaveDatabase(sourceDb))
             {
                 db.Run("INSERT INTO profile(uid,name) VALUES(97301121,'migration-test')");
@@ -66,8 +77,12 @@ internal static class MigrationChecks
             var interrupt = new Work(p => { if (p.Stage == "验证整服存档") throw new HubError("rollback"); });
             Fails(() => v.ApplyTransfer(request,check.Stamp,target.Name,interrupt), "interrupt after file swap");
             Expect(Disk.Sha(targetDb) == hash, "original target restored");
+            Expect(File.ReadAllText(targetMap) == other, "rollback restores the original target allocator");
             var done = v.ApplyTransfer(request,check.Stamp,target.Name,work);
             v.CheckBackup(done.BackupId!,work);
+            Expect(File.ReadAllText(targetMap) == original &&
+                File.ReadAllText(Combine(v.SavePath(done.BackupId!), "hub-ofcm-bindings.json")) == other,
+                "whole-save replacement moves the source allocator and backs up the old one");
             using (var db = new SaveDatabase(targetDb))
             {
                 Expect(db.Count("profile")==check.Players && !db.Tables().Any(x=>x.Contains("ofcm")) &&
@@ -81,10 +96,12 @@ internal static class MigrationChecks
             var compatible = v.PreviewTransfer(same,work);
             Expect(compatible.KeepOverlay,"matching enhanced setup retains overlay");
             var cloned = v.ApplyTransfer(same,compatible.Stamp,"",work);
+            Expect(File.ReadAllText(Bindings(cloned.Id)) == original, "new environment retains source reservations");
             using (var db = new SaveDatabase(Configuration.Db(v.WorldPath(cloned.Id))))
                 Expect(db.Tables().Contains("ofcm_mod_state") && db.Count("profile") == check.Players,
                     "enhanced copy preserves the overlay and both players");
             var sql = request with { Mode="sql" };
+            File.WriteAllText(targetMap, other);
             var pair = v.TransferPlayers(sql, work);
             var from = pair.Sources.Single(x => x.Id != "97301121");
             sql = sql with { FromUid=from.Id, ToUid="97301121" };
@@ -96,6 +113,8 @@ internal static class MigrationChecks
                 "SQL preview counts backup and net save delta only");
             var updated = v.ApplyTransfer(sql,test.Stamp,target.Name,work);
             v.CheckBackup(updated.BackupId!,work);
+            Expect(File.ReadAllText(targetMap) == other && File.ReadAllText(sourceMap) == original,
+                "SQL player migration leaves both item allocators intact");
             using (var db = new SaveDatabase(targetDb))
             {
                 Expect(db.Count("profile")==check.Players && v.State.Worlds.Count == beforeCount &&
@@ -105,6 +124,10 @@ internal static class MigrationChecks
                     "SQL migrates a single player across UIDs without changing account, money or world count");
             }
             Fails(() => v.PreviewTransfer(sql with { ToUid="0" },work), "unknown player rejected");
+            File.Delete(sourceMap);
+            var legacy = v.PreviewTransfer(request,work);
+            v.ApplyTransfer(request,legacy.Stamp,target.Name,work);
+            Expect(!File.Exists(targetMap), "a legacy whole save cannot inherit unrelated target reservations");
             v.CheckBackup(point.Id,work);
         }
         finally { Disk.Remove(GetTempPath(),temp); }

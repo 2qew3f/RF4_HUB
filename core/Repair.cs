@@ -32,6 +32,7 @@ public sealed partial class Vault
         var next = Combine(stage.Path, "new");
         Directory.CreateDirectory(next);
         var shared = PrepareFiles(next, root, setup, plan.Temporary, work);
+        if (setup.HasClient) StageBindings(root, w.Setup, next, setup, work);
         var size = Disk.Files(next).Sum(f => new FileInfo(f).Length) - (State.Schema == 1 ? shared : 0);
         var paths = new[]{"client","client-files.json","server/bin","server/config.yaml",
             "server/certs","server/server_data"}.Concat(ModSwaps(root, next)).ToArray();

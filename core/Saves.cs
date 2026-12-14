@@ -13,7 +13,7 @@ public sealed partial class Vault
     public bool HasSave(string id) => File.Exists(Configuration.Db(WorldPath(id)));
     private static bool IsBackupDirectory(string name) => name is ".snapshots" or ".backups" or "backups" or "snapshots";
     private static bool SkipBackupDir(string path) => Directory.Exists(path) && IsBackupDirectory(GetFileName(path));
-    private static List<FileRecord> CopyStopped(string root, string dest, Work work)
+    private static List<FileRecord> CopyStopped(string root, string dest, Work work, string? bindings = null)
     {
         var db = Combine(root, "rf4server.db");
         Require(File.Exists(db), "尚未生成存档，完成首次游戏后再试。");
@@ -21,10 +21,13 @@ public sealed partial class Vault
         // Keep all source files open with writes denied throughout the copy,
         // including WAL, so another process cannot change the backup halfway.
         var files = Disk.Files(root, SkipBackupDir).Order(StringComparer.Ordinal).ToArray();
+        Require(!Path.Exists(Combine(root, ReservedBindings)), "进度目录中存在与备份保留文件同名的内容。");
         Require(files.Length is > 0 and <= 3000, "进度目录的文件数量异常。");
         var locks = new List<FileStream>();
         try
         {
+            if (bindings != null && File.Exists(bindings))
+                locks.Add(File.Open(bindings, FileMode.Open, FileAccess.Read, FileShare.Read));
             foreach (string path in files)
             {
                 work.Token.ThrowIfCancellationRequested();
@@ -36,6 +39,8 @@ public sealed partial class Vault
                 Require(input.Read(header) == 16 && header.SequenceEqual("SQLite format 3\0"u8), "存档数据库格式不正确。");
             }
             var entries = Disk.CopyTree(root, dest, work, "复制玩家进度", SkipBackupDir);
+            if (bindings != null && File.Exists(bindings))
+                entries.Add(Disk.Transfer(bindings, Combine(dest, ReservedBindings), ReservedBindings, work, "备份物品编号"));
             Require(files.SequenceEqual(Disk.Files(root, SkipBackupDir).Order(StringComparer.Ordinal)),
                 "进度目录在复制期间有变化，请完全退出后重试。");
             VerifyFiles(dest, entries, work, "验证进度副本");
@@ -49,7 +54,7 @@ public sealed partial class Vault
         EnsureOffline(id);
         var root = WorldPath(id);
         CheckDataRoot(Combine(root, "server"));
-        return CopyStopped(Combine(root, "server", "data"), dest, work);
+        return CopyStopped(Combine(root, "server", "data"), dest, work, WorldBindings(root, State.World(id).Setup));
     }
     internal static void CheckDataRoot(string server)
     {
@@ -86,7 +91,7 @@ public sealed partial class Vault
     {
         var id = world.Id;
         using var stage = new Stage(this);
-        var entries = CopyStopped(data, Combine(stage.Path, "data"), work);
+        var entries = CopyStopped(data, Combine(stage.Path, "data"), work, WorldBindings(WorldPath(id), world.Setup));
         var item = new SavePoint(NewId(), id, world.Name, world.Setup, Now(), Disk.Digest(entries), entries.Sum(f => f.Bytes), entries.Count);
         Disk.Write(Combine(stage.Path, "index.json"), entries);
         work.Token.ThrowIfCancellationRequested();

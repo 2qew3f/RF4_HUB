@@ -36,6 +36,30 @@ public sealed partial class Vault
         throw new HubError("无法确认 OFCM API 版本。");
     }
     private const string ApiAssembly = "BepInEx/plugins/OFCM/Rf4.Ofcm.Api.dll";
+    // The provider contract is additive: older releases can have the same API version.
+    private bool SupportsContentProviders(Package framework)
+    {
+        var directory = PackagePath(framework.Id);
+        const string contract = "IRf4ContentProvider";
+        const string ns = "Rf4.Ofcm.Api";
+        try
+        {
+            using var api = new PEReader(File.OpenRead(Disk.Child(directory, ApiAssembly)));
+            using var core = new PEReader(File.OpenRead(Disk.Child(directory, "BepInEx/plugins/OFCM/Rf4.Ofcm.Core.dll")));
+            if (!api.HasMetadata || !core.HasMetadata) return false;
+            var types = api.GetMetadataReader();
+            var host = core.GetMetadataReader();
+            return types.TypeDefinitions.Select(types.GetTypeDefinition).Any(t =>
+                       types.GetString(t.Namespace) == ns && types.GetString(t.Name) == contract) &&
+                   host.TypeReferences.Select(host.GetTypeReference).Any(t =>
+                       host.GetString(t.Namespace) == ns && host.GetString(t.Name) == contract);
+        }
+        catch (Exception ex) when (ex is IOException or BadImageFormatException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     private static readonly string[] BootstrapFiles = ["winhttp.dll", "doorstop_config.ini", ApiAssembly,
         "BepInEx/plugins/OFCM/Rf4.Ofcm.BepInEx.dll", "BepInEx/plugins/OFCM/Rf4.Ofcm.Core.dll"];
     private static readonly string[] RuntimeFiles = ["BepInEx/core/BepInEx.Unity.IL2CPP.dll",
@@ -178,6 +202,15 @@ public sealed partial class Vault
         Require(deps.Concat(after).All(Valid), "依赖 ID 格式不正确。");
         bool client = data.TryGetProperty("client", out var c) && c.ValueKind == JsonValueKind.Object && Flag(c, "enabled", true);
         bool server = data.TryGetProperty("server", out var s) && s.ValueKind == JsonValueKind.Object && Flag(s, "enabled", true);
+        var provider = client && c.TryGetProperty("contentProvider", out _) ? Text(c, "contentProvider") : null;
+        if (provider != null)
+        {
+            Require(Valid(provider) && provider != id && deps.Contains(provider, StringComparer.Ordinal),
+                "内容包必须在 dependencies 中声明独立的前置 MOD。");
+            Require(Text(c, "runtime") == "declarative" && ArrayOf(c, "contentFiles").Length > 0 &&
+                !c.TryGetProperty("native", out _) && Text(c, "entry") == "" && Text(c, "entryType") == "",
+                "使用前置的内容包需要声明内容文件，客户端入口应由前置 MOD 提供。");
+        }
         Require(client || server, "清单没有启用的客户端或服务端部分。");
         Require(Text(data, "scope", "player").Trim().ToLowerInvariant() is "" or "player" or "global", "Mod 作用域应为 player 或 global。");
         if (server)
@@ -235,6 +268,6 @@ public sealed partial class Vault
             p.Name.Equals("native", StringComparison.OrdinalIgnoreCase) || p.Name.Contains("patch", StringComparison.OrdinalIgnoreCase) || p.Name.Contains("managedScenes", StringComparison.OrdinalIgnoreCase));
         return new(id, name, version, Text(data, "apiVersion"), Text(data, "gameVersion", "*"), client, server,
             server && Flag(s, "required"), deps, after, ArrayOf(c, "capabilities").Concat(ArrayOf(s, "capabilities")).Distinct().ToArray(),
-            paths.ToArray(), wireHash, native, Flag(data, "enabled", true), settings);
+            paths.ToArray(), wireHash, native, Flag(data, "enabled", true), settings, ContentProvider: provider);
     }
 }

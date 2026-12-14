@@ -53,6 +53,7 @@ public sealed partial class Vault
     // Read only metadata, before preview. A commit from a theme never becomes a URL or git argument.
     private static readonly HttpClient Discovery = new(new HttpClientHandler { AllowAutoRedirect=false, UseCookies=false })
         { MaxResponseContentBufferSize = 1 << 20 };
+    internal HttpClient RevisionFeed { get; init; } = Discovery;
     public async Task<int> Discover(Work work, int page = 1, bool first = false, bool sources = false)
     {
         Require(page is >= 1 and <= 50, "版本页码无效。");
@@ -63,7 +64,7 @@ public sealed partial class Vault
             using var request = new HttpRequestMessage(HttpMethod.Get, OfcmRepo + path);
             request.Headers.UserAgent.ParseAdd("RF4-Hub");
             request.Headers.Accept.ParseAdd("application/vnd.github.raw+json");
-            using var response = await Discovery.SendAsync(request, cancel.Token);
+            using var response = await RevisionFeed.SendAsync(request, cancel.Token);
             if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return "";
             response.EnsureSuccessStatusCode();
             return await response.Content.ReadAsStringAsync(cancel.Token);
@@ -98,7 +99,9 @@ public sealed partial class Vault
                 var known=prior.FirstOrDefault(x=>x.Commit==sha);
                 if (known!=null)
                 {
-                    next=known with {Date=date,Title=title,Release=release};
+                    // Source browsing cannot withdraw a release, replace its digests,
+                    // or make an archived preview selectable as an unverified build.
+                    next=sources && known.Release!=null ? known : known with {Date=date,Title=title,Release=release};
                 }
                 else
                 {

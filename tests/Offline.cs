@@ -5,7 +5,7 @@ using static Scenarios;
 using static Rf4Hub.Guard;
 using static System.IO.Path;
 
-internal sealed class Offline
+internal sealed partial class Offline
 {
     private readonly string temp = Combine(GetTempPath(), "rf4-hub-offline-" + NewId());
     private string Root => Combine(temp, "library");
@@ -175,7 +175,9 @@ internal sealed class Offline
             OfcmRelease.Parse(Listing("preview-000000000000", digest), out _) == null,
             "reject unverified, draft and mismatched preview releases");
 
-        using var v = new Vault(Combine(temp,"release-list"));
+        using var feed = new ReleaseFeed();
+        using var client = new HttpClient(feed);
+        using var v = new Vault(Combine(temp,"release-list")) { RevisionFeed = client };
         v.State.OfcmChecked = Now();
         var archived = preview with { Release = release with { Archived = true } };
         var stable = preview with { Commit = new string('b',40), Release = release with { Preview = false, Tag = "v0.8.2" } };
@@ -183,6 +185,13 @@ internal sealed class Offline
         v.State.Revisions.AddRange([archived,stable,newest]);
         Expect(v.Builds().First() == newest && v.Builds().Last() == archived && !v.CanPrepare(archived,false),
             "numeric stable version order; withdrawn preview remains identifiable only");
+        feed.Body = JsonSerializer.Serialize(new[] { newest, archived }.Select(r => new {
+            sha = r.Commit, commit = new { message = "source listing", committer = new { date = Now() } }
+        }));
+        v.Discover(new(), sources:true).GetAwaiter().GetResult();
+        Expect(v.Builds().First() == newest && v.Builds().Last() == archived &&
+            !v.CanPrepare(v.Builds().Last(), true),
+            "source discovery preserves release metadata and withdrawn previews");
     }
 
     private void CheckHubReleases()
@@ -461,6 +470,7 @@ internal sealed class Offline
             ArchiveChecks();
             ReuseChecks();
             LinkChecks();
+            ContentLifecycle();
             string id;
             Setup target;
             using (var v = new Vault(Root))
@@ -655,7 +665,17 @@ internal sealed class Offline
         Expect(!File.Exists(loader) && !Directory.Exists(Combine(root,"client","BepInEx")),"pure client removes runtime");
         Fails(()=>v.Change(migrated.Id,pure with { ServerId=enhanced.Id },new()),"protected server cannot be enhanced");
         var enhancedSetup = pure with { ServerId=enhanced.Id, KeepPureServer=false };
+        var yaml = Combine(root, "server", "config.yaml");
+        string PreviousClient(string worldId) => Configuration.GameExe(Combine(temp, "old", "worlds", worldId));
+        Configuration.Server(yaml, yaml, PreviousClient(id), pure, false);
+        var backups = v.State.Backups.Count;
+        Fails(() => v.Change(migrated.Id, enhancedSetup, new()), "switch rejects a path to a different world");
+        Expect(v.State.Backups.Count == backups && Configuration.Get(Configuration.Load(yaml), "launcher", "game_path") == PreviousClient(id),
+            "invalid launcher path leaves configuration and backups untouched");
+        Configuration.Server(yaml, yaml, PreviousClient(migrated.Id), pure, false);
         v.Change(migrated.Id,enhancedSetup,new());
+        Expect(Configuration.Get(Configuration.Load(yaml), "launcher", "game_path") == Configuration.GameExe(root),
+            "switching components before the first launch follows a moved library");
         Expect(File.ReadAllText(bin)=="test enhanced" && v.State.Backups.Any(x=>x.WorldId==migrated.Id && !x.Setup.HasClient),
             "server switch replaces executable and backs up existing progress");
         CheckModAdmin(v, migrated.Id, enhancedSetup);

@@ -46,10 +46,7 @@ public sealed partial class Vault
         if (overlay.Count == 0) return 0;
         bool Used(string table, string from) => tables.Contains(table) &&
             db.One("SELECT 1 FROM " + from + " LIMIT 1") == "1";
-        Require(!Used("ofcm_item_origin", "ofcm_item_origin")
-            && !Used("ofcm_item_definition", "item JOIN ofcm_item_definition USING(item_id)")
-            && !Used("ofcm_item_definition", "owned_items JOIN ofcm_item_definition USING(item_id)")
-            && !Used("ofcm_player_item_numeric", "item i JOIN ofcm_player_item_numeric n ON i.uid=n.userid AND i.numeric_id=n.numeric_id"),
+        Require(LiveContent(db, tables).Count == 0,
             "存档仍有关联的 MOD 物品。请使用相同服务端 MOD 的增强环境，或先在原环境处理这些物品。");
         Require(!Used("ofcm_fish_definition", "catch_log JOIN ofcm_fish_definition USING(fish_key)")
             && !Used("ofcm_fish_definition", "catch_seen JOIN ofcm_fish_definition USING(fish_key)")
@@ -192,7 +189,8 @@ public sealed partial class Vault
             if (request.Overwrite)
             {
                 backupSize = entries.Sum(f => f.Bytes);
-                replaced = entries.Where(f => SaveFiles.Contains(f.Path) && (!request.IsSql || f.Path != IdentityMap))
+                replaced = entries.Where(f => (SaveFiles.Contains(f.Path) && (!request.IsSql || f.Path != IdentityMap))
+                    || (!request.IsSql && f.Path == ReservedBindings))
                     .Sum(f => f.Bytes);
             }
             using var old = new SaveDatabase(Combine(prior, MainDb));
@@ -219,7 +217,7 @@ public sealed partial class Vault
         var folder = Combine(stage.Path, "trial");
         var data = Combine(folder, "data");
         Directory.CreateDirectory(data);
-        var skipped = Disk.Files(source).Count(f => !SaveFiles.Contains(Disk.Rel(source, f)));
+        var skipped = Disk.Files(source).Count(f => Disk.Rel(source, f) != ReservedBindings && !SaveFiles.Contains(Disk.Rel(source, f)));
         foreach (var name in SaveFiles)
         {
             var file = Combine(source, name);
@@ -262,6 +260,12 @@ public sealed partial class Vault
         bool mapped = File.Exists(map);
         File.Move(path, Combine(ready, MainDb));
         if (mapped) File.Move(map, Combine(ready, IdentityMap));
+        var bindings = Combine(source, ReservedBindings);
+        if (File.Exists(bindings))
+        {
+            ReadBindings(bindings);
+            File.Move(bindings, Combine(ready, ReservedBindings));
+        }
         var bytes = Disk.Files(ready).Sum(f => new FileInfo(f).Length);
         var game = State.Base(dst.Setup.BaseId);
         var client = request.Overwrite ? 0 : game.Bytes - game.SharedBytes;
@@ -285,6 +289,10 @@ public sealed partial class Vault
         var preview = PrepareTransfer(request, stage, work, out var previous);
         Require(stamp == preview.Stamp, "存档或环境已变化，请重新检查兼容性。");
         var data = Combine(stage.Path, "new", "server", "data");
+        // Whole-save replacement changes the client allocator as one journal entry.
+        // Per-character SQL transfers retain the target equipment and allocator.
+        if (request.Overwrite && !request.IsSql)
+            UnpackBindings(data, Combine(stage.Path, "new"), dst.Setup);
         var expected = Disk.Files(data).Select(f => new FileRecord(GetFileName(f), new FileInfo(f).Length, Disk.Sha(f))).ToList();
         work.Report("核对即将写入的存档");
         if (!request.Overwrite)
@@ -304,12 +312,15 @@ public sealed partial class Vault
         Require((backup?.Digest ?? "") == previous && HasSave(dst.Id) == preview.HasTarget,
             "目标进度在备份期间发生变化，已取消覆盖。");
         var entries = SaveFiles.Where(n => !request.IsSql || n != IdentityMap).Where(n => File.Exists(Combine(dest, n)) || File.Exists(Combine(data, n)))
-            .Select(n => "server/data/" + n).ToArray();
+            .Select(n => "server/data/" + n).ToList();
+        if (!request.IsSql && (File.Exists(WorldBindings(root, dst.Setup)) ||
+            File.Exists(Disk.Child(Combine(stage.Path, "new"), BindingPath(dst.Setup)))))
+            entries.Add(BindingPath(dst.Setup));
         var snap = new Snapshot(NewId(), dst.Id, dst.Name, dst.Setup, Now(), "迁移前的搭配", prior);
         EnsureOffline(dst.Id);
         Require(prior == SaveStamp(root), "目标数据已变化，请重新检查。");
         work.Token.ThrowIfCancellationRequested();
-        Swap(stage, snap, entries, () =>
+        Swap(stage, snap, [..entries], () =>
         {
             VerifyFiles(dest, expected, work, "验证整服存档");
             work.Token.ThrowIfCancellationRequested();

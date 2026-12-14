@@ -27,12 +27,17 @@ public sealed partial class Vault
             Require(State.Package(from.Setup.ServerId).Kind != "enhanced" || server.Kind == "enhanced",
                 "带扩展数据的存档不能直接降级为原版，请使用独立新档。");
             CopyProgress(cloneSave, data, work);
+            var removed = Retiring(from.Setup, setup, State.Package);
+            if (removed.Length > 0)
+                CheckContentOwners(data, from.Setup.Mods.Where(s => s.Enabled)
+                    .Select(s => State.Package(s.PackageId).Mod!).ToArray(), removed, true);
         }
         if (!string.IsNullOrEmpty(restore))
             RestoreProgress(restore, data, setup, work);
         if (!string.IsNullOrEmpty(external))
             ImportProgress(external, data, work);
         stagedProgress?.Invoke(data);
+        UnpackBindings(data, stage.Path, setup);
         var size = Disk.Files(stage.Path).Sum(path => new FileInfo(path).Length) - (State.Schema == 1 ? shared : 0);
         var world = new World(id, name, Math.Clamp(cover, 0, 6), setup, Now(), Shared: shared, Private: size);
         work.Token.ThrowIfCancellationRequested();
@@ -185,16 +190,17 @@ public sealed partial class Vault
         var checkMods = State.Package(w.Setup.ServerId).Kind == "enhanced" || State.Package(proposed.ServerId).Kind == "enhanced";
         if (checkMods && review == null)
             Require(!ReviewMods(id, work).HasChanges, "后台 MOD 已变化，请先在环境配置中核对。");
+        CheckRetirement(id, proposed, State.Package, work);
+        bool clientChanged = w.Setup.FrameworkId != proposed.FrameworkId;
+        bool serverChanged = w.Setup.ServerId != proposed.ServerId;
+        if (clientChanged || serverChanged)
+            CheckWorld(id, work, false, allowRelocation: true);
         if ((plan.SaveRisk || review != null) && HasSave(id))
             Backup(id, work);
         using var stage = new Stage(this);
         var next = Combine(stage.Path, "new");
         Directory.CreateDirectory(next);
-        bool clientChanged = w.Setup.FrameworkId != proposed.FrameworkId;
-        bool serverChanged = w.Setup.ServerId != proposed.ServerId;
         var paths = new List<string> { "server/config.yaml" };
-        if (clientChanged || serverChanged)
-            CheckWorld(id, work, false);
         if (clientChanged)
         {
             // Only swap the loader, never the game tree or linked resources.
@@ -232,6 +238,12 @@ public sealed partial class Vault
             paths.Add("client/" + f);
         }
         StageConfiguration(next, root, root, proposed, work);
+        if (w.Setup.HasClient || proposed.HasClient)
+        {
+            StageBindings(root, w.Setup, next, proposed, work);
+            if (w.Setup.HasClient != proposed.HasClient)
+                paths.Add(BindingPath(w.Setup.HasClient ? proposed : w.Setup));
+        }
         if (checkMods) paths.AddRange(ModSwaps(root, next));
         var snap = new Snapshot(NewId(), id, w.Name, w.Setup, Now(), reason, SaveStamp(root));
         var changed = w with
@@ -260,7 +272,8 @@ public sealed partial class Vault
             Require(prev.SaveStamp == SaveStamp(WorldPath(prev.WorldId)), "进度已有变化，请从匹配的存档备份创建副本。");
         return Change(prev.WorldId, prev.Setup, work, "撤销搭配，保留进度");
     }
-    public void CheckWorld(string id, Work work, bool deep)
+    public void CheckWorld(string id, Work work, bool deep) => CheckWorld(id, work, deep, allowRelocation: false);
+    private void CheckWorld(string id, Work work, bool deep, bool allowRelocation)
     {
         var w = State.World(id);
         var root = WorldPath(id);
@@ -276,7 +289,10 @@ public sealed partial class Vault
             "客户端或服务端不完整，请从资料库重建副本。");
         CheckDataRoot(server);
         var yaml = Configuration.Load(Combine(server, "config.yaml"));
-        Require(CI.Equals(Configuration.Get(yaml, "launcher", "game_path"), Configuration.GameExe(root)),
+        // StageConfiguration writes the new path inside the swap; the post-swap check is strict.
+        var gamePath = Configuration.Get(yaml, "launcher", "game_path");
+        Require(CI.Equals(gamePath, Configuration.GameExe(root)) ||
+            (allowRelocation && Configuration.IsManagedClient(root, gamePath)),
             "登录器指向其他客户端，请修复环境。");
         Configuration.CheckLocal(yaml, setup, enhanced);
         if (!setup.HasClient)

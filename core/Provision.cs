@@ -195,6 +195,11 @@ public sealed partial class Vault
             steps.Insert(0,new("tool", GitTool.Name, "下载构建工具", File.Exists(CachedTool(GitTool)) ? 0 : GitTool.Bytes));
         var plan = PlanCore(s, existing, virtuals);
         plan.Blocks.AddRange(failures);
+        if (!string.IsNullOrEmpty(existing) && plan.Blocks.Count == 0)
+        {
+            try { CheckRetirement(existing, s, key => virtuals.GetValueOrDefault(key) ?? State.Package(key), work); }
+            catch (HubError e) { plan.Blocks.Add(e.Message); }
+        }
         long staging = steps.Any(x => x.Key == ServerIntent && x.Action != "已就绪") ? BuildSpace : 0;
         if (steps.Any(x => x.Key == ClientIntent && x.Action != "已就绪")) staging += 768L << 20;
         return plan with

@@ -135,7 +135,8 @@ public sealed partial class Vault
                 else if (kind == "worlds" && segments.Length == 3 && progress.ContainsKey(id))
                 {
                     var path = segments[2];
-                    if (path.StartsWith("server/data/", StringComparison.OrdinalIgnoreCase))
+                    if (path.StartsWith("server/data/", StringComparison.OrdinalIgnoreCase)
+                        || CI.Equals(path, BindingPath(State.World(id).Setup)))
                     {
                         if (path.Split('/').Skip(2).SkipLast(1).Any(IsBackupDirectory)) archives += disk;
                         else

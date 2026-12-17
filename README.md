@@ -2,48 +2,59 @@
 
 # RF4 Hub
 
-在 Windows 上管理 RF4 本地离线环境。用同一份游戏资源，分别玩纯净版、尝试 MOD，或测试自己的搭配。每个环境独立保存进度和配置。
+用一份 RF4 游戏资源，在 Windows 上分别保留纯净存档、社区地图和自己的 MOD 组合。每个环境有独立的进度与配置，切换玩法时不用反复覆盖游戏目录。
 
-[使用指南](docs/guide.md) · [参与维护](CONTRIBUTING.md) · [项目结构](docs/architecture.md) · [制作主题](docs/free-themes.md) · [发布检查](docs/acceptance.md)
+**[下载 Windows 正式版](https://github.com/OpenFisherCommunity/RF4_HUB/releases/latest)** · [预览版](https://github.com/OpenFisherCommunity/RF4_HUB/releases) · [0.4.4 更新与升级步骤](docs/releases/0.4.4.md) · [使用指南](docs/guide.md) · [Discord 与 QQ 群](https://github.com/OpenFisherCommunity/.github/blob/main/profile/README.md#交流与贡献) · [反馈问题](https://github.com/OpenFisherCommunity/RF4_HUB/issues)
 
-**[下载正式版](https://github.com/OpenFisherCommunity/RF4_HUB/releases/latest)** · [试用预览版](https://github.com/OpenFisherCommunity/RF4_HUB/releases) · [0.4.4 更新内容与升级步骤](docs/releases/0.4.4.md)
+## 第一次启动
 
-## 第一次游玩
+准备 Windows 10/11 x64、WebView2 和自备的 **RF4 4.0.25034** 游戏文件。便携包自带 .NET 运行库，首次下载服务端和组件需要联网。
 
-需要 Windows 10/11 x64、WebView2 和自备的 RF4 **4.0.25034** 游戏文件。首次准备本地服务或下载组件时需要联网。
+1. 在发布页的 Assets 中选 `RF4-Hub-vX.Y.Z-win-x64.zip`。完整解压到可写目录，双击 `RF4Hub.exe`。`Theme-Kit` 供主题作者使用。
+2. 选择包含 `rf4_x64.exe` 和 `package.conf` 的 Steam 游戏目录或独立版 `Game` 目录。核对版本和预计占用，再[选择存放方式](docs/guide.md#选择存放方式)。
+3. 新建环境，第一次可以保留默认的双端纯净配置。点「检查并预览」，确认后由 Hub 准备组件。启动环境，在 [OFCL](https://github.com/OpenFisherCommunity/OFCL) 中核对本机地址 `127.0.0.1:443` 和当前环境的游戏路径，用玩家账号登录。
 
-1. 将发布页中的 `RF4-Hub-vX.Y.Z-win-x64.zip` 完整解压到可写目录，打开 `RF4Hub.exe`。
-2. 选择 Steam 的 `RussianFishing4` 或独立版的 `Game` 目录。核对版本和预计占用，确认导入。
-3. 新建环境。初次体验可直接选纯净版。确认预览后，Hub 会准备所需组件。启动环境，在社区登录器中登录本地服务。
+Hub 会准备 [rf4_server_simulator](https://github.com/OpenFisherCommunity/rf4_server_simulator) 和登录工具。只想手动开一套服务或在可信局域网联机，也可以直接使用[服务端 Windows 完整包](https://github.com/OpenFisherCommunity/rf4_server_simulator/releases/latest)。
 
-## 日常使用
+![RF4 Hub 首页，展示继续游戏、环境配置和常用操作](docs/design/desktop.png)
 
-![RF4 Hub 首页，使用示例环境展示继续游戏、环境配置和常用操作](docs/design/desktop.png)
+## 在另一个环境试一张社区地图
 
-| 想做什么 | 去哪里 |
+「MOD 中心」用来下载和收藏。[社区名录](https://github.com/OpenFisherCommunity/OFCM/tree/main/community-mods)里的作品可以有不同的前置要求，真正启用哪些包由「我的环境 → 环境配置」决定。
+
+1. **选地图和组件。** 只想跳过开场，可以仅启用客户端增强。独立水域需要客户端和服务端都支持 [OFCM](https://github.com/OpenFisherCommunity/OFCM) **0.9.0**。首次启用客户端增强要有匹配的本机 `BepInEx/interop` 文件，服务端增强由 Hub 按对应版本应用补丁并编译。[首次准备增强组件](docs/guide.md#首次准备增强组件)
+2. **检查搭配。** 点「检查并预览」，核对缺少的前置、重复的水域或场景、加载顺序和下载量。手动锁定的版本会保留。社区大包下载中断后，重新选择同一发布文件即可续传，Hub 会校验 SHA-256。
+3. **决定鱼和装备出现在哪里。** 地图可以搭配其他作者的鱼种或渔具。需要跨包投放时，启动增强服务，进入「服务状态 → MOD 后台 → 投放管理中心」，为鱼种指定水域或钓区，为物品指定商店。[后台操作说明](docs/guide.md#服务端-mod-后台)
+
+只安装来源可信的 MOD。若存档仍在使用 MOD 装备，请保留原搭配并备份。要试纯净版，可以另建空白环境。
+
+## 备份、迁移与更新
+
+| 想做什么 | 操作与影响 |
 | --- | --- |
-| 保存或尝试 MOD | 在「环境配置」选版本和 MOD，预览前置后一并安装。也可以先在「MOD 中心」下载收藏。 |
-| 混搭地图和内容包 | 在「MOD 中心」查看可投放的鱼种和物品。在[服务端 MOD 后台](docs/guide.md#服务端-mod-后台)指定钓区或商店。 |
-| 换环境继续玩 | 在「存档与备份」选择迁移。默认按角色迁入，整服替换和新建副本需另选。 |
-| 节省磁盘空间 | 在「资料库」查看共享资源和备份占用。同一 NTFS 卷可按提示链接原目录。 |
-| 更换语言或配色 | 右上角切换中文、English、Français、Русский；「设置与帮助」提供七套普通主题和十套[自由主题](docs/theme-review.md)。 |
+| 留下可恢复的进度 | 停服后在「存档与备份」创建[全量备份](docs/guide.md#备份与恢复)。搭配快照只保存配置，无法恢复游戏进度。 |
+| 换一套 MOD 继续练角色 | [按角色迁入](docs/guide.md#存档迁移)会替换目标角色的指定进度，保留目标背包、装备和鱼护。要连物品一起搬，选整服替换或新建副本。先检查兼容性。 |
+| 换环境或搬动资料库 | 保存游戏并点「关闭环境」。只退出 Hub 会保留正在运行的游戏和服务。保留 `Library`、`Config` 及链接的原游戏目录。 |
+| 更新 Hub | 「设置与帮助 → 帮助与关于 → Hub 更新」支持手动检查、退出时自动更新和本地 ZIP 更新。在线更新只接收正式版，预览包请单独解压。[更新与排查](docs/guide.md#退出更新与排查) |
 
-从 0.4.2 起，可在「设置与帮助 → 帮助与关于 → Hub 更新」手动检查或开启退出时自动更新。在线更新只接收正式版。预览版在 main 更新后自动构建，文件名含提交号，请单独解压试用。详见[使用指南](docs/guide.md)。
+遇到启动、下载或迁移问题，在「我的环境 → 历史与诊断」复制反馈摘要。提交前请隐去个人路径、账号和凭据。
 
-## 制作自己的界面
+## 界面与主题
 
-要微调配色和插画，用「主题工坊」。要重排整个界面，可以从[最小首页](theme-kit/starter/)开始，写自己的 HTML、CSS 和 JavaScript。Hub 处理环境操作、文件选择和最终确认，其他页面自动使用内置界面。[看十套实作和内页对比](docs/theme-review.md)。
+界面支持中文、English、Français 和 Русский。用「主题工坊」调整内置配色和插画，或从[最小首页](theme-kit/starter/)开始，用 HTML、CSS 和 JavaScript 重排页面。未覆盖的页面自动使用内置界面。按 `Ctrl+Shift+F12` 可恢复默认外观。
+
+[制作自由主题](docs/free-themes.md) · [十套主题实机对比](docs/theme-review.md) · [主题架构](docs/theme-architecture.md)
 
 ## 从源码构建
 
-安装 [指定的 .NET SDK](global.json) 和 PowerShell 7.2+，在项目根目录运行：
+安装 [指定的 .NET SDK](global.json) 和 PowerShell 7.2+，在项目根目录执行以下命令。
 
 ```powershell
 ./scripts/build.ps1 -SelfTest
 ```
 
-脚本还原依赖、编译三个社区示例、运行测试，并在 `dist/` 生成便携包和 SHA-256 校验文件。[开发与检查](CONTRIBUTING.md)列出了各步骤的独立入口。
+脚本还原依赖、编译三个社区示例、运行测试，并在 `dist/` 生成便携包和 SHA-256 校验文件。[参与维护](CONTRIBUTING.md) · [项目结构](docs/architecture.md) · [发布检查](docs/acceptance.md)
 
 ## 许可与来源
 
-Hub 原创代码采用 [MIT](LICENSE)。本项目面向本机离线模拟器，遵循 [OFCM 使用边界](https://github.com/OpenFisherCommunity/OFCM/blob/main/docs/SECURITY.md)。游戏本体由玩家自备，社区服务端及 MOD 由各自项目维护。见[第三方声明](docs/third-party.md)。
+Hub 原创代码采用 [MIT](LICENSE)。本项目面向本机离线模拟器，遵循 [OFCM 使用边界](https://github.com/OpenFisherCommunity/OFCM/blob/main/docs/SECURITY.md)。游戏本体由玩家自备，社区服务端及 MOD 由各自项目维护。见[第三方声明](docs/third-party.md)和[渔猎社区主页](https://github.com/OpenFisherCommunity)。

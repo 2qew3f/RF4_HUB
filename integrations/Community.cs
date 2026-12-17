@@ -128,7 +128,8 @@ public sealed partial class Vault
         throw new HubError("社区发布页连接中断，已保留可续传的部分。");
     }
 
-    private static async Task Fetch(string url, string part, ServerRelease rel, Work work, string title = "下载服务端")
+    private static async Task Fetch(string url, string part, ServerRelease rel, Work work, string title = "下载服务端",
+        HttpClient? client = null)
     {
         long offset = File.Exists(part) ? new FileInfo(part).Length : 0;
         if (offset == rel.Bytes)
@@ -139,7 +140,7 @@ public sealed partial class Vault
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/octet-stream"));
         if (offset > 0)
             request.Headers.Range = new RangeHeaderValue(offset, null);
-        using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, work.Token);
+        using var response = await (client ?? Http).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, work.Token);
         if (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
         {
             if (File.Exists(part))

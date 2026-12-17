@@ -48,6 +48,14 @@ public sealed partial class Vault
             var framework = Index("packages", setup.FrameworkId);
             Require(Disk.Digest(framework) == State.Package(setup.FrameworkId).Digest, "客户端框架索引变化，请检查资料库。");
             clientAllowed.UnionWith(framework.Select(f => f.Path));
+            if (framework.Any(f => OfcmInventory.SceneFile(f.Path)))
+            {
+                var runtime = Disk.Child(client, OfcmInventory.Scene);
+                Require(Directory.Exists(runtime), "缺少 OFCM 独立场景工具。");
+                Disk.NoLinks(runtime);
+                foreach (var file in Disk.Files(runtime))
+                    Require(clientAllowed.Contains(Disk.Rel(client, file)), "发现额外的场景运行文件：" + Disk.Rel(client, file));
+            }
         }
         clientAllowed.UnionWith(Companions(setup));
         static bool IsProgram(string f) => new[] { ".exe", ".dll", ".asi", ".com", ".bat", ".cmd", ".ps1", ".scr" }.Contains(GetExtension(f), CI);

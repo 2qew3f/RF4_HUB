@@ -67,11 +67,11 @@ function buildChoice(s, side) {
 function buildRows(side, version, stock) {
   const kind = side === 'client' ? 'framework' : 'enhanced'
   const packs = findPack(kind,version).filter(p => side === 'client'
-    ? p.version === model.ofcm.api : p.version.split('+')[0] === stock)
+    ? supportedOfcmApis().includes(p.version) : p.version.split('+')[0] === stock)
   const builds = (model.ofcm.builds || []).filter(r => r.game === version && (side==='client' || r.stock === stock))
   const options = builds.map(r => ({
     key:r.commit, id:packs.find(p=>p.source===r.commit && (side==='client'||p.version===r.serverVersion))?.id,
-    revision:r, available:r[side+'Available'], title:releaseName(r)+(r.date ? ' · '+r.date.slice(0,10) : '')
+    revision:r, available:r[side+'Available'], title:releaseName(r)+(r.api ? ' · API '+r.api : '')+(r.date ? ' · '+r.date.slice(0,10) : '')
   }))
   for (const p of packs) if (!options.some(x=>x.id===p.id))
     options.push({key:/^[0-9a-f]{40}$/.test(p.source)?p.source:p.id,id:p.id,title:p.version+' · '+(p.source==='local'?tr('本地导入'):(p.source||p.id).slice(0,8))})

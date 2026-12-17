@@ -107,6 +107,6 @@ public sealed partial class Vault
                 "-s -w -X rf4server/internal/buildinfo.GitCommit=" + selected.Simulator + " -X rf4server/internal/buildinfo.Version=" + selected.Stock[1..] + "-ofcm",
                 "-o", Combine(result, "bin", name + ".exe"), "./cmd/" + cmd);
         }
-        return Collect(result, stage, "enhanced", selected.ServerVersion, "OFCM 增强版", rel.GameVersion, selected.Commit, work);
+        return Collect(result, stage, "enhanced", selected.ServerVersion, "OFCM 增强版", rel.GameVersion, selected.Commit, work, serverApi: selected.Api);
     }
 }

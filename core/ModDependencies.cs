@@ -74,13 +74,13 @@ public sealed partial class Vault
                     continue;
                 }
                 var matches = State.Packages.Where(p => p.Mod is {} m && m.Id == id &&
-                    m.ApiVersion == OfcmVersion && (m.GameVersion == "*" || m.GameVersion == game) && !m.NativePatch).ToArray();
+                    SupportedApi(m.ApiVersion) && (m.GameVersion == "*" || m.GameVersion == game) && !m.NativePatch).ToArray();
                 if (matches.Length > 1)
                 {
                     failures.Add(id + " 有多个本地包，请手动选择。");
                     continue;
                 }
-                if (matches.Length == 0 && !State.Community.Any(m => m.Id == id && m.ApiVersion == OfcmVersion))
+                if (matches.Length == 0 && !State.Community.Any(m => m.Id == id && SupportedApi(m.ApiVersion)))
                     continue; // PlanCore reports who needs this missing dependency.
                 Require(slots.Count < 200, "方案内的 Mod 数量超过上限。");
                 chosen.Add(id, slots.Count);

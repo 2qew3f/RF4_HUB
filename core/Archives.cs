@@ -63,21 +63,21 @@ internal static class Archives
 public sealed partial class Vault
 {
     private Package Collect(string source, Stage stage, string kind, string version, string label, string gameVersion,
-        string origin, Work work, ModInfo? mod = null, Func<string, bool>? skip = null)
+        string origin, Work work, ModInfo? mod = null, Func<string, bool>? skip = null, string? serverApi = null)
     {
         string path = Combine(stage.Path, "record");
         var records = Disk.CopyTree(source, Combine(path, "files"), work, "核对并收录组件", skip);
         Require(records.Count > 0, "组件内容为空。");
-        return FinishPackage(path, records, kind, version, label, gameVersion, origin, work, mod);
+        return FinishPackage(path, records, kind, version, label, gameVersion, origin, work, mod, serverApi);
     }
     private Package FinishPackage(string path, List<FileRecord> files, string kind, string version,
-        string label, string gameVersion, string origin, Work work, ModInfo? mod = null)
+        string label, string gameVersion, string origin, Work work, ModInfo? mod = null, string? serverApi = null, string[]? clientFeatures = null)
     {
         var digest = Disk.Digest(files);
         if (State.Packages.Find(x => x.Kind == kind && x.Digest == digest &&
             (kind is not ("framework" or "enhanced") || x.Source == origin)) is { } old)
             return old;
-        var pkg = new Package(NewId(), kind, version, label, digest, files.Sum(x => x.Bytes), Now(), gameVersion, mod, origin);
+        var pkg = new Package(NewId(), kind, version, label, digest, files.Sum(x => x.Bytes), Now(), gameVersion, mod, origin, serverApi, clientFeatures);
         Disk.Write(Combine(path, "index.json"), files);
         work.Token.ThrowIfCancellationRequested();
         Directory.Move(path, Location("packages", pkg.Id));

@@ -92,7 +92,8 @@ public sealed partial class Vault
             }
             if (!slot.Enabled)
                 continue;
-            if (m.ApiVersion != OfcmVersion)
+            m = ReadContract(package);
+            if (!SupportedApi(m.ApiVersion))
                 blocks.Add($"{m.Name} 需要 MOD 接口 {m.ApiVersion}。");
             if (m.GameVersion != "*" && m.GameVersion != b.Version)
                 blocks.Add(m.Name + " 的游戏版本不匹配。");
@@ -146,11 +147,12 @@ public sealed partial class Vault
         }
         foreach (var id in selected.Keys.Order(StringComparer.Ordinal))
             Visit(id);
+        CheckContracts(selected, framework, srv, blocks);
         foreach (var mod in selected.Values)
             if (mod.ContentProvider is { } provider && selected.TryGetValue(provider, out var found) && !found.Client)
                 blocks.Add(mod.Name + " 指定的前置缺少客户端部分：" + provider);
         if (framework != null && selected.Values.Any(m => m.ContentProvider != null || m.Capabilities.Contains("content.provider")) &&
-            (framework.Id.StartsWith('@') || !SupportsContentProviders(framework)))
+            (framework.Id.StartsWith('@') ? framework.ClientFeatures?.Contains("content.provider@1") != true : !SupportsContentProviders(framework)))
             blocks.Add("所选客户端缺少内容扩展接口。请先导入支持 contentProvider 的 MOD 增强版客户端，再选择该版本。");
         if (selected.Values.Select(x => x.WireHash).Where(x => x != null).Distinct().Count() > 1)
             blocks.Add("多个扩展声明了不同的全局配置资源。");

@@ -5,6 +5,7 @@ namespace Rf4Hub;
 
 public sealed partial class Vault
 {
+    internal HttpClient ModFeed { get; init; } = Http;
     public record ModAsset(long AssetId, string Name, string Tag, long Bytes, string Sha256, string? BundledCommit = null);
 
     // Only load pinned samples embedded by our release build. Community catalog
@@ -51,7 +52,7 @@ public sealed partial class Vault
         work.Report("查询作者发布的 ZIP");
         using var timer = CancellationTokenSource.CreateLinkedTokenSource(work.Token);
         timer.CancelAfter(TimeSpan.FromSeconds(18));
-        using var response = await Http.GetAsync(AuthorApi(item) + "?per_page=30", HttpCompletionOption.ResponseHeadersRead, timer.Token);
+        using var response = await ModFeed.GetAsync(AuthorApi(item) + "?per_page=30", HttpCompletionOption.ResponseHeadersRead, timer.Token);
         response.EnsureSuccessStatusCode();
         await response.Content.LoadIntoBufferAsync(6 << 20, timer.Token);
         using var doc = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(timer.Token));
@@ -65,7 +66,7 @@ public sealed partial class Vault
             {
                 var name = file.GetProperty("name").GetString() ?? "";
                 var size = file.GetProperty("size").GetInt64();
-                if (!name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || size is <= 0 or > (256L << 20))
+                if (!name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || size is <= 0 or > ModZipBytes)
                     continue;
                 if (!Regex.IsMatch(tag + " " + name, @"(?<![0-9.])" + Regex.Escape(item.Version) + @"(?![0-9]|\.[0-9])"))
                     continue;
@@ -88,15 +89,17 @@ public sealed partial class Vault
     // Read the same immutable archive for dependency inspection and installation.
     private async Task<string> ModArchive(CommunityMod item, ModAsset selected, Work work)
     {
-        Require(selected.Bytes is > 0 and <= (256L << 20) && selected.Sha256.Length == 64 &&
+        Require(selected.Bytes is > 0 and <= ModZipBytes && selected.Sha256.Length == 64 &&
             selected.Sha256.All(char.IsAsciiHexDigit), "作者发布包校验失败，已停止导入。");
         var cached = Disk.Child(Combine(Root, "downloads"), "mod-" + selected.Sha256 + ".zip");
         Disk.NoLinks(cached);
         if (File.Exists(cached) && new FileInfo(cached).Length == selected.Bytes && Disk.Sha(cached) == selected.Sha256)
             return cached;
-        using var stage = new Stage(this);
-        var path = Combine(stage.Path, "download.zip");
-        Disk.Space(Root, selected.Bytes);
+        var path = ChangeExtension(cached, "part");
+        Disk.NoLinks(path);
+        if (File.Exists(path) && (selected.BundledCommit != null || new FileInfo(path).Length > selected.Bytes))
+            File.Delete(path);
+        Disk.Space(Root, selected.Bytes - (File.Exists(path) ? new FileInfo(path).Length : 0));
         if (selected.BundledCommit != null)
         {
             work.Report("提取随附示例 · " + item.Name);
@@ -108,10 +111,14 @@ public sealed partial class Vault
         else
         {
             var release = new ServerRelease(item.Version, "", selected.Name, selected.Bytes, selected.Sha256);
-            await Fetch(AuthorApi(item) + "/assets/" + selected.AssetId, path, release, work, "下载 MOD");
+            await Fetch(AuthorApi(item) + "/assets/" + selected.AssetId, path, release, work, "下载 MOD", ModFeed);
         }
-        Require(new FileInfo(path).Length == selected.Bytes && Disk.Sha(path) == selected.Sha256,
-            "作者发布包校验失败，已停止导入。");
+        Require(new FileInfo(path).Length == selected.Bytes, "社区 MOD 下载中断，已保留可续传的部分。");
+        if (Disk.Sha(path) != selected.Sha256)
+        {
+            File.Delete(path);
+            throw new HubError("作者发布包校验失败，已停止导入。");
+        }
         File.Move(path, cached, true);
         return cached;
     }

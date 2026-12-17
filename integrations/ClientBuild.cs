@@ -64,7 +64,7 @@ public sealed partial class Vault
     {
         var revision = Revision(sha);
         if (Built("framework", revision) is {} cached) return cached;
-        source = ClientSource(source, build:true, playerOnly:revision.Release!=null);
+        source = ClientSource(source, build:true, playerOnly:revision.Release!=null, water:revision.Api == WaterApi);
         Require(source.Length > 0, "客户端增强需要匹配的本机运行组件。可在这里指定已有增强客户端或离线包。");
         using var stage = new Stage(this);
         Disk.Space(Root, 512L << 20);
@@ -91,8 +91,8 @@ public sealed partial class Vault
                 var name=GetFileName(file);
                 Disk.Transfer(file,Disk.Child(target,name),name,work,"准备本地组件");
             }
-            OfcmInventory.CheckReferences(target,bare:true,playerOnly:true);
-            return PrepareFramework(player,work,revision.Commit,null);
+            OfcmInventory.CheckReferences(target, bare:true, playerOnly:true, water:revision.Api == WaterApi);
+            return PrepareFramework(player,work,revision.Commit,null,revision.Api);
         }
         if (InteropOnly(source)) source = await Bootstrap(source, stage, work);
         var folder = await ClientSources(stage, revision, work);
@@ -100,7 +100,7 @@ public sealed partial class Vault
     }
 
     // Compile only C# inputs. No MSBuild targets, generators or project scripts from the repository.
-    private void CompileClient(string source, string runtime, Work work)
+    private void CompileClient(string source, string runtime, Work work, bool water)
     {
         var output = Combine(runtime, "BepInEx/plugins/OFCM");
         Directory.CreateDirectory(output);
@@ -128,13 +128,20 @@ public sealed partial class Vault
             {
                 foreach (var lib in OfcmInventory.CompilerCore)
                     Reference(Combine(runtime, "BepInEx/core", lib + ".dll"));
-                foreach (var lib in OfcmInventory.CompilerInterop)
+                foreach (var lib in water ? OfcmInventory.WaterInterop : OfcmInventory.CompilerInterop)
                     Reference(Combine(runtime, "BepInEx/interop", lib + ".dll"));
             }
             var root = Combine(source, "client/src", name);
             var trees = Disk.Files(root).Where(x => x.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
                 .OrderBy(x => x, StringComparer.Ordinal).Select(x => CSharpSyntaxTree.ParseText(File.ReadAllText(x),
                     options, Disk.Rel(root, x), cancellationToken: work.Token)).ToList();
+            if (water && part == "BepInEx")
+                foreach (var file in new[] { "WaterLanding.cs", "WaterFixtures.cs" })
+                {
+                    var shared = Combine(source, "sdk/unity/Shared", file);
+                    Disk.NoLinks(shared);
+                    trees.Add(CSharpSyntaxTree.ParseText(File.ReadAllText(shared), options, file, cancellationToken: work.Token));
+                }
             trees.Add(CSharpSyntaxTree.ParseText("""
                 global using System; global using System.IO; global using System.Collections.Generic;
                 global using System.Linq; global using System.Net.Http; global using System.Threading;

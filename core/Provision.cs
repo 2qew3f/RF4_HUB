@@ -4,6 +4,8 @@ public record InstallStep(string Key, string Label, string Action, long Bytes = 
     Vault.ModAsset? Asset = null, BuildRevision? Revision = null, string? PackageId = null, string? Digest = null);
 public sealed partial class Vault
 {
+    private const string NeedScene = "从源码构建 OFCM 0.9 需要完整的场景运行库，请选择对应的发布包或完整本地目录。";
+
     // Temporary selection keys are valid only in the planner. The persisted
     // setup, including queued work, always references verified package ids.
     public const string ClientIntent = "@client";
@@ -16,6 +18,9 @@ public sealed partial class Vault
     // traverse arbitrary game folders during a preview.
     private IEnumerable<string> ClientCandidates(string? game)
     {
+        var water = Combine(Root, "components", "client-" + GameVersion + "-" + WaterApi + ".zip");
+        yield return water;
+        yield return Combine(AppContext.BaseDirectory, "components", GetFileName(water));
         yield return OfflineClient;
         yield return Combine(AppContext.BaseDirectory, "components", GetFileName(OfflineClient));
         foreach (var entry in State.Externals.Where(x => x.Check.Version == GameVersion))
@@ -35,7 +40,7 @@ public sealed partial class Vault
                 if (!File.Exists(full)) return false;
                 Disk.NoLinks(full);
             }
-            return build || ApiVersion(Combine(root, ApiAssembly)) == OfcmVersion;
+            return build || SupportedApi(ApiVersion(Combine(root, ApiAssembly)));
         }
         using var zip = System.IO.Compression.ZipFile.OpenRead(path);
         if (zip.Entries.Count is 0 or > 12000) return false;
@@ -51,9 +56,10 @@ public sealed partial class Vault
         using var stream = api.Open();
         var bytes = new byte[api.Length];
         stream.ReadExactly(bytes);
-        return ApiVersion(new MemoryStream(bytes, false)) == OfcmVersion;
+        return SupportedApi(ApiVersion(new MemoryStream(bytes, false)));
     }
-    private string ClientSource(string? selected, string? game = null, bool build = false, bool playerOnly = false)
+    private string ClientSource(string? selected, string? game = null, bool build = false, bool playerOnly = false,
+        Action<OfcmInventory?>? inspect = null, bool water = false)
     {
         bool manual = !string.IsNullOrWhiteSpace(selected);
         IEnumerable<string> candidates = manual ? [selected!] : (build ? State.Packages
@@ -74,11 +80,22 @@ public sealed partial class Vault
                 var local = Disk.Input(path);
                 if (build && InteropOnly(local))
                 {
-                    OfcmInventory.CheckReferences(local, bare:true, playerOnly:playerOnly);
+                    if (water && !playerOnly)
+                    {
+                        if (!manual) continue;
+                        throw new HubError(NeedScene);
+                    }
+                    OfcmInventory.CheckReferences(local, bare:true, playerOnly:playerOnly, water:water);
                     return local;
                 }
                 if (!manual && !MatchesClient(local, false, build)) continue;
-                OfcmInventory.Preview(local,GameVersion,build,playerOnly);
+                var inventory = OfcmInventory.Preview(local, GameVersion, build, playerOnly, water);
+                if (build && water && !playerOnly && (inventory?.Api != WaterApi || !inventory.Features.Contains("map.primary@1")))
+                {
+                    if (!manual) continue;
+                    throw new HubError(NeedScene);
+                }
+                inspect?.Invoke(inventory);
                 return local;
             }
             catch (Exception e) when (e is IOException or HubError or UnauthorizedAccessException or
@@ -90,8 +107,9 @@ public sealed partial class Vault
         }
         return "";
     }
-    internal Package? InstalledClient(string version) => State.Packages.Find(p =>
-        p.Kind == "framework" && p.GameVersion == version && p.Version == OfcmVersion);
+    internal Package? InstalledClient(string version) => State.Packages.Where(p =>
+        p.Kind == "framework" && p.GameVersion == version && SupportedApi(p.Version))
+        .OrderByDescending(p => p.Version == WaterApi).FirstOrDefault();
 
     // A stock tag can have several builds. Reuse only the pinned simulator + overlay pair.
     internal static bool PinnedBuild(Package p) =>
@@ -139,7 +157,18 @@ public sealed partial class Vault
                 TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException)
             { /* Keep the built-in fallback available offline. */ }
         }
-        BuildRevision Pick(string value, string? tag = null) => Revision(value == "latest" ? "" : value, tag);
+        // An older stable release can rank before a newer compatible preview.
+        // Only resolve floating choices; never change a user's explicit pin.
+        var needsWater = s.Mods.Where(slot => slot.Enabled)
+            .Any(slot => (virtuals.GetValueOrDefault(slot.PackageId) ?? State.Package(slot.PackageId)).Mod?.ApiVersion == WaterApi);
+        BuildRevision Pick(string value, string? tag = null)
+        {
+            if (value != "latest") return Revision(value, tag);
+            if (needsWater && Builds().FirstOrDefault(r => r.Api == WaterApi &&
+                r.Release is { Archived: false } && (tag == null || r.Stock == tag)) is { } compatible)
+                return compatible;
+            return Revision("", tag);
+        }
         if (s.FrameworkId == ClientIntent)
         {
             Require(version == GameVersion, "当前版本缺少匹配的客户端增强组件。");
@@ -147,17 +176,27 @@ public sealed partial class Vault
                 wantsServer && s.ServerRevision == "latest" && s.ClientRevision == "latest" ? s.StockTag : null) : null;
             var available = client == null ? InstalledClient(version) : Built("framework", client);
             var path = "";
-            try { if (available == null) path=ClientSource(source,s.BaseId,wantsClient,client?.Release!=null); }
+            OfcmInventory? inventory = null;
+            try
+            {
+                if (available == null)
+                    path = ClientSource(source, s.BaseId, wantsClient, client?.Release != null,
+                        manifest => inventory = manifest, client?.Api == WaterApi);
+            }
             catch (HubError ex) { failures.Add(ex.Message); }
             if (client?.Release==null && InteropOnly(path))
             {
                 var cached = File.Exists(CachedTool(BepRuntime)) && new FileInfo(CachedTool(BepRuntime)).Length == BepRuntime.Bytes;
                 steps.Add(new("tool", BepRuntime.Name, cached ? "校验缓存" : "下载并校验", cached ? 0 : BepRuntime.Bytes));
             }
-            virtuals[ClientIntent] = available ?? Stub(ClientIntent, "framework", "客户端 MOD 增强版", OfcmVersion, 128L << 20);
+            var api = available?.Version ?? client?.Api ?? inventory?.Api ?? OfcmVersion;
+            if (client is { Api: WaterApi, Release: null } && available == null && path.Length == 0 && failures.Count == 0)
+                failures.Add(NeedScene);
+            virtuals[ClientIntent] = available ?? Stub(ClientIntent, "framework", "客户端 MOD 增强版", api, 192L << 20)
+                with { ClientFeatures = api == WaterApi ? client?.Release != null ? Client09 : inventory?.Features : null };
             if (client!=null && !CanPrepare(client,true)) failures.Add("此预览版已下架，请选择可用版本。");
             var asset=client?.Release?.Client;
-            steps.Add(new(ClientIntent, "客户端 · MOD 增强版 " + OfcmVersion,
+            steps.Add(new(ClientIntent, "客户端 · MOD 增强版 " + api,
                 available != null ? "已就绪" : path.Length == 0 ? "缺少本地组件" :
                 asset!=null ? "安装发布包" : wantsClient ? "下载源码并构建" : "复用本地组件",
                 available==null && asset!=null && !Cached(asset) ? asset.Bytes : 0, path, Revision:client));
@@ -184,7 +223,8 @@ public sealed partial class Vault
                     steps.Add(new("tool", tool.Name, cached ? "校验缓存" : "下载构建工具", cached ? 0 : tool.Bytes));
                 }
             }
-            virtuals[ServerIntent] = ready ?? Stub(ServerIntent, "enhanced", "服务端 MOD 增强版", server.Stock, 130L << 20);
+            virtuals[ServerIntent] = ready ?? Stub(ServerIntent, "enhanced", "服务端 MOD 增强版", server.Stock, 130L << 20)
+                with { ServerApi = server.Api };
             if (!CanPrepare(server,false)) failures.Add("此预览版已下架，请选择可用版本。");
             steps.Add(new(ServerIntent, "服务端 · MOD 增强版 " + server.Stock,
                 ready!=null ? "已就绪" : server.Release!=null ? "应用补丁并构建" : "下载源码并构建",
@@ -225,7 +265,7 @@ public sealed partial class Vault
             if (step.Revision is {} locked)
             {
                 var current = Revision(locked.Commit);
-                Require(current.Stock == locked.Stock && current.Simulator == locked.Simulator &&
+                Require(current.Api == locked.Api && current.Stock == locked.Stock && current.Simulator == locked.Simulator &&
                     current.Release?.Client == locked.Release?.Client && current.Release?.Overlay == locked.Release?.Overlay,
                     "增强版本信息已变更，请重新预览。");
             }

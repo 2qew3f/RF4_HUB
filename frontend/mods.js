@@ -2,6 +2,17 @@
 function sides(m) {
   return m.client && m.server ? tr('双端') : m.client ? tr('客户端') : tr('服务端')
 }
+// Counts come from the inspected manifest, never from author descriptions.
+function modContents(m, detail = false) {
+  const { waters = 0, fish = 0, items = 0 } = m.contract || {}
+  const summary = [[tr('独立水域'), waters], [tr('可投放鱼种'), fish], [tr('可投放物品'), items]]
+    .filter(([, n]) => Number.isSafeInteger(n) && n > 0)
+    .map(([label, n]) => label + ' ' + n).join(' · ')
+  if (!summary) return ''
+  if (!detail) return '<br>' + esc(summary)
+  return line(tr('包内内容'), esc(summary)) +
+    (fish || items ? hint(tr('跨包投放由管理员在服务端选择钓区或商店。')) : '')
+}
 function modRow(p, slot) {
   const m = p.mod
   const summary = slot
@@ -10,7 +21,7 @@ function modRow(p, slot) {
   const extra = db.preferences.advanced ? '<br>' + esc(m.id) + ' · ' + esc(p.digest.slice(0, 12)) : ''
   return panel(
     esc(m.name) + '　' + tag(sides(m), 'neutral') + summary + (slot?.automatic ? ' ' + tag(tr('前置 MOD'),'neutral') : ''),
-    esc(m.version) + ' · ' + bytes(p.bytes) + extra,
+    esc(m.version) + ' · ' + bytes(p.bytes) + modContents(m) + extra,
     plain(tr('详情'), 'modInfo', p.id) +
       (slot
         ? button(slot.enabled ? tr('停用') : tr('启用'), 'toggle', p.id) +
@@ -334,8 +345,8 @@ function matchMods(s) {
   if (ids.size !== enabled.length) issues.push(tr('同一个 MOD 只能选一个版本。'))
   for (const m of enabled) {
     if (m.nativePatch) issues.push(m.name + tr(' 需要修改原始场景，不能在共享环境使用。'))
-    if (m.apiVersion !== model.ofcm.api)
-      issues.push(m.name + tr(' 需要 MOD 接口 ') + m.apiVersion + tr('，当前支持 ') + model.ofcm.api + '。')
+    if (!supportedOfcmApis().includes(m.apiVersion))
+      issues.push(m.name + tr(' 需要 MOD 接口 ') + m.apiVersion + tr('，当前支持 ') + supportedOfcmApis().join(' / ') + '。')
     if (!['*', version].includes(m.gameVersion))
       issues.push(m.name + tr(' 适配游戏 ') + m.gameVersion + tr('，当前为 ') + version + '。')
     for (const id of m.dependencies)
@@ -401,7 +412,7 @@ function chooseDraftMods(preselected = draft.setup.mods, view = 'local', editing
     selected.set(p.id, { ...current, packageId: p.id, enabled: true, automatic: dependency && (current?.automatic ?? !current) })
     for (const dep of p.mod.dependencies) {
       const matches = local().filter(q => key(q) === dep.toLowerCase() && !q.mod.nativePatch &&
-        q.mod.apiVersion === model.ofcm.api && ['*', base(d.setup.baseId).version].includes(q.mod.gameVersion))
+        supportedOfcmApis().includes(q.mod.apiVersion) && ['*', base(d.setup.baseId).version].includes(q.mod.gameVersion))
       const resolved = matches.find(q => selected.has(q.id)) || (matches.length === 1 ? matches[0] : null)
       if (resolved) include(resolved, seen, true)
     }
@@ -583,7 +594,7 @@ function modInfo(id) {
         line(tr('运行端'), sides(m)) +
         line(tr('依赖'), esc(m.dependencies.join('、') || tr('无'))) +
         line(tr('游戏'), esc(m.gameVersion)) +
-        line(tr('MOD 接口'), esc(m.apiVersion)) +
+        line(tr('MOD 接口'), esc(m.apiVersion)) + modContents(m, true) +
         (m.clientBundle ? line(tr('配套内容'), tr('客户端插件与工具')) : '')
     ) +
       detailBox(

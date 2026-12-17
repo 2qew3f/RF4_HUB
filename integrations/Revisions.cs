@@ -15,7 +15,7 @@ public sealed partial class Vault
     internal static bool HashId(string? value) => value is { Length: 40 } && Regex.IsMatch(value, "^[0-9a-f]{40}$");
     internal static bool Supported(BuildRevision r) => HashId(r.Commit) && HashId(r.Simulator) && r.Game == GameVersion &&
         (r.Release == null || r.Release.Matches(r.Commit)) &&
-        r.Api == OfcmVersion && r.Go == "1.27.3" && Regex.IsMatch(r.Stock, @"\Av[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}\z");
+        SupportedApi(r.Api) && r.Go == "1.27.3" && Regex.IsMatch(r.Stock, @"\Av[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}\z");
 
     internal static BuildRevision InspectRevision(string commit, string date, string title, JsonElement data, string api)
     {

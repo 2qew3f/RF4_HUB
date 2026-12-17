@@ -5,7 +5,15 @@ namespace Rf4Hub;
 
 public sealed partial class Vault
 {
+    // The fallback release and embedded samples remain pinned to their original API.
     public const string OfcmVersion = "0.8.0";
+    public const string WaterApi = "0.9.0";
+    // Keep local and catalog installs within the same budgets as the SDK and gateway.
+    internal const long ModZipBytes = 1L << 30, ModExpandedBytes = 2L << 30;
+    internal const int ModZipEntries = 8192;
+    internal static bool SupportedApi(string? value) => value is OfcmVersion or WaterApi;
+    private string AllowedApis(Setup s) => State.Package(s.ServerId).ServerApi == WaterApi
+        ? OfcmVersion + "," + WaterApi : OfcmVersion;
     private const string GameVersion = "4.0.25034";
     internal static string ApiVersion(string library)
     {
@@ -66,7 +74,7 @@ public sealed partial class Vault
         "BepInEx/interop/UnityEngine.CoreModule.dll", "dotnet/coreclr.dll"];
 
     public Package ImportFramework(string source, Work work) => PrepareFramework(source, work, "local", null);
-    private Package PrepareFramework(string source, Work work, string origin, string? buildSource)
+    private Package PrepareFramework(string source, Work work, string origin, string? buildSource, string? releaseApi = null)
     {
         source = Disk.Input(source);
         using var stage = new Stage(this);
@@ -101,10 +109,15 @@ public sealed partial class Vault
             else
                 Require(rel == ".doorstop_version", "框架中缺少 " + rel);
         }
+        if (inventory != null)
+            foreach (var rel in inventory.SceneFiles)
+                Add(Disk.Child(source, rel));
         inventory?.Verify(list);
         if (inventory!=null && buildSource!=null)
         {
-            foreach(var f in list.Where(f=>f.Path.StartsWith("BepInEx/plugins/")).ToArray())
+            bool legacy = Revision(origin).Api != WaterApi;
+            foreach (var f in list.Where(f => f.Path.StartsWith("BepInEx/plugins/", StringComparison.OrdinalIgnoreCase) ||
+                legacy && OfcmInventory.SceneFile(f.Path)).ToArray())
             {
                 File.Delete(Disk.Child(output,f.Path));
                 list.Remove(f);
@@ -114,7 +127,15 @@ public sealed partial class Vault
             Require(File.Exists(Disk.Child(output, essential)), "请提供带本地互操作组件的完整 OFCM 目录，缺少 " + essential);
         if (buildSource != null)
         {
-            CompileClient(buildSource, output, work);
+            bool water = Revision(origin).Api == WaterApi;
+            if (water)
+                Require(inventory?.Api == WaterApi && inventory.Features.Contains("map.primary@1") &&
+                    OfcmInventory.SameSource(Combine(output, OfcmInventory.Scene, "ofcm_water_scene.py"),
+                        Combine(buildSource, "client/tools/native/ofcm_water_scene.py")) &&
+                    OfcmInventory.SameSource(Combine(output, OfcmInventory.Scene, "requirements-win-x64.txt"),
+                        Combine(buildSource, "client/tools/native/requirements-win-x64.txt")),
+                    "源码与独立场景工具不匹配，请选择对应的发布包。");
+            CompileClient(buildSource, output, work, water);
             foreach (var rel in BootstrapFiles.Where(x => x.StartsWith("BepInEx/")))
             {
                 var file = Disk.Child(output, rel);
@@ -122,13 +143,21 @@ public sealed partial class Vault
             }
         }
         var actual = ApiVersion(Combine(output, ApiAssembly));
-        Require(actual == OfcmVersion, "此版本支持 OFCM " + OfcmVersion + "，所选接口为 " + actual + "。");
+        Require(SupportedApi(actual), "不支持的 OFCM 接口：" + actual);
+        if (releaseApi != null) Require(actual == releaseApi, "发布包与选择的 OFCM 版本不符。");
+        if (buildSource == null && inventory != null)
+            Require(actual == inventory.Api, "OFCM 清单与接口程序集版本不符。");
+        if (actual == WaterApi)
+            Require(inventory?.Api == actual, "OFCM 0.9 需要包含运行能力清单的完整客户端包。");
+        if (buildSource != null)
+            Require(actual == Revision(origin).Api, "编译结果与选择的 OFCM 版本不符。");
         var entry = System.Reflection.AssemblyName.GetAssemblyName(Combine(output, "BepInEx/plugins/OFCM/Rf4.Ofcm.BepInEx.dll"));
         Require(entry.Name == "Rf4.Ofcm.BepInEx", "不是 OFCM 客户端运行库。");
         Require(File.ReadLines(Combine(output, "doorstop_config.ini")).Any(line => Regex.IsMatch(line,
             @"^\s*target_assembly\s*=\s*BepInEx[\\/]core[\\/]BepInEx\.Unity\.IL2CPP\.dll\s*$", RegexOptions.IgnoreCase)),
             "框架入口与 BepInEx IL2CPP 不一致。");
-        return FinishPackage(folder, list, "framework", OfcmVersion, "OFCM 客户端", GameVersion, origin, work);
+        return FinishPackage(folder, list, "framework", actual, "OFCM 客户端", GameVersion, origin, work,
+            clientFeatures: actual == WaterApi ? inventory?.Features : null);
     }
 
     public Package ImportMod(string path, Work work, CommunityMod? expected = null) =>
@@ -144,9 +173,9 @@ public sealed partial class Vault
                 path = GetDirectoryName(path)!;
             else
             {
-                Require(new FileInfo(path).Length <= 256L << 20, "Mod ZIP 不能超过 256 MiB。");
+                Require(new FileInfo(path).Length is > 0 and <= ModZipBytes, "MOD ZIP 应非空且不超过 1 GiB。");
                 var folder = Combine(stage.Path, "zip");
-                Archives.Unpack(path, folder, work, 512L << 20);
+                Archives.Unpack(path, folder, work, ModExpandedBytes, ModZipEntries);
                 path = folder;
             }
         }
@@ -266,8 +295,9 @@ public sealed partial class Vault
             values.Deserialize<Dictionary<string, string>>(Disk.Json) ?? [] : new Dictionary<string, string>();
         var native = c.ValueKind == JsonValueKind.Object && c.EnumerateObject().Any(p =>
             p.Name.Equals("native", StringComparison.OrdinalIgnoreCase) || p.Name.Contains("patch", StringComparison.OrdinalIgnoreCase) || p.Name.Contains("managedScenes", StringComparison.OrdinalIgnoreCase));
-        return new(id, name, version, Text(data, "apiVersion"), Text(data, "gameVersion", "*"), client, server,
+        var info = new ModInfo(id, name, version, Text(data, "apiVersion"), Text(data, "gameVersion", "*"), client, server,
             server && Flag(s, "required"), deps, after, ArrayOf(c, "capabilities").Concat(ArrayOf(s, "capabilities")).Distinct().ToArray(),
             paths.ToArray(), wireHash, native, Flag(data, "enabled", true), settings, ContentProvider: provider);
+        return info with { Contract = ModBindings.Inspect(dir, data, info) };
     }
 }

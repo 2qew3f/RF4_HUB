@@ -24,10 +24,16 @@
 
 在 PR 中写明实际执行过的项目、版本、结果和未覆盖的场景。更多命令见[参与维护](../CONTRIBUTING.md)。
 
+## 滚动预览版
+
+每次合并或直接推送到 main 都会运行 Windows 检查。便携版、主题开发包和各自的 SHA-256 通过校验后，发布任务会创建 `preview-<提交号前 12 位>`，标为 Pre-release。预览包按提交号区分，解压到单独目录试用。Hub 在线更新和「从本地更新」仍使用正式版。
+
+构建可并行，发布按顺序执行。只有 main 当前提交可以发布，先核对新版本的四个附件及标签，再清理本工作流创建的旧预览和对应标签。手工发布、草稿和正式版保留。失败后可在 Actions 从 main 手动运行 Windows checks；同一提交会复核已发布的附件并补做清理。
+
 ## 手动发布
 
 1. 核对 [Directory.Build.props](../Directory.Build.props) 的版本、发布说明和待发布提交。确认自实测提交以来的差异只涉及仓库文档；程序、随包指南或资源有变化时，重新构建并复验。
-2. 取 `dist/` 中构建脚本生成的便携 ZIP 和同名校验文件。主题开发包单独从干净的 `artifacts/theme-kit/` 打包，解压后应直接看到 `README.md` 和 `starter/`。用 `Get-FileHash -Algorithm SHA256` 逐包核对摘要。保留测试用的 `dist/RF4-Hub/` 在本机，避免把本地配置打进 ZIP。
+2. 取 `dist/` 中构建脚本生成的便携 ZIP 和同名校验文件。用 `./scripts/package-theme-kit.ps1` 生成主题开发包，解压后应直接看到 `README.md` 和 `starter/`。用 `Get-FileHash -Algorithm SHA256` 逐包核对摘要。保留测试用的 `dist/RF4-Hub/` 在本机，避免把本地配置打进 ZIP。
 3. 在 GitHub 手动创建草稿，选择已核对的提交。以 [0.4.3](releases/0.4.3.md) 为例，标签为 `v0.4.3`，附件如下。确认页面、下载与校验文件对应后再发布正式版。
 
 | 用途 | ZIP | SHA-256 |

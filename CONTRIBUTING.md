@@ -14,9 +14,11 @@ Windows x64、[global.json](global.json) 指定的 .NET 10 SDK、PowerShell 7.2+
 ./scripts/check.ps1 -Desktop        # 加上独立空库桌面检查
 dotnet run --project app -- --workspace "D:\Hub Dev\My Library"
 ./scripts/build.ps1 -SelfTest       # 生成程序、ZIP、SHA-256 并复验发布版
+node --test tests/Preview.cjs        # 模拟发布、替换和失败保护（Node.js 24）
+./scripts/package-theme-kit.ps1     # 从新暂存目录生成主题开发包和 SHA-256
 ~~~
 
-首次运行时选择空目录。测试目录和分发包写在 artifacts/ 与 dist/。发布脚本从新建的暂存目录取文件，本机 workspace.txt 仅用于定位本地测试资料库。Windows 工作流启用后只做检查和打包。Release 由维护者[手动发布](docs/acceptance.md)，工作流关闭时在本地执行同样的检查。
+首次运行时选择空目录。测试目录和分发包写在 artifacts/ 与 dist/。发布脚本从新建的暂存目录取文件，本机 workspace.txt 仅用于定位本地测试资料库。PR 只做检查和打包。合并到 main 后，Windows 检查通过的包会自动发布为[滚动预览版](docs/acceptance.md#滚动预览版)。正式版仍由维护者核对后手动发布。
 
 ## 可选集成检查
 

@@ -25,7 +25,7 @@ function choiceCard(p, index, slot) {
     <div class="modStamp">${icon(m.server ? 'server' : 'mods')}</div>
     <div class="choiceText">
       <label for="${id}"><strong>${esc(m.name)}</strong></label>
-      <small>${sides(m)} · ${esc(m.version)} · ${source}</small>
+      <small>${sides(m)} · ${esc(m.version)} · ${source}${modContents(m)}</small>
       ${m.description ? '<p>' + esc(m.description) + '</p>' : ''}
     </div>
     <div class="actions">${plain(tr('详情'), 'choiceInfo', p.id)}
@@ -53,7 +53,7 @@ function choiceDetails(p) {
     <p>${esc(m.description || m.name)}</p></div></div>`
   const facts = group(line(tr('作者'), esc(m.author || '—')) + line(tr('标识'), esc(m.id)) +
       line(tr('依赖'), esc(m.dependencies?.join('、') || tr('无'))) +
-      line(tr('游戏'), esc(m.gameVersion)) + line(tr('MOD 接口'), esc(m.apiVersion)) +
+      line(tr('游戏'), esc(m.gameVersion)) + line(tr('MOD 接口'), esc(m.apiVersion)) + modContents(m, true) +
       line(tr('来源'), esc(m.repo || p.source || tr('本地导入'))))
   return freeLayout('detail', { 'detail.intro':intro, 'detail.facts':facts }) || intro + facts
 }

@@ -70,7 +70,7 @@ public sealed partial class Vault
         if (current.WorldId == id && current.Panel != null && !current.Ready)
             return AwaitServices(w, work, openLogin, null);
         Require(!current.Busy, current.WorldId == id ? "该环境已启动。" : "已有游戏或服务占用本机端口，请在原控制中心停止后再切换。");
-        Configuration.Rebase(WorldPath(id), w.Setup, State.Package(w.Setup.ServerId).Kind == "enhanced");
+        Configuration.Rebase(WorldPath(id), w.Setup, State.Package(w.Setup.ServerId).Kind == "enhanced", AllowedApis(w.Setup));
         CheckWorld(id, work, false);
         ActivateAssets(w, work);
         var root = WorldPath(id);

@@ -46,10 +46,12 @@ const standalone = b => b?.channel === 'standalone-win64' && b.proof === 'packag
 const channelName = b => (standalone(b) ? tr('本地游戏') : tr('旧版资源'))
 const usableBase = b => b?.healthy && standalone(b)
 const localBase = version => db.bases.find(b => usableBase(b) && (!version || b.version === version))
+const supportedOfcmApis = () => model.ofcm.supportedApis || [model.ofcm.api]
 const findPack = (kind, version) =>
   db.packages.filter(p => p.kind === kind && (!version || p.gameVersion === version))
 function clientComponent(version) {
-  return findPack('framework', version).find(p => p.version === model.ofcm.api)?.id || '@client'
+  return findPack('framework', version).filter(p => supportedOfcmApis().includes(p.version))
+    .sort((a, b) => b.version.localeCompare(a.version, 'en', { numeric:true }))[0]?.id || '@client'
 }
 const servers = version =>
   [...findPack('server', version), ...findPack('enhanced', version)].sort(

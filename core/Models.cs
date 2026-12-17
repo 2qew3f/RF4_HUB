@@ -14,11 +14,12 @@ public record ClientBase(string Id, string Version, string Build, string Channel
 public record External(string Id, string Name, ScanResult Check, string Added);
 public record ServerRelease(string Tag, string GameVersion, string Name, long Bytes, string Sha256, long AssetId = 0);
 public record Package(string Id, string Kind, string Version, string Label, string Digest, long Bytes,
-    string Created, string GameVersion, ModInfo? Mod = null, string Source = "local");
+    string Created, string GameVersion, ModInfo? Mod = null, string Source = "local",
+    string? ServerApi = null, string[]? ClientFeatures = null);
 public record ModInfo(string Id, string Name, string Version, string ApiVersion, string GameVersion,
     bool Client, bool Server, bool Required, string[] Dependencies, string[] LoadAfter, string[] Capabilities,
     string[] EntryFiles, string? WireHash, bool NativePatch, bool DefaultEnabled, Dictionary<string, string> Settings,
-    bool ClientBundle = false, string? ContentProvider = null);
+    bool ClientBundle = false, string? ContentProvider = null, ModContract? Contract = null);
 public record Slot(string PackageId, bool Enabled = true, Dictionary<string, string>? Settings = null, bool Automatic = false);
 public record Setup(string BaseId, string ServerId, string FrameworkId, string Region, string LogLevel,
     List<Slot> Mods, bool Strict = false, bool KeepPureServer = false, string ClientRevision = "", string ServerRevision = "", string? StockTag = null)

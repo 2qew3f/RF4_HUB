@@ -29,7 +29,7 @@ internal static class Configuration
             scalar.Style = YamlDotNet.Core.ScalarStyle.DoubleQuoted;
         section.Children[key] = scalar;
     }
-    public static void Server(string template, string output, string game, Setup setup, bool enhanced)
+    public static void Server(string template, string output, string game, Setup setup, bool enhanced, string allowedApis = Vault.OfcmVersion)
     {
         var root = Load(template);
         Set(Section(root, "log"), "level", setup.LogLevel);
@@ -55,7 +55,7 @@ internal static class Configuration
             Set(ofcm, "enabled", "true", true);
             Set(ofcm, "required", setup.Strict ? "true" : "false", true);
             Set(ofcm, "mods_directory", "ofcm-mods");
-            Set(ofcm, "required_api_version", "0.8.0");
+            Set(ofcm, "required_api_version", allowedApis);
             Set(ofcm, "required_game_version", "4.0.25034");
         }
         else gw.Children.Remove("ofcm");
@@ -65,7 +65,7 @@ internal static class Configuration
         File.WriteAllText(output, writer.ToString());
     }
 
-    public static void CheckLocal(YamlMappingNode root, Setup setup, bool enhanced)
+    public static void CheckLocal(YamlMappingNode root, Setup setup, bool enhanced, string allowedApis = Vault.OfcmVersion)
     {
         foreach (var (section, field, expected) in new (string, string, string)[]{
             ("launcher","hosts_switch","false"),("launcher","game_region",setup.Region),
@@ -82,7 +82,7 @@ internal static class Configuration
         {
             var gw = Section(root, "gateway");
             Require(Get(gw, "ofcm", "enabled") == "true" && Get(gw, "ofcm", "mods_directory") == "ofcm-mods" &&
-                Get(gw, "ofcm", "required") == (setup.Strict ? "true" : "false") && Get(gw, "ofcm", "required_api_version") == "0.8.0" &&
+                Get(gw, "ofcm", "required") == (setup.Strict ? "true" : "false") && Get(gw, "ofcm", "required_api_version") == allowedApis &&
                 Get(gw, "ofcm", "required_game_version") == "4.0.25034", "增强服务端的 OFCM 配置与搭配不一致。");
         }
     }
@@ -92,7 +92,7 @@ internal static class Configuration
         IsPathFullyQualified(path) && path.EndsWith(DirectorySeparatorChar +
             Combine("worlds", GetFileName(world), "client", "rf4_x64.exe"), StringComparison.OrdinalIgnoreCase);
 
-    internal static void Rebase(string world, Setup setup, bool enhanced)
+    internal static void Rebase(string world, Setup setup, bool enhanced, string allowedApis = Vault.OfcmVersion)
     {
         var file = Combine(world, "server", "config.yaml");
         Disk.NoLinks(file);
@@ -102,7 +102,7 @@ internal static class Configuration
         string target = GameExe(world);
         if (CI.Equals(old, target) || !IsManagedClient(world, old))
             return;
-        CheckLocal(yaml, setup, enhanced);
+        CheckLocal(yaml, setup, enhanced, allowedApis);
         Set(Section(yaml, "launcher"), "game_path", target);
         string temp = file + "." + NewId() + ".tmp";
         try

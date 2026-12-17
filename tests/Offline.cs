@@ -381,6 +381,32 @@ internal sealed partial class Offline
         var complete = Combine(temp, "complete.zip");
         ZipFile.CreateFromDirectory(dir, complete, CompressionLevel.Fastest, true);
         OfcmInventory.Preview(complete, game);
+        void WaterInventory(object[] files) => Disk.Write(path, new
+        {
+            schema = 1, target = "Client", platform = "win-x64", gameVersion = game, apiVersion = Vault.WaterApi, files,
+            framework = new { schema = 1, interop = "local", requiredInterop = required, features = Vault.Client09,
+                bepInExVersion = "6.0.0-be.793+dbc82f0", unityVersion = "2022.3.62f3" }
+        });
+        var scene = new[] { "python.exe", "python311.dll", "python311.zip", "python311._pth",
+            "requirements-win-x64.txt", "ofcm_water_scene.py", "packages/UnityPy/__init__.py" }
+            .Select(s => Put(dir, OfcmInventory.Scene + "/" + s, "fixture\n")).ToArray();
+        var declared = scene.Select(f => Entry(f, "playerTools")).ToArray();
+        WaterInventory([..entries, ..declared]);
+        Fails(() => Read(), "a short manifest cannot waive mandatory water interop");
+        foreach (var reference in OfcmInventory.WaterInterop)
+            Put(dir, "BepInEx/interop/" + reference + ".dll", "component");
+        WaterInventory([..entries, ..declared.SkipLast(1)]);
+        Fails(() => Read(), "missing scene package even when a loose copy exists");
+        WaterInventory([..entries, ..declared, Entry(tool, "playerTools")]);
+        var verified = OfcmInventory.Preview(dir, game)!;
+        Expect(verified.SceneFiles.Count() == scene.Length && !verified.SceneFiles.Contains(tool.Path),
+            "select scene tools only from a verified inventory, not every tool");
+        var script = Combine(dir, scene[5].Path);
+        var checkout = Combine(dir, "source.py");
+        File.WriteAllText(checkout, "fixture\r\n");
+        Expect(OfcmInventory.SameSource(script, checkout), "CRLF checkout matches LF scene script");
+        File.WriteAllText(checkout, "changed\r\n");
+        Expect(!OfcmInventory.SameSource(script, checkout), "changed scene script blocks compilation");
         Write([runtime, Entry(unity, "interop"), Entry(gameDll, "interop")], "bundled", requiredInterop: ["Il2Cppmscorlib.dll"]);
         Fails(() => Read(), "bundled requirements must also be indexed");
         Disk.Write(path, new { schema = 1, target = "Sdk" });
@@ -471,6 +497,8 @@ internal sealed partial class Offline
             ReuseChecks();
             LinkChecks();
             ContentLifecycle();
+            ModAssembly();
+            CheckModDownloads();
             string id;
             Setup target;
             using (var v = new Vault(Root))

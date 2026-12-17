@@ -13,11 +13,17 @@ internal sealed class OfcmInventory
         "BepInEx/plugins/OFCM/Rf4.Ofcm.Api.dll", "BepInEx/plugins/OFCM/Rf4.Ofcm.BepInEx.dll",
         "BepInEx/plugins/OFCM/Rf4.Ofcm.Core.dll"];
 
+    internal const string Scene = "tools/ofcm/scene";
+    internal static bool SceneFile(string path) => path.StartsWith(Scene + "/", StringComparison.OrdinalIgnoreCase);
+    internal string Api { get; }
+    internal string[] Features { get; }
+    internal IEnumerable<string> SceneFiles => expected.Keys.Where(SceneFile);
+
     private const string InventoryName = "ofcm-package.json";
     internal static readonly string[] Essential = ["BepInEx/core/BepInEx.Unity.IL2CPP.dll",
         "BepInEx/interop/UnityEngine.CoreModule.dll", "dotnet/coreclr.dll"];
     private sealed record Framework(int Schema, string BepInExVersion, string UnityVersion, string Interop,
-        string[]? RequiredInterop);
+        string[]? RequiredInterop, string[]? Features);
     private sealed record Entry(string Path, string Sha256, long? Bytes, string? Component);
     private sealed record Manifest(int Schema, string Target, string Platform, string ApiVersion, string GameVersion,
         Framework? Framework, Entry[] Files);
@@ -61,8 +67,14 @@ internal sealed class OfcmInventory
         Require(!CI.Equals(data.Target, "Sdk"), "OFCM SDK 用于开发 MOD。请选择带本地互操作组件的客户端运行库。");
         Require((CI.Equals(data.Target, "Client") || CI.Equals(data.Target, "Staging")) &&
             data.Platform == "win-x64", "需要 Windows x64 的 OFCM 客户端运行库。");
-        Require(data.ApiVersion == Vault.OfcmVersion && data.GameVersion == gameVersion,
-            $"需要匹配的游戏和框架版本（RF4 {gameVersion} / OFCM {Vault.OfcmVersion}）");
+        Api = data.ApiVersion;
+        Require(Vault.SupportedApi(Api) && data.GameVersion == gameVersion,
+            $"需要匹配的游戏和框架版本（RF4 {gameVersion} / OFCM {Vault.OfcmVersion}, {Vault.WaterApi}）");
+        Features = Api == Vault.WaterApi ? data.Framework?.Features ?? [] : [];
+        if (Api == Vault.WaterApi)
+            Require(Features.Length is > 0 and <= 128 && Features.All(ModContract.ValidFeature) &&
+                Features.Distinct(StringComparer.Ordinal).Count() == Features.Length, "OFCM 运行能力清单无效。");
+        bool scene = Features.Contains("map.primary@1");
         if (data.Framework is { } fw)
         {
             Require(fw.Schema == 1 && fw.Interop is "local" or "bundled" &&
@@ -77,7 +89,8 @@ internal sealed class OfcmInventory
             Require(entry != null && !string.IsNullOrEmpty(entry.Path) && !entry.Path.Contains('\\') &&
                 seen.Add(entry.Path), "OFCM 文件路径无效或重复。");
             Disk.Child(source, entry.Path);
-            var role = Under(entry.Path, Interop) ? "interop" :
+            // Import only the isolated scene runtime, never every player tool.
+            var role = scene && SceneFile(entry.Path) ? "playerTools" : Under(entry.Path, Interop) ? "interop" :
                 Under(entry.Path, Directories) || Files.Contains(entry.Path, CI) ? "framework" : null;
             if (data.Framework != null)
                 Require(entry.Bytes >= 0 && !string.IsNullOrEmpty(entry.Component) &&
@@ -90,6 +103,10 @@ internal sealed class OfcmInventory
                 "OFCM 文件摘要无效：" + entry.Path);
             expected.Add(entry.Path, entry);
         }
+        if (scene)
+            foreach (var name in new[] { "python.exe", "python311.dll", "python311.zip", "python311._pth",
+                "requirements-win-x64.txt", "ofcm_water_scene.py", "packages/UnityPy/__init__.py" })
+                Require(expected.ContainsKey(Scene + "/" + name), "OFCM 框架清单缺少 " + Scene + "/" + name);
         // Older schema 1 inventories have only paths and hashes.
         var bundled = expected.Keys.Any(p => Under(p, Interop));
         local = !bundled;
@@ -97,6 +114,8 @@ internal sealed class OfcmInventory
         {
             Require(framework.Interop == (bundled ? "bundled" : "local"), "OFCM 互操作组件与清单声明不符。");
             var required = new HashSet<string>(CI) { "UnityEngine.CoreModule.dll", "Assembly-CSharp.dll" };
+            if (Api == Vault.WaterApi)
+                required.UnionWith(WaterInterop.Select(name => name + ".dll"));
             if (framework.RequiredInterop is { } declared)
             {
                 Require(declared.Length is > 0 and <= 256, "OFCM 互操作组件列表无效。");
@@ -122,11 +141,13 @@ internal sealed class OfcmInventory
 
     internal static readonly string[] CompilerInterop = ["UnityEngine.CoreModule", "UnityEngine.UIModule",
         "UnityEngine.UI", "UnityEngine.TextRenderingModule", "Il2Cppmscorlib"];
+    internal static readonly string[] WaterInterop = [.. CompilerInterop, "Assembly-CSharp", "UnityEngine.AudioModule",
+        "UnityEngine.AnimationModule", "UnityEngine.PhysicsModule", "UnityEngine.TerrainModule", "Unity.InputSystem", "Crest", "CrestOldRF4"];
     internal static readonly string[] CompilerCore = ["Il2CppInterop.Runtime", "BepInEx.Core", "BepInEx.Unity.Common",
         "0Harmony", "Il2CppInterop.HarmonySupport", "BepInEx.Unity.IL2CPP"];
 
     internal static void CheckReferences(string source, bool bare = false, Dictionary<string,ZipArchiveEntry>? entries = null,
-        string prefix = "", bool playerOnly = false)
+        string prefix = "", bool playerOnly = false, bool water = false)
     {
         List<string> invalid = [];
         void Inspect(string path, string assembly)
@@ -157,8 +178,8 @@ internal sealed class OfcmInventory
             input.ReadExactly(bytes);
             return new MemoryStream(bytes, false);
         }
-        string[] needed = playerOnly ? ["UnityEngine.CoreModule","Il2Cppmscorlib"] : CompilerInterop;
-        foreach (var name in needed.Append("Assembly-CSharp"))
+        string[] needed = water ? WaterInterop : playerOnly ? ["UnityEngine.CoreModule","Il2Cppmscorlib"] : CompilerInterop;
+        foreach (var name in needed.Append("Assembly-CSharp").Distinct(CI))
             Inspect((bare ? "" : "BepInEx/interop/") + name + ".dll", name);
         if (!bare && !playerOnly)
             foreach (var name in CompilerCore) Inspect("BepInEx/core/" + name + ".dll", name);
@@ -166,7 +187,7 @@ internal sealed class OfcmInventory
     }
 
     // Metadata only. No plug-in code runs during preview.
-    internal static void Preview(string source, string gameVersion, bool compile = false, bool playerOnly = false)
+    internal static OfcmInventory? Preview(string source, string gameVersion, bool compile = false, bool playerOnly = false, bool water = false)
     {
         void Check(Func<string, bool> exists, OfcmInventory? inventory)
         {
@@ -184,9 +205,9 @@ internal sealed class OfcmInventory
         {
             var root = Archives.FindRoot(source, "BepInEx/core", InventoryName);
             var manifest = Open(root, gameVersion);
-            if (compile) CheckReferences(root,playerOnly:playerOnly);
+            if (compile) CheckReferences(root, playerOnly:playerOnly, water:water);
             Check(p => File.Exists(Disk.Child(root, p)), manifest);
-            return;
+            return manifest;
         }
 
         using var zip = ZipFile.OpenRead(source);
@@ -211,8 +232,24 @@ internal sealed class OfcmInventory
             using var stream = entry.Open();
             inventory = Read(source, stream, entry.Length, gameVersion, Contains);
         }
-        if (compile) CheckReferences(source, false, entries, prefix,playerOnly);
+        if (compile) CheckReferences(source, false, entries, prefix, playerOnly, water);
         Check(Contains, inventory);
+        return inventory;
+    }
+
+    // The manifest authenticates the exact packaged bytes. Git can check out
+    // the same text as CRLF on Windows and LF in a release job.
+    internal static bool SameSource(string packaged, string checkout)
+    {
+        static string Text(string file) => new UTF8Encoding(false, true)
+            .GetString(File.ReadAllBytes(file)).Replace("\r\n", "\n");
+        try
+        {
+            return new FileInfo(packaged) is { Exists: true, Length: > 0 and <= 1 << 20 } &&
+                new FileInfo(checkout) is { Exists: true, Length: > 0 and <= 1 << 20 } &&
+                Text(packaged) == Text(checkout);
+        }
+        catch (DecoderFallbackException) { return false; }
     }
 
     internal void Verify(IEnumerable<FileRecord> copied)

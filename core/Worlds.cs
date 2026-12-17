@@ -116,7 +116,7 @@ public sealed partial class Vault
     {
         var enhanced = State.Package(setup.ServerId).Kind == "enhanced";
         Configuration.Server(Combine(original, "server", "config.yaml"), Combine(stage, "server", "config.yaml"),
-            Configuration.GameExe(target), setup, enhanced);
+            Configuration.GameExe(target), setup, enhanced, AllowedApis(setup));
         var clientMods = Combine(stage, "client", "Mods", "OFCM");
         var serverMods = Combine(stage, "server", "ofcm-mods");
         if (enhanced)
@@ -210,6 +210,15 @@ public sealed partial class Vault
                 Require(w.Setup.HasClient || !Path.Exists(Disk.Child(root, entry)), "检测到手动安装的文件，请先移走：" + rel);
                 paths.Add(entry);
             }
+            bool UsesScene(Setup s) => s.HasClient &&
+                State.Package(s.FrameworkId).ClientFeatures?.Contains("map.primary@1") == true;
+            if (UsesScene(w.Setup) || UsesScene(proposed))
+            {
+                const string entry = "client/" + OfcmInventory.Scene;
+                Require(UsesScene(w.Setup) || !Path.Exists(Disk.Child(root, entry)),
+                    "检测到手动安装的文件，请先移走：" + OfcmInventory.Scene);
+                paths.Add(entry);
+            }
             if (proposed.HasClient) StageFramework(Combine(next,"client"), proposed, work);
         }
         else if (proposed.HasClient)
@@ -294,7 +303,7 @@ public sealed partial class Vault
         Require(CI.Equals(gamePath, Configuration.GameExe(root)) ||
             (allowRelocation && Configuration.IsManagedClient(root, gamePath)),
             "登录器指向其他客户端，请修复环境。");
-        Configuration.CheckLocal(yaml, setup, enhanced);
+        Configuration.CheckLocal(yaml, setup, enhanced, AllowedApis(setup));
         if (!setup.HasClient)
             Require(!LoaderTraces.Any(x => Path.Exists(Disk.Child(client, x))), "无扩展环境出现额外加载器。");
         var clientFiles = Index("bases", b.Id);
@@ -327,7 +336,7 @@ public sealed partial class Vault
         {
             Configuration.CheckClient(root, enhanced);
             VerifyFiles(client, Index("packages", setup.FrameworkId).Where(f => deep || f.Path is "winhttp.dll" or "doorstop_config.ini" ||
-                f.Path.StartsWith("BepInEx/plugins/")).ToList(), work, "检查框架");
+                f.Path.StartsWith("BepInEx/plugins/") || OfcmInventory.SceneFile(f.Path)).ToList(), work, "检查框架");
         }
         foreach (var slot in setup.Mods.Where(x => x.Enabled))
         {

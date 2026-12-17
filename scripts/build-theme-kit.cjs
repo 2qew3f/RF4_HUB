@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const root = path.resolve(__dirname, '..')
 const read = file => fs.readFileSync(path.join(root, file), 'utf8')
-const out = path.join(root, 'artifacts', 'theme-kit')
+const out = process.argv[2] || path.join(root, 'artifacts', 'theme-kit')
 const catalog = JSON.parse(read('catalog/appearance.json'))
 const sample = JSON.parse(read('theme-kit/example/theme.json'))
 const api = require('../frontend/composition.js')
@@ -142,7 +142,7 @@ const inline = ['const shortcutArt = key => ('+json(shortcuts)+')[key]']
 const tour = sandbox.replace('<base href="frontend/">','')
   .replace("script-src 'self' 'unsafe-inline'", "script-src 'unsafe-inline'")
   .replace(/<link rel="stylesheet" href="([^"]+)" \/>/g, (_,file) =>
-    '<style>' + read('artifacts/theme-kit/frontend/'+file) + '</style>')
+    '<style>' + fs.readFileSync(path.join(out, 'frontend', file), 'utf8') + '</style>')
   .replace(/<script src="([^"]+)" defer><\/script>/g, (_,file)=>{
     if(file === 'sample-data.js') {
       inline.push(fixture, read('frontend/start.js').split('async function openLibrary')[0], read('theme-kit/showcase.js'))

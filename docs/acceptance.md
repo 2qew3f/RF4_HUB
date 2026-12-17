@@ -34,11 +34,11 @@
 
 1. 核对 [Directory.Build.props](../Directory.Build.props) 的版本、发布说明和待发布提交。确认自实测提交以来的差异只涉及仓库文档；程序、随包指南或资源有变化时，重新构建并复验。
 2. 取 `dist/` 中构建脚本生成的便携 ZIP 和同名校验文件。用 `./scripts/package-theme-kit.ps1` 生成主题开发包，解压后应直接看到 `README.md` 和 `starter/`。用 `Get-FileHash -Algorithm SHA256` 逐包核对摘要。保留测试用的 `dist/RF4-Hub/` 在本机，避免把本地配置打进 ZIP。
-3. 在 GitHub 手动创建草稿，选择已核对的提交。以 [0.4.3](releases/0.4.3.md) 为例，标签为 `v0.4.3`，附件如下。确认页面、下载与校验文件对应后再发布正式版。
+3. 在 GitHub 手动创建草稿，选择已核对的提交。以 [0.4.4](releases/0.4.4.md) 为例，标签为 `v0.4.4`，附件如下。确认页面、下载与校验文件对应后再发布正式版。
 
 | 用途 | ZIP | SHA-256 |
 | --- | --- | --- |
-| 玩家便携版 | `RF4-Hub-v0.4.3-win-x64.zip` | `RF4-Hub-v0.4.3-win-x64.zip.sha256` |
-| 主题开发包 | `RF4-Hub-Theme-Kit-v0.4.3.zip` | `RF4-Hub-Theme-Kit-v0.4.3.zip.sha256` |
+| 玩家便携版 | `RF4-Hub-v0.4.4-win-x64.zip` | `RF4-Hub-v0.4.4-win-x64.zip.sha256` |
+| 主题开发包 | `RF4-Hub-Theme-Kit-v0.4.4.zip` | `RF4-Hub-Theme-Kit-v0.4.4.zip.sha256` |
 
-在线更新只接受比当前版本更高的正式便携版。私有仓库阶段用本地 ZIP 验证；开放后再从支持更新的旧版验证在线检查、下载与重启。
+在线更新只接受比当前版本更高的正式便携版。发布后从支持更新的旧版验证在线检查、下载与重启，同时核对 `releases/latest` 指向正式版。

@@ -7,7 +7,7 @@ function themeFixture(catalog,examples) {
     bases:[], pending:[], snapshots:[], community:[], backups:[], releases:[], externals:[],
   }
   const model = {
-    db, appearance:catalog, version:'0.4.3', root:'Library', available:225485783040, downloadSize:0,
+    db, appearance:catalog, version:'0.4.4', root:'Library', available:225485783040, downloadSize:0,
     ofcm:{api:'0.8.0',stock:'v0.1.13',compatibleBuilds:['plus'],
       builds:['a','b'].map(x=>({commit:x.repeat(40),stock:'v0.1.13',date:'2026-12-12',game:'4.0.25034',
         api:'0.8.0',release:x==='a'?{tag:'preview-'+x.repeat(12),preview:true,client:{bytes:97908879},overlay:{bytes:186183}}:null}))}, controls:{}, saveIds:[], themeBundles:examples, partials:[], diagnostics:{}

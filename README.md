@@ -6,7 +6,7 @@
 
 [使用指南](docs/guide.md) · [参与维护](CONTRIBUTING.md) · [项目结构](docs/architecture.md) · [制作主题](docs/free-themes.md) · [发布检查](docs/acceptance.md)
 
-**[下载便携版](https://github.com/OpenFisherCommunity/RF4_HUB/releases)** · [0.4.3 更新内容与升级步骤](docs/releases/0.4.3.md)
+**[下载正式版](https://github.com/OpenFisherCommunity/RF4_HUB/releases/latest)** · [试用预览版](https://github.com/OpenFisherCommunity/RF4_HUB/releases) · [0.4.4 更新内容与升级步骤](docs/releases/0.4.4.md)
 
 ## 第一次游玩
 
@@ -28,7 +28,7 @@
 | 节省磁盘空间 | 在「资料库」查看共享资源和备份占用。同一 NTFS 卷可按提示链接原目录。 |
 | 更换语言或配色 | 右上角切换中文、English、Français、Русский；「设置与帮助」提供七套普通主题和十套[自由主题](docs/theme-review.md)。 |
 
-从 0.4.2 起，可在「设置与帮助 → 帮助与关于 → Hub 更新」手动检查或开启退出时自动更新。私有仓库请使用本地 ZIP 和配套校验文件。详见[使用指南](docs/guide.md)。
+从 0.4.2 起，可在「设置与帮助 → 帮助与关于 → Hub 更新」手动检查或开启退出时自动更新。在线更新只接收正式版。预览版在 main 更新后自动构建，文件名含提交号，请单独解压试用。详见[使用指南](docs/guide.md)。
 
 ## 制作自己的界面
 

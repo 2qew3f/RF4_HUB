@@ -158,11 +158,22 @@ func loginTLSConfig(cfg config) (*tls.Config, error) {
 	} else if len(cfg.certPEM) > 0 {
 		return nil, fmt.Errorf("现有运行时证书不可用: %w", certErr)
 	}
-	return &tls.Config{
+	settings := &tls.Config{
 		RootCAs:    roots,
 		ServerName: serverName,
 		MinVersion: tls.VersionTLS12,
-	}, nil
+	}
+	// Keep normal hostname and chain validation. A signed room configuration
+	// additionally binds this login to the exact leaf advertised by that room.
+	if managedJoin() && len(cfg.certPEM) > 0 {
+		settings.VerifyConnection = func(state tls.ConnectionState) error {
+			if len(state.PeerCertificates) == 0 || !cert.Equal(state.PeerCertificates[0]) {
+				return errors.New("房间证书已变化，请向房主确认连接信息")
+			}
+			return nil
+		}
+	}
+	return settings, nil
 }
 
 func newJoinGatewayHTTPClient(cfg config, timeout time.Duration) (*http.Client, error) {

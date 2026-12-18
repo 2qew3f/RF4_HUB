@@ -352,6 +352,8 @@ function currentEnvironment(w, game) {
           (model.saveIds.includes(w.id) ? tr('独立存档') : tr('独立新档'))),
     (current && live.lan && controlsFor(w).primary === 'login' ? '' : play(w)) +
     runningActions(w) +
+    (!fault && !retained && (!live.busy || (current && !live.lan)) ?
+      button(tr('单机账号'), 'soloAccount', w.id) : '') +
     (!live.busy ? lanShortcuts(w.id) :
       current && live.ready && live.lan ? hot(tr('我的房间 · 邀请朋友'), 'invitations', w.id, 'copy') : '') +
     (fault || retained ? openWorld(w.id) : button(tr('版本与修复'), 'diagnose', w.id, '', 'refresh') + button(tr('环境配置'), 'worldConfig', w.id, '', 'prefs')),

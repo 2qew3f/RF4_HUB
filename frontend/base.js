@@ -340,6 +340,7 @@ const tasks = labels({
   start: '准备启动',
   stop: '关闭环境',
   login: '打开 RF4 Hub 登录窗口',
+  favoriteUse: '正在连接收藏的服务器',
   verify: '完整检查环境',
   backup: '备份进度',
   transferPlayers: '读取角色',
@@ -512,7 +513,8 @@ Object.assign(actions, {
     hint(tr('粘贴邀请即可加入。无需在本机开服或新建存档。')) +
     hint(tr('只接受可信房主的邀请。留空可在登录窗口手动输入地址。')) +
     input('lanInvite', tr('局域网邀请'), '', tr('粘贴朋友发来的完整邀请')).replace('maxlength="80"','maxlength="512"'),
-    cancel() + hot(tr('下一步'), 'openGuest', '', 'play')),
+    button(tr('联机收藏夹'), 'favorites', '', '', 'pin') +
+    plain(tr('收藏这个房间'), 'addFavorite') + hot(tr('下一步'), 'openGuest', '', 'play')),
   openGuest: () => {
     const invitation = $('lanInvite').value.trim()
     const parts = invitation.split('|')
@@ -524,7 +526,7 @@ Object.assign(actions, {
   },
   invitations: async id => roomPanel(id),
   roomSignIn: id => roomPanel(id, 'roomLogin', {user: $('roomUser').value.trim(), password: $('roomPassword').value}),
-  roomCreate: id => roomPanel(id, 'roomCreate', {user: $('newGuest').value.trim()}),
+  roomCreate: id => roomPanel(id, 'roomCreate', {user: $('newGuest').value.trim(), password: $('guestPassword').value}),
   roomInvite: id => roomPanel(id, 'roomInvite', {user: $('roomPlayer').value, endpoint: $('roomRoute').value}),
   roomRevoke: id => roomPanel(id, 'roomRevoke', {user: $('roomPlayer').value}),
   roomPlay: id => {
@@ -591,7 +593,7 @@ dlg.addEventListener('close', () => {
   delete actions.checkInvite
   delete actions.accept
   delete actions.askBack
-  for (const input of dlg.querySelectorAll('#lanInvite, #roomPassword')) input.value = ''
+  for (const input of dlg.querySelectorAll('#lanInvite, #roomPassword, #guestPassword, #favoritePassword, #favoriteInvite')) input.value = ''
 })
 wait.addEventListener('cancel', e => {
   e.preventDefault()
@@ -651,10 +653,123 @@ async function roomPanel(id, action = 'roomStatus', fields = {}) {
     popup(tr('我的房间') + ' · ' + (state.known ? state.online + tr(' 人在线') : tr('人数暂时未知')),
       hint(tr('把邀请私发给朋友。对方打开 Hub，点「加入朋友」粘贴即可。')) +
       (!routes.length ? note(tr('请先连接可信的家庭网络。'),'warning') : '') + player +
-      input('newGuest',tr('新玩家账号'),'',tr('3 至 20 位英文字母、数字或下划线')) + button(tr('创建玩家'),'roomCreate',id),
+      input('newGuest',tr('新玩家账号'),'',tr('3 至 20 位英文字母、数字或下划线')) +
+      '<label class="field">' + tr('固定玩家密码（可选）') +
+      '<input type="password" id="guestPassword" autocomplete="new-password" maxlength="64" placeholder="' +
+      esc(tr('留空使用一次性邀请，常用账号可设置独立密码')) + '"></label>' +
+      button(tr('创建玩家'),'roomCreate',id),
       other + plain(tr('刷新状态'),'invitations',id) + (player ? hot(tr('我也进入'),'roomPlay',id,'play') : ''))
   } catch (error) {
     popup(tr('暂时无法管理房间'),note(esc(nativeText(error.message)),'warning'),
       plain(tr('兼容邀请'),'legacyInvites',id) + hot(tr('返回房间'),'invitations',id))
   } finally { ui.roomBusy = false }
 }
+
+// Only display non-secret metadata. The password is submitted once and is
+// never kept in model, dialog markup, retry closures or theme messages.
+async function loginProfiles() {
+  try { return await post('favoriteList') }
+  catch (e) {
+    popup(tr('无法打开登录收藏'), note(esc(nativeText(e.message)), 'warning'),
+      cancel() + removeBtn(tr('重置登录收藏'), 'resetLogins'))
+    return null
+  }
+}
+
+function editLogin(item, worldId = '', invite = '') {
+  const local = !!worldId
+  const w = local && world(worldId)
+  if (local && !w) return
+  const f = item || {}
+  const [host = '', port = '443'] = (f.server || '').split(':')
+  const back = local ? cancel() : plain(tr('返回收藏夹'), 'favorites')
+  popup(local ? tr('单机账号') + ' · ' + w.name : tr(item ? '编辑收藏' : '收藏房间'),
+    (local ? hint(tr('保存后，启动这个存档会自动登录。每个存档单独设置。')) :
+     input('favoriteName', tr('房间名称'), f.name, tr('例如，老张的钓鱼房')) +
+     input('favoriteInvite', tr('粘贴房主邀请，自动填写地址和公钥')).replace('maxlength="80"', 'maxlength="512"') +
+     '<div class="row">' + input('favoriteHost', tr('局域网 IP'), host, '192.168.1.10') +
+     input('favoritePort', tr('端口'), port) + '</div>' +
+     detailBox(tr('房间公钥'), input('favoriteKey', tr('房间公钥'), f.key)) +
+     hint(tr('只收藏地址可以不填密码。自动登录需要房主邀请中的公钥和固定玩家密码，一次性邀请不能重复使用。'))) +
+    input('favoriteAccount', tr('玩家账号'), f.account).replace('maxlength="80"', 'maxlength="128"') +
+    '<label class="field">' + tr('玩家密码') +
+    '<input type="password" id="favoritePassword" autocomplete="new-password" maxlength="256" placeholder="' +
+    esc(f.hasPassword ? tr('已保存，留空保持不变') : '') + '"></label>' +
+    (!local && f.hasPassword ? tick('favoriteClear', tr('忘记已保存的密码')) : '') +
+    hint(tr('仅在自己的电脑上保存。使用同一 Windows 账号的人也能快速登录。')) +
+    '<div id="favoriteError" role="alert"></div>',
+    back + (item ? removeBtn(tr('移除'), 'forgetLogin', f.id) : '') +
+    hot(tr('保存'), 'saveLogin', f.id || ''))
+  const form = $('favoritePassword')
+  form.dataset.world = worldId
+  if (!local) {
+    const field = $('favoriteInvite')
+    field.oninput = () => {
+      const parts = field.value.trim().split('|')
+      if (![2, 6].includes(parts.length)) return
+      const [ip, p] = parts[0].split(':')
+      $('favoriteHost').value = ip
+      $('favoritePort').value = p || ''
+      $('favoriteKey').value = parts[1]
+      if (!$('favoriteName').value.trim()) $('favoriteName').value = ip
+      if (parts.length === 6) $('favoriteAccount').value = parts[2]
+      field.value = ''
+      field.placeholder = tr('已填写房间信息，不保存一次性邀请')
+    }
+    if (invite) { field.value = invite; field.oninput() }
+  }
+}
+
+Object.assign(actions, {
+  favorites: async () => {
+    const profiles = await loginProfiles()
+    if (!profiles) return
+    const rooms = profiles.filter(f => !f.world)
+    popup(tr('联机收藏夹'), rooms.map(f => panel(esc(f.name),
+      esc([f.server, f.account, f.hasPassword ? tr('快速登录') : tr('手动登录')].filter(Boolean).join(' · ')),
+      plain(tr('编辑'), 'editFavorite', f.id) + hot(tr('加入'), 'useFavorite', f.id, 'play'))).join('') ||
+      hint(tr('收藏常去的房间，下次点「加入」即可。')),
+      plain(tr('返回'), 'joinLan') + hot(tr('收藏房间'), 'addFavorite', '', 'plus'))
+  },
+  addFavorite: () => editLogin(null, '', $('lanInvite')?.value.trim() || ''),
+  editFavorite: async id => {
+    const list = await loginProfiles()
+    if (list) editLogin(list.find(f => f.id === id && !f.world))
+  },
+  soloAccount: async id => {
+    const list = await loginProfiles()
+    if (list) editLogin(list.find(f => f.world === id), id)
+  },
+  saveLogin: async (favoriteId, el) => {
+    const field = $('favoritePassword')
+    const world = field.dataset.world
+    if (el) el.disabled = true
+    try {
+      if ($('favoriteInvite')?.value.trim()) throw Error(tr('请粘贴完整邀请，或清空邀请后手动填写地址。'))
+      await post('favoriteSave', {favoriteId, world, name: $('favoriteName')?.value.trim() || '',
+        server: world ? '' : $('favoriteHost').value.trim() + ':' + $('favoritePort').value.trim(),
+        key: $('favoriteKey')?.value.trim() || '', account: $('favoriteAccount').value.trim(),
+        password: field.value, clear: !!$('favoriteClear')?.checked})
+      field.value = ''
+      if (!dlg.open || !field.isConnected) return
+      if (!world) return actions.favorites()
+      dlg.close()
+      toast(tr('已保存，下次启动这个存档会自动登录'))
+    } catch (e) {
+      if (field.isConnected) $('favoriteError').innerHTML = note(esc(nativeText(e.message)), 'warning')
+    } finally { if (el) el.disabled = false }
+  },
+  useFavorite: favoriteId => run('favoriteUse', {favoriteId}, () => toast(tr('正在连接朋友的房间'))),
+  forgetLogin: favoriteId => {
+    const id = $('favoritePassword').dataset.world
+    ask(tr('移除登录收藏'), hint(tr('只移除本机保存的登录信息，玩家账号和游戏进度会保留。')), tr('移除'),
+      async () => {
+        await post('favoriteDelete', {favoriteId})
+        if (id) dlg.close()
+        else await actions.favorites()
+      }, true, () => id ? actions.soloAccount(id) : actions.editFavorite(favoriteId))
+  },
+  resetLogins: () => ask(tr('重置登录收藏'),
+    hint(tr('这会移除本资料库的所有单机账号和联机收藏，游戏进度会保留。')), tr('确认重置'),
+    async () => { await post('favoriteReset'); dlg.close() }, true)
+})

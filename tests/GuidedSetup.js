@@ -61,6 +61,31 @@
     dlg.close()
     actions.joinLan()
     expect($('lanInvite').maxLength >= 180, 'Room tickets fit in the invitation field')
+    expect(dlg.querySelector('[data-action=favorites]'), 'Favorites reachable without local world')
+    $('lanInvite').value = '192.168.2.10:1443|room-key|alice|never-store-token|123|4.0.25034'
+    actions.addFavorite()
+    expect($('favoriteHost').value==='192.168.2.10' && $('favoritePort').value==='1443' &&
+      $('favoriteAccount').value==='alice' && $('favoritePassword').type==='password' &&
+      !$('favoriteInvite').value && !dlg.innerHTML.includes('never-store-token'), 'Only durable invitation fields copied')
+    try {
+      const items = []
+      post = async (kind,args) => {
+        if (kind==='favoriteList') return items
+        if (kind==='favoriteSave') {
+          expect(args.password==='only-in-save' && !JSON.stringify(args).includes('never-store-token'), 'No ticket persisted')
+          items.push({id:'test',name:args.name,server:args.server,account:args.account,hasPassword:true})
+        }
+        if (kind==='favoriteDelete') items.length=0
+      }
+      $('favoritePassword').value='only-in-save'
+      await actions.saveLogin('')
+      expect(!dlg.innerHTML.includes('only-in-save') && dlg.querySelector('[data-action=useFavorite]'), 'Join from favorite')
+      await actions.editFavorite('test')
+      expect(!$('favoritePassword').value && $('favoriteClear'), 'No password echo')
+      actions.forgetLogin('test')
+      await actions.accept()
+      expect(!items.length && dlg.querySelector('[data-action=addFavorite]'), 'Remove saved login')
+    } finally {post=initialPost}
     dlg.close()
     const scan = {
       version,
@@ -351,6 +376,13 @@
       currentLayout().home = fallback
     }
     draw()
+    expect(main.querySelector('[data-action=soloAccount]')?.dataset.value === ok.id, 'Solo account tied to selected world')
+    try {
+      post = async () => []
+      await actions.soloAccount(ok.id)
+      expect($('favoritePassword').dataset.world === ok.id && !$('favoriteHost'), 'Solo login has no editable target')
+      dlg.close()
+    } finally {post=original.post}
     const next = main.querySelector('.carousel button:last-child')
     let selected
     post = async (action,args) => {
@@ -390,6 +422,9 @@
       expect($('roomPassword')?.type==='password','Room requires local administrator')
       await actions.roomSignIn(ok.id)
       expect(dlg.textContent.includes('人数暂时未知') && $('roomPlayer').value==='friend','Room never guesses zero')
+      expect($('guestPassword').type==='password' && !$('guestPassword').value, 'Room password stays optional')
+      await actions.roomCreate(ok.id)
+      expect(calls.includes('roomCreate'), 'Room can create reusable accounts')
       await actions.roomInvite(ok.id)
       expect(!dlg.innerHTML.includes('private-ticket') && dlg.querySelector('[data-action=copyRoom]'),'No ticket in markup')
       await actions.copyRoom()

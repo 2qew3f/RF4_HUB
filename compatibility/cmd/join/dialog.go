@@ -1108,6 +1108,7 @@ type pasteTaskResult struct {
 
 type joinDialog struct {
 	roomTicket, roomTarget, roomAccount string
+	favorite                            favoriteLogin
 	hwnd                                uintptr
 	scale                               float32
 	corner                              float32
@@ -2059,6 +2060,7 @@ func promptConfig(initial runtimeConfig, local config, overrides runtimeOverride
 	}
 	if os.Getenv("RF4_HUB_MANAGED") == "1" {
 		d.guide.step = 0
+		d.favorite = takeFavorite(overrides)
 		d.roomTicket = os.Getenv("RF4_HUB_TICKET")
 		d.roomTarget = os.Getenv("RF4_HUB_TARGET")
 		d.roomAccount = os.Getenv("RF4_HUB_GUEST")
@@ -2088,6 +2090,9 @@ func promptConfig(initial runtimeConfig, local config, overrides runtimeOverride
 	d.fields[targetPassword] = newSecretInputField("", 256)
 
 	account := strings.TrimSpace(base.Account)
+	if d.favorite.Account != "" {
+		account = d.favorite.Account
+	}
 	if d.roomTicket != "" {
 		account = d.roomAccount
 	}
@@ -2289,7 +2294,7 @@ func (d *joinDialog) canLogin() bool {
 	return !d.busy() &&
 		strings.TrimSpace(d.fields[targetServer].value()) != "" &&
 		strings.TrimSpace(d.fields[targetAccount].value()) != "" &&
-		(d.fields[targetPassword].value() != "" || d.ticketReady())
+		(d.fields[targetPassword].value() != "" || d.ticketReady() || d.favoriteReady())
 }
 
 // sessionConfigFrom 用会话基配置补齐主机、端口与账号，供后台启动前校验使用。
@@ -2613,6 +2618,7 @@ func (d *joinDialog) markFieldChanged(idx int) {
 	}
 	if idx == targetServer || idx == targetAccount || idx == targetPassword {
 		d.identityEdited = true
+		d.favorite = favoriteLogin{}
 		if idx != targetPassword {
 			if d.session != nil {
 				// 已登录时选择的语言不能随切号提交给另一个玩家。
@@ -2849,6 +2855,7 @@ func (d *joinDialog) startInitTask(account string) {
 	hwnd := d.hwnd
 	local, overrides, path := d.local, d.overrides, d.path
 	previewBase, previewSources := d.base, d.initial.Sources
+	usingFavorite := d.favorite.Password != ""
 	go func() {
 		started := time.Now()
 		resolved, err := newRuntimeResolver().resolve(local, overrides, true)
@@ -2859,7 +2866,7 @@ func (d *joinDialog) startInitTask(account string) {
 			logRuntimeConfig(resolved)
 		}
 		res := initTaskResult{Resolved: resolved, Login: account}
-		if cached, cacheErr := loadLoginSession(loginCachePath()); cacheErr == nil {
+		if cached, cacheErr := loadLoginSession(loginCachePath()); !usingFavorite && cacheErr == nil {
 			login := strings.TrimSpace(cached.Login)
 			acct := account
 			if acct == "" {
@@ -2972,6 +2979,9 @@ func (d *joinDialog) applyInitResult() {
 		}
 	}
 	d.result = resolved
+	if d.favoriteReady() {
+		res.Message = "已选择收藏的玩家账号，核对房间身份后将自动登录。"
+	}
 	if d.ticketReady() {
 		res.AuthRevoked = false
 		res.Session = nil
@@ -3000,7 +3010,7 @@ func (d *joinDialog) applyInitResult() {
 	if d.hwnd != 0 {
 		procInvalidateRect.Call(d.hwnd, 0, 0)
 		if !d.identityEdited && !d.gameEdited && d.canStart() &&
-			(d.ticketReady() || (os.Getenv("RF4_HUB_CONTINUE") == "1" && res.Session != nil && res.Message != offlineSessionMessage && !res.AuthRevoked)) {
+			(d.favoriteReady() || d.ticketReady() || (os.Getenv("RF4_HUB_CONTINUE") == "1" && res.Session != nil && res.Message != offlineSessionMessage && !res.AuthRevoked)) {
 			d.startAction()
 		}
 	}
@@ -3261,6 +3271,11 @@ func (d *joinDialog) loginAction() {
 	}
 	account := cfg.Account
 	password := d.fields[targetPassword].value()
+	var favorite favoriteLogin
+	if d.favoriteReady() {
+		favorite = d.favorite
+		password = favorite.Password
+	}
 	ticket := ""
 	if d.ticketReady() {
 		ticket = d.roomTicket
@@ -3340,6 +3355,11 @@ func (d *joinDialog) loginAction() {
 		}
 		resolved, resolveErr := newRuntimeResolver().resolve(input, overrides, true)
 		login := loginToGateway
+		if favorite.Password != "" && (resolveErr != nil || !favorite.accepts(resolved)) {
+			result.Err = "无法核对已收藏的服务器身份，未发送密码。请确认服务已启动或向房主索取新邀请。"
+			result.Field = targetServer
+			return
+		}
 		if ticket != "" {
 			if resolved.Sources.Cert != sourceRemote || len(resolved.Config.certPEM) == 0 {
 				result.Err = "无法核对房主身份，请确认房间已开启并重新获取邀请。"
@@ -3351,7 +3371,7 @@ func (d *joinDialog) loginAction() {
 			}
 		}
 		result = completeLoginAttempt(result, cfg, account, password, resolved, resolveErr, login, verifyJoinSession)
-		if ticket != "" && result.Err != "" {
+		if (ticket != "" || favorite.Password != "") && result.Err != "" {
 			result.Cached = nil
 		}
 		if d.isClosed() {
@@ -3448,6 +3468,7 @@ func (d *joinDialog) finishLogin() {
 	d.authRevoked = false
 	if result.Err != "" {
 		if result.Field == targetPassword || result.Cached != nil {
+			d.favorite = favoriteLogin{}
 			d.clearPassword()
 		}
 		d.authRevoked = result.Err == errSessionRevoked.Error()
@@ -3469,6 +3490,7 @@ func (d *joinDialog) finishLogin() {
 	}
 	session := result.Session
 	d.roomTicket = ""
+	d.favorite = favoriteLogin{}
 	d.session, d.cached = &session, &session
 	d.cacheFallback = false
 	d.fields[targetPassword] = newSecretInputField("", d.fields[targetPassword].maxLen)

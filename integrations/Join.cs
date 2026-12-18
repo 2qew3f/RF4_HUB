@@ -95,7 +95,14 @@ public sealed partial class Vault
             Configuration.BindClientIdentity(WorldPath(id));
         var start = LoginCommand(w, account, ticket, JoinAddress);
         work.Report("RF4 Hub 正在打开登录窗口");
-        using var process = Process.Start(start) ?? throw new HubError("无法打开 RF4 Hub 登录窗口。");
+        SavedLogin? saved = null;
+        if (ticket == "" && !live.Lan)
+        {
+            try { saved = SoloLogin(id); }
+            catch (Exception e) when (e is HubError or IOException or JsonException or UnauthorizedAccessException)
+            { work.Report("无法读取登录收藏，请在登录窗口手动登录。"); }
+        }
+        using var process = StartLoginProcess(start, saved);
         if (process.WaitForExit(400))
             throw new HubError("登录窗口提前退出，请返回 Hub 查看服务状态和诊断。");
         Disk.NoLinks(LoginRecord);

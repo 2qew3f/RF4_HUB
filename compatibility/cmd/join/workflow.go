@@ -87,7 +87,7 @@ func (d *joinDialog) launchProblem() (int, string) {
 	if d.session != nil && !d.sessionReady(*d.session, cfg) {
 		return targetPassword, expiredHint()
 	}
-	if d.session == nil && !d.ticketReady() && strings.TrimSpace(d.fields[targetPassword].value()) == "" {
+	if d.session == nil && !d.ticketReady() && !d.favoriteReady() && strings.TrimSpace(d.fields[targetPassword].value()) == "" {
 		return targetPassword, "请填写密码后启动游戏"
 	}
 	game := strings.Trim(strings.TrimSpace(d.fields[targetGame].value()), "\"")

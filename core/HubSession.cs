@@ -206,6 +206,21 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
             case "retryAdmin":
                 await vault.RetryAdmin(id,work.Token);
                 break;
+            case "favoriteList":
+                return vault.FavoriteList();
+            case "favoriteSave":
+                return vault.SaveFavorite(Text("favoriteId"), Text("name"), Text("world"), Text("server"),
+                    Text("key"), Text("account"), Text("password"), Flag("clear"));
+            case "favoriteDelete":
+                vault.DeleteFavorite(Text("favoriteId"));
+                break;
+            case "favoriteReset":
+                Disk.NoLinks(vault.FavoritePath);
+                File.Delete(vault.FavoritePath);
+                break;
+            case "favoriteUse":
+                vault.JoinFavorite(Text("favoriteId"));
+                break;
             case "joinLan":
                 vault.JoinLan(Text("invitation"));
                 break;

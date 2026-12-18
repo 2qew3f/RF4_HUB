@@ -98,11 +98,15 @@ public sealed partial class Vault
 
     public void JoinLan(string invitation)
     {
-        var start = UnifiedEntry.GuestCommand(invitation);
+        OpenGuest(UnifiedEntry.GuestCommand(invitation), null);
+    }
+
+    private void OpenGuest(ProcessStartInfo start, SavedLogin? saved)
+    {
         if (State.Preferences.LocalResourcesOnly) start.Environment["RF4_HUB_LOCAL_ONLY"] = "1";
         UnifiedEntry.CheckLogin();
         Require(!Runtime().Busy, "请先关闭当前环境、游戏或登录窗口，再加入朋友的游戏。");
-        using var process = Process.Start(start) ?? throw new HubError("无法打开局域网登录窗口。");
+        using var process = StartLoginProcess(start, saved);
     }
 
     public LiveState Start(string id, Work work) => StartEnvironment(id, work, true);

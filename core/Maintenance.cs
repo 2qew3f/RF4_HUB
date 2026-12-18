@@ -28,6 +28,7 @@ public sealed partial class Vault
         else if (Directory.Exists(Combine(WorldPath(id), "server", "data")))
             Require(!Disk.Files(Combine(WorldPath(id), "server", "data")).Any(), "此环境含未识别进度，请先归档并确认存档。");
         var root = WorldPath(id);
+        if (SoloLogin(id) is { } profile) DeleteFavorite(profile.Id);
         State.Pending.RemoveAll(x => x.WorldId == id);
         State.Worlds.Remove(w);
         if (State.SelectedWorldId == id) State.SelectedWorldId = null;

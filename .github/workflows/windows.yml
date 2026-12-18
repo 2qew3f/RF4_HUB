@@ -37,6 +37,11 @@ jobs:
           $env:RF4HUB_TEST_JOIN_EXE = Join-Path $env:RUNNER_TEMP 'pipe-join.test.exe'
           go -C compatibility test -c -ldflags="-H=windowsgui" -o $env:RF4HUB_TEST_JOIN_EXE ./cmd/join
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:RF4HUB_CORE_BIN = Join-Path $env:RUNNER_TEMP 'core-helpers'
+          go -C compatibility build -o "$env:RF4HUB_CORE_BIN/join-config-key.exe" ./tools/join-config-key
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go -C compatibility build -o "$env:RF4HUB_CORE_BIN/launcher.exe" ./cmd/launcher
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./scripts/check.ps1
       - name: Check offline packaging without downloading services
         run: python tests/OfflinePackaging.py

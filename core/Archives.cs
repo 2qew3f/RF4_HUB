@@ -127,9 +127,12 @@ public sealed partial class Vault
             Require(expected == null || expected == approved, "服务版本已变化，请重新检查。");
             return ImportResources(zip, approved, work);
         }
-        var rel = State.Releases.Find(x => x.Sha256 == sha && x.Bytes == locked.Length);
+        var rel = State.Releases.Find(x => x.Sha256 == sha && x.Bytes == locked.Length ||
+            x.Standalone is {} full && full.Sha256 == sha && full.Bytes == locked.Length);
         Require(rel != null, "完整包与已收录版本不匹配。请先检查社区发布版本，再重新选择原始 ZIP。");
         Require(expected == null || expected == rel, "服务版本已变化，请重新检查。");
+        if (rel.CoreCommit != null && rel.Sha256 == sha)
+            return ImportResources(zip, rel, work, core:true);
         using var stage = new Stage(this);
         var extract = Combine(stage.Path, "extract");
         Archives.Unpack(zip, extract, work, serverPackage: true);
@@ -138,13 +141,15 @@ public sealed partial class Vault
             "server_data/static.sqlite3","config.yaml"})
             Require(File.Exists(Disk.Child(source, name)), "服务端缺少 " + name);
         var identity = Combine(source,"rf4ss-build.json");
+        Require(rel.CoreCommit == null || File.Exists(identity), "服务构建信息与已验证的发布记录不一致。");
         if (File.Exists(identity))
         {
             var info = Disk.Read<JsonElement>(identity, 16384);
             Require(info.GetProperty("schema").GetInt32() == 1 && info.GetProperty("component").GetString() == "rf4ss" &&
                 info.GetProperty("game").GetString() == rel.GameVersion && info.GetProperty("version").GetString() == rel.Tag &&
                 info.GetProperty("channel").GetString() == (rel.Tag.StartsWith("preview-",StringComparison.Ordinal) ? "preview" : "stable") &&
-                info.GetProperty("commit").GetString() is {Length: >=7 and <=40} commit && commit.All(char.IsAsciiHexDigit),
+                info.GetProperty("commit").GetString() is {Length: >=7 and <=40} commit && commit.All(char.IsAsciiHexDigit) &&
+                (rel.CoreCommit == null || commit == rel.CoreCommit),
                 "服务构建信息与已验证的发布记录不一致。");
         }
         return Collect(source, stage, "server", rel.Tag, "社区原版", rel.GameVersion, "OpenFisherCommunity", work,

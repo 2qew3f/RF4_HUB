@@ -12,18 +12,27 @@ public sealed partial class Vault
 {
     internal string BundleFolder { get; init; } = Combine(AppContext.BaseDirectory, "components");
 
-    private IEnumerable<(string Kind, string File)> ServerFiles(ServerRelease release)
+    private IEnumerable<(string Kind, string File, StandaloneArchive? Alternative)> ServerFiles(ServerRelease release)
     {
         Require(release.Sha256 is { Length: 64 } && release.Sha256.All(char.IsAsciiHexDigit) &&
             release.Bytes is > 0 and <= 512L << 20 && !string.IsNullOrEmpty(release.Name) &&
             GetFileName(release.Name) == release.Name, "服务发布信息无效，请重新检查版本。");
         var downloads = Combine(Root, "downloads");
-        yield return ("cache", Disk.Child(downloads, release.Sha256 + ".zip"));
-        yield return ("library", Disk.Child(Combine(Root, "components"), release.Name));
-        yield return ("bundled", Disk.Child(BundleFolder, release.Name));
+        yield return ("cache", Disk.Child(downloads, release.Sha256 + ".zip"), null);
+        yield return ("library", Disk.Child(Combine(Root, "components"), release.Name), null);
+        yield return ("bundled", Disk.Child(BundleFolder, release.Name), null);
+        if (release.Standalone is {} full)
+        {
+            Require(full.Name == $"rf4_server_simulator-{release.Tag}-windows-amd64.zip" &&
+                full.Sha256 is { Length:64 } && full.Sha256.All(char.IsAsciiHexDigit) &&
+                full.Bytes is > 0 and <= 512L << 20, "服务发布信息无效，请重新检查版本。");
+            yield return ("cache", Disk.Child(downloads, full.Sha256 + ".zip"), full);
+            yield return ("library", Disk.Child(Combine(Root, "components"), full.Name), full);
+            yield return ("bundled", Disk.Child(BundleFolder, full.Name), full);
+        }
         if (ResourcePin is {} pin && pin.Matches(release))
-            yield return ("offline", Disk.Child(BundleFolder, pin.Name));
-        yield return ("complete", Disk.Child(downloads, release.Sha256 + ".part"));
+            yield return ("offline", Disk.Child(BundleFolder, pin.Name), null);
+        yield return ("complete", Disk.Child(downloads, release.Sha256 + ".part"), null);
     }
 
     public ServerSource CheckServer(ServerRelease release, Work? verify = null)
@@ -35,7 +44,7 @@ public sealed partial class Vault
         if (installed != null) return Source("installed", package: installed.Id);
         bool invalid = false;
         long partial = 0;
-        foreach (var (kind, file) in ServerFiles(release))
+        foreach (var (kind, file, alternative) in ServerFiles(release))
         {
             verify?.Token.ThrowIfCancellationRequested();
             try
@@ -44,7 +53,8 @@ public sealed partial class Vault
                 if (!File.Exists(file)) continue;
                 long size = new FileInfo(file).Length;
                 if (kind == "complete" && size < release.Bytes) { partial = size; continue; }
-                var resource = kind == "offline" ? ResourcePin : null;
+                var resource = kind == "offline" && ResourcePin is {} pin
+                    ? new StandaloneArchive(pin.Name, pin.Bytes, pin.Sha256) : alternative;
                 if (size != (resource?.Bytes ?? release.Bytes)) { invalid = true; continue; }
                 if (verify == null) return Source("candidate");
                 if (Disk.Transfer(file, null, resource?.Name ?? release.Name, verify, "校验缓存").Sha256 ==
@@ -73,7 +83,8 @@ public sealed partial class Vault
         if (plan.Local)
         {
             // Never fall back to a remote download if the reviewed local file has changed.
-            var file = ServerFiles(release).Single(f => f.Kind == plan.Kind).File;
+            var file = ServerFiles(release).Single(f => f.Kind == plan.Kind &&
+                (f.Kind == "offline" || f.Alternative?.Sha256 == plan.ResourceHash)).File;
             return ImportServer(file, work, release, plan.ResourceHash ?? release.Sha256);
         }
         Require(plan.Kind is "missing" or "partial", "本地服务包校验失败。请选择匹配的原始 ZIP 或明确选择重新下载。");

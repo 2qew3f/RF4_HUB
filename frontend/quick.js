@@ -79,7 +79,7 @@ function beginFirstPlay(network) {
 
 Object.assign(actions, {
   quickPick: async () => {
-    const path = await pick('folder')
+    const path = await pick('game')
     if (!path) return
     ui.pick = { path, quick: true }
     ui.quick = null

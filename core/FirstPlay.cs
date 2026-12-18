@@ -7,6 +7,33 @@ internal record FirstPlayPlan(string Token, string Version, string? BaseId, Serv
 
 public sealed partial class Vault
 {
+    public static IReadOnlyList<string> GameCandidates(IEnumerable<string> roots)
+    {
+        var results = new List<string>();
+        foreach (var root in roots)
+        {
+            if (!IsPathFullyQualified(root) || root.StartsWith(@"\\", StringComparison.Ordinal)) continue;
+            foreach (var path in new[] { root, Combine(root, "Game"), Combine(root, "rf4game", "Game") })
+            {
+                try
+                {
+                    if (!Directory.Exists(path)) continue;
+                    var folder = Disk.Input(path);
+                    if (results.Contains(folder, CI)) continue;
+                    var game = Combine(folder, "rf4_x64.exe");
+                    var config = Combine(folder, "package.conf");
+                    if (!File.Exists(game) || !File.Exists(config)) continue;
+                    Disk.NoLinks(game);
+                    Disk.NoLinks(config);
+                    results.Add(folder);
+                    if (results.Count == 6) return results;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or HubError or ArgumentException) { }
+            }
+        }
+        return results;
+    }
+
     internal static string GameFolder(string selected)
     {
         var root = Disk.Input(selected);
@@ -52,7 +79,14 @@ public sealed partial class Vault
             server = new(installed.Version, "installed", installed.Digest, installed.Bytes, PackageId:installed.Id);
         else
         {
-            foreach (var release in State.Releases.Where(x => x.GameVersion == version && !PreviewTag(x.Tag)))
+            // Prefer a reviewed stable build for new downloads. A verified local
+            // copy still wins, and existing worlds never change their server.
+            var recommended = Disk.Read<List<ServerRelease>>(Combine(Catalog, "servers", "stable.json"))
+                .FirstOrDefault(r => r.GameVersion == version);
+            var choices = State.Releases.Where(x => x.GameVersion == version && !PreviewTag(x.Tag))
+                .OrderByDescending(x => recommended != null && (x.Sha256 == recommended.Sha256 ||
+                    x.Standalone?.Sha256 == recommended.Sha256));
+            foreach (var release in choices)
             {
                 var candidate = CheckServer(release, work);
                 server ??= candidate;

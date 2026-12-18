@@ -12,7 +12,9 @@ public record ServerInspection(string Version, bool Launcher, bool HasData, bool
 public record ClientBase(string Id, string Version, string Build, string Channel, string Source, string Proof,
     string Created, long Bytes, long SharedBytes, int Count, bool Healthy = true, bool Linked = false, bool SteamSource = false);
 public record External(string Id, string Name, ScanResult Check, string Added);
-public record ServerRelease(string Tag, string GameVersion, string Name, long Bytes, string Sha256, long AssetId = 0);
+public record StandaloneArchive(string Name, long Bytes, string Sha256);
+public record ServerRelease(string Tag, string GameVersion, string Name, long Bytes, string Sha256, long AssetId = 0,
+    string? CoreCommit = null, StandaloneArchive? Standalone = null);
 public record Package(string Id, string Kind, string Version, string Label, string Digest, long Bytes,
     string Created, string GameVersion, ModInfo? Mod = null, string Source = "local",
     string? ServerApi = null, string[]? ClientFeatures = null);

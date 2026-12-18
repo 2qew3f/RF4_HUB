@@ -45,31 +45,53 @@ public sealed partial class Vault
             string tag = release.GetProperty("tag_name").GetString() ?? "";
             if (!ValidServerTag(tag, preview))
                 continue;
-            var version = Regex.Match(release.GetProperty("body").GetString() ?? "", @"客户端版本[^\d\r\n]{0,15}(4\.\d+\.\d{4,6})(?!\d)").Groups[1].Value;
+            var old = known.Find(x => x.Tag == tag);
+            var legacy = "rf4_server_simulator-" + tag + "-windows-amd64.zip";
+            var prefix = "RF4SS-Core-" + tag + "-game-";
+            ServerRelease? full = null, core = null;
             foreach (var file in release.GetProperty("assets").EnumerateArray())
             {
-                var name = file.GetProperty("name").GetString();
-                if (name != "rf4_server_simulator-" + tag + "-windows-amd64.zip" || !file.TryGetProperty("digest", out var d))
-                    continue;
-                var hash = d.GetString() ?? "";
-                if (!Regex.IsMatch(hash, "^sha256:[a-f0-9]{64}$"))
-                    continue;
-                var old = known.Find(x => x.Tag == tag);
-                if (old != null)
-                    Require(old.Sha256 == hash[7..], "已知发布包的摘要发生变化，保留旧版本，请查看上游发布记录。");
+                var name = file.GetProperty("name").GetString() ?? "";
+                bool isCore = name.StartsWith(prefix, StringComparison.Ordinal);
+                if (!isCore && name != legacy) continue;
+                var hash = file.TryGetProperty("digest", out var d) ? d.GetString() ?? "" : "";
                 var size = file.GetProperty("size").GetInt64();
-                if (size <= 0 || size > 512L << 20)
-                    continue;
-                if (old != null)
+                if (!Regex.IsMatch(hash, @"\Asha256:[a-f0-9]{64}\z") || size <= 0 || size > 512L << 20)
                 {
-                    Require(old.Bytes == size, "服务版本已变化，请重新检查。");
-                    version = old.GameVersion;
-                    known.Remove(old);
-                }
-                if (version.Length == 0)
+                    Require(!isCore, "服务发布信息无效，请重新检查版本。");
                     continue;
-                known.Add(new(tag, version, name, size, hash[7..], file.GetProperty("id").GetInt64()));
+                }
+                var id = file.GetProperty("id").GetInt64();
+                if (isCore)
+                {
+                    var match = Regex.Match(name[prefix.Length..], @"\A(4\.\d+\.\d{4,6})-([0-9a-f]{40})\.zip\z");
+                    var commit = match.Groups[2].Value;
+                    Require(core == null && match.Success && (!preview || commit.StartsWith(tag[^7..], StringComparison.Ordinal)),
+                        "服务构建信息与已验证的发布记录不一致。");
+                    core = new(tag, match.Groups[1].Value, name, size, hash[7..], id, commit);
+                }
+                else
+                {
+                    Require(full == null, "服务发布信息无效，请重新检查版本。");
+                    full = new(tag, "", name, size, hash[7..], id);
+                }
             }
+            if (core == null && full == null) continue;
+            var version = core?.GameVersion ?? old?.GameVersion ?? Regex.Match(
+                release.GetProperty("body").GetString() ?? "", @"客户端版本[^\d\r\n]{0,15}(4\.\d+\.\d{4,6})(?!\d)").Groups[1].Value;
+            if (version.Length == 0) continue;
+            var standalone = full == null ? null : new StandaloneArchive(full.Name, full.Bytes, full.Sha256);
+            if (old != null)
+            {
+                var prior = old.CoreCommit == null ? new StandaloneArchive(old.Name, old.Bytes, old.Sha256) : old.Standalone;
+                Require(old.GameVersion == version && (prior == null || standalone == null || prior == standalone) &&
+                    (old.CoreCommit == null || core != null && old.Name == core.Name && old.Bytes == core.Bytes &&
+                        old.Sha256 == core.Sha256 && old.CoreCommit == core.CoreCommit),
+                    "已知发布包的摘要发生变化，保留旧版本，请查看上游发布记录。");
+                standalone ??= prior;
+                known.Remove(old);
+            }
+            known.Add(core != null ? core with { Standalone = standalone } : full! with { GameVersion = version });
         }
         State.Releases.Clear();
         State.Releases.AddRange(known.OrderByDescending(x => Version.TryParse(x.Tag[1..], out var v) ? v : null)
@@ -128,10 +150,11 @@ public sealed partial class Vault
             try
             {
                 await Fetch(urls[i % urls.Count], part, release, work, client:ServerFeed);
-                Require(new FileInfo(part).Length == release.Bytes, "下载未完成，请重试。");
+                if (new FileInfo(part).Length != release.Bytes) throw new IOException("下载未完成，请重试。");
                 if (Disk.Transfer(part, null, release.Name, work, "核对发布摘要").Sha256 != release.Sha256)
                 {
                     File.Delete(part);
+                    if (i < 2) continue; // A corrupt partial file must not poison every retry.
                     throw new HubError("服务端 SHA-256 不匹配，已丢弃未通过校验的下载。");
                 }
                 File.Move(part, final, true);
@@ -170,7 +193,11 @@ public sealed partial class Vault
         if (response.StatusCode != HttpStatusCode.PartialContent)
             offset = 0;
         else
-            Require(response.Content.Headers.ContentRange?.From == offset, "服务端返回下载区间不符。");
+        {
+            var range = response.Content.Headers.ContentRange;
+            if (range?.From != offset || range.Unit != "bytes" || range.Length != rel.Bytes || range.To >= rel.Bytes)
+                throw new IOException("服务端返回下载区间不符。");
+        }
         await using var src = await response.Content.ReadAsStreamAsync(work.Token);
         await using var dest = new FileStream(part, offset > 0 ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.Read, 131072, true);
         var buffer = new byte[131072];

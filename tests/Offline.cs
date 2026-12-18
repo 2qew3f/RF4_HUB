@@ -520,6 +520,7 @@ internal sealed partial class Offline
             CheckHomeSelection();
             CheckLocalResources();
             CheckServerReleases();
+            CheckCore();
             CheckOfflineResources();
             CheckFirstPlay();
             PortraitChecks();

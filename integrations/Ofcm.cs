@@ -74,7 +74,7 @@ public sealed partial class Vault
         "BepInEx/interop/UnityEngine.CoreModule.dll", "dotnet/coreclr.dll"];
 
     public Package ImportFramework(string source, Work work) => PrepareFramework(source, work, "local", null);
-    private Package PrepareFramework(string source, Work work, string origin, string? buildSource, string? releaseApi = null)
+    private Package PrepareFramework(string source, Work work, string origin, string? buildSource, BuildRevision? selected = null)
     {
         source = Disk.Input(source);
         using var stage = new Stage(this);
@@ -86,6 +86,9 @@ public sealed partial class Vault
         }
         source = Archives.FindRoot(source, "BepInEx/core", "ofcm-package.json");
         var inventory=OfcmInventory.Open(source,GameVersion);
+        inventory?.Lock?.Validate(selected);
+        if (origin == "local" && inventory?.Lock is {} declared) origin = "local+" + declared.OfcmCommit;
+        var releaseApi = selected?.Api;
         string folder = Combine(stage.Path, "record"), output = Combine(folder, "files");
         var list = new List<FileRecord>();
         void Add(string path)

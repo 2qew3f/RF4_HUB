@@ -117,6 +117,46 @@ func TestRequestJoinLogin(t *testing.T) {
 	}
 }
 
+func TestRoomTicketOverTLS(t *testing.T) {
+	certPEM := []byte(nil)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != joinLoginPath {
+			t.Errorf("请求方法或路径不符: %s %s", r.Method, r.URL.Path)
+		}
+		if err := r.ParseForm(); err != nil {
+			t.Error(err)
+		}
+		if r.PostForm.Get("login") != "angler" || r.PostForm.Has("password") || r.PostForm.Get("room_ticket") != strings.Repeat("a", 64) {
+			t.Error("expected one ticket and no password")
+		}
+		now := time.Now()
+		cfg, err := joinconfig.NewConfig("127.0.0.1", testRequestPort(t, r.Host), "CN", "RF4_TEST", certPEM, now)
+		if err != nil {
+			t.Error(err)
+			http.Error(w, "config", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(joinLoginResponse{
+			Config:     cfg,
+			Userid:     1001001,
+			Token:      "local|token|1001001|test",
+			Logintoken: "local|login|1001001|test",
+			ExpiresAt:  now.Add(time.Hour).Unix(),
+		})
+	}))
+	defer server.Close()
+	certPEM = testServerCertPEM(server)
+	cfg := config{Host: "127.0.0.1", Port: testServerPort(t, server), certPEM: certPEM}
+	got, err := requestLoginProof(cfg, "angler", "", strings.Repeat("a", 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Userid != 1001001 || got.Token == "" || got.Logintoken == "" || got.CertSHA256 == "" {
+		t.Fatalf("登录响应不完整: %+v", got)
+	}
+}
+
 func newDistinctTestCert(t *testing.T) []byte {
 	t.Helper()
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)

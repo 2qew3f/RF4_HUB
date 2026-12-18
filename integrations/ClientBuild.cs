@@ -93,7 +93,7 @@ public sealed partial class Vault
                 Disk.Transfer(file,Disk.Child(target,name),name,work,"准备本地组件");
             }
             OfcmInventory.CheckReferences(target, bare:true, playerOnly:true, water:revision.Api == WaterApi);
-            return PrepareFramework(player,work,revision.Commit,null,revision.Api);
+            return PrepareFramework(player,work,revision.Commit,null,revision);
         }
         if (InteropOnly(source)) source = await Bootstrap(source, stage, work);
         var folder = await ClientSources(stage, revision, work);

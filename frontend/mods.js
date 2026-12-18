@@ -201,7 +201,7 @@ pages.mods = () => {
       [['all', tr('全部')], ...['客户端', '服务端', '双端'].map(x => [x, tr(x)])], ui.side),
     'mods.notice': community
       ? '<p class="hint">' + (db.catalogTime ? tr('更新于 ') + time(db.catalogTime) : tr('随附社区名录')) +
-        tr('　·　随附示例可离线加入储备，在「我的环境 → 环境配置」中启用。') + '</p>'
+        tr('　·　选择玩法后点「安装到当前游戏」。随附示例可离线使用。') + '</p>'
       : hint(tr('本地包可供多个环境复用，在「我的环境 → 环境配置」中选择和启用。')),
     'mods.results': '<section id="modList">' + modRows() + '</section>',
   })

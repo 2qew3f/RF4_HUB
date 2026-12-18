@@ -17,6 +17,7 @@ internal static class UnifiedEntry
     // rf4ss filters non-LAN peers. Admin, metrics and the tunnel stay on loopback.
     internal static void HostLan(ProcessStartInfo start)
     {
+        start.Environment["RF4_HUB_ROOM"] = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
         start.Environment["RF4_GATEWAY_LOGIN_ADDR"] = "0.0.0.0:443";
         start.Environment["RF4_GATEWAY_REALTIME_ADDR"] = "0.0.0.0:9341";
         start.Environment["RF4_GATEWAY_ADVERTISE_HOST"] = "auto";
@@ -25,7 +26,8 @@ internal static class UnifiedEntry
         start.Environment["RF4_GATEWAY_PLAYER_REGISTER"] = "false";
     }
 
-    internal static string LauncherPath => Combine(AppContext.BaseDirectory, "compatibility", "bin", "launcher.exe");
+    internal static string ComponentRoot { get; set; } = AppContext.BaseDirectory;
+    internal static string LauncherPath => Combine(ComponentRoot, "compatibility", "bin", "launcher.exe");
     internal static string SupervisorPath(string root) => Combine(root, "hub-runtime", "launcher.exe");
 
     // Keep ownership by world path (including after a Hub restart), without replacing
@@ -59,7 +61,7 @@ internal static class UnifiedEntry
         return start;
     }
 
-    internal static string LoginPath => Combine(AppContext.BaseDirectory, "compatibility", "bin", "join.exe");
+    internal static string LoginPath => Combine(ComponentRoot, "compatibility", "bin", "join.exe");
 
     internal static bool LoginReady()
     {
@@ -93,13 +95,24 @@ internal static class UnifiedEntry
         if (!string.IsNullOrWhiteSpace(invitation))
         {
             var parts = invitation.Trim().Split('|');
-            Require(parts.Length == 2 && PublicKey(parts[1]) &&
+            Require(parts.Length is 2 or 6 && PublicKey(parts[1]) &&
                 IPEndPoint.TryParse(parts[0], out var endpoint) && endpoint.Port > 0 &&
                 LanAddress(endpoint.Address) && endpoint.ToString() == parts[0], "请粘贴房主提供的完整局域网邀请。");
             start.ArgumentList.Add("--server");
             start.ArgumentList.Add(parts[0]);
             start.ArgumentList.Add("--config-key");
             start.ArgumentList.Add(parts[1]);
+            if (parts.Length == 6)
+            {
+                Require(System.Text.RegularExpressions.Regex.IsMatch(parts[2], @"\A[A-Za-z0-9_]{3,20}\z") &&
+                    parts[3].Length == 64 && parts[3].All(char.IsAsciiHexDigit) && parts[5] == "4.0.25034",
+                    "邀请不完整或游戏版本不匹配，请向房主索取新邀请。");
+                Require(long.TryParse(parts[4],out long until) && until > DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                    "邀请已过期，请房主重新邀请。");
+                start.Environment["RF4_HUB_GUEST"] = parts[2];
+                start.Environment["RF4_HUB_TICKET"] = parts[3];
+                start.Environment["RF4_HUB_TARGET"] = parts[0];
+            }
         }
         return start;
     }

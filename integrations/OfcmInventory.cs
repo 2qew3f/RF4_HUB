@@ -25,8 +25,20 @@ internal sealed class OfcmInventory
     private sealed record Framework(int Schema, string BepInExVersion, string UnityVersion, string Interop,
         string[]? RequiredInterop, string[]? Features);
     private sealed record Entry(string Path, string Sha256, long? Bytes, string? Component);
+    internal sealed record Compatibility(int Schema, string OfcmCommit, string SimulatorCommit, string Stock)
+    {
+        internal void Validate(BuildRevision? selected)
+        {
+            Require(Schema == 1 && Vault.HashId(OfcmCommit) && Vault.HashId(SimulatorCommit) &&
+                Stock != null && System.Text.RegularExpressions.Regex.IsMatch(Stock, @"\Av[0-9]+\.[0-9]+\.[0-9]+\z"),
+                "OFCM 兼容清单不完整。");
+            Require(selected == null || (selected.Commit == OfcmCommit && selected.Simulator == SimulatorCommit &&
+                selected.Stock == Stock), "OFCM 和服务端来源与本次选择不一致，已保留原搭配。");
+        }
+    }
+    internal Compatibility? Lock { get; }
     private sealed record Manifest(int Schema, string Target, string Platform, string ApiVersion, string GameVersion,
-        Framework? Framework, Entry[] Files);
+        Framework? Framework, Entry[] Files, Compatibility? Compatibility = null);
 
     private readonly Dictionary<string, Entry> expected = new(CI);
     private readonly bool local;
@@ -67,6 +79,8 @@ internal sealed class OfcmInventory
         Require(!CI.Equals(data.Target, "Sdk"), "OFCM SDK 用于开发 MOD。请选择带本地互操作组件的客户端运行库。");
         Require((CI.Equals(data.Target, "Client") || CI.Equals(data.Target, "Staging")) &&
             data.Platform == "win-x64", "需要 Windows x64 的 OFCM 客户端运行库。");
+        Lock = data.Compatibility;
+        Lock?.Validate(null);
         Api = data.ApiVersion;
         Require(Vault.SupportedApi(Api) && data.GameVersion == gameVersion,
             $"需要匹配的游戏和框架版本（RF4 {gameVersion} / OFCM {Vault.OfcmVersion}, {Vault.WaterApi}）");

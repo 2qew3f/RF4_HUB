@@ -137,6 +137,16 @@ public sealed partial class Vault
         foreach (var name in new[]{"bin/seed.exe","bin/launcher.exe","bin/join.json","bin/admin.exe","bin/gateway.exe","bin/gameserver.exe",
             "server_data/static.sqlite3","config.yaml"})
             Require(File.Exists(Disk.Child(source, name)), "服务端缺少 " + name);
+        var identity = Combine(source,"rf4ss-build.json");
+        if (File.Exists(identity))
+        {
+            var info = Disk.Read<JsonElement>(identity, 16384);
+            Require(info.GetProperty("schema").GetInt32() == 1 && info.GetProperty("component").GetString() == "rf4ss" &&
+                info.GetProperty("game").GetString() == rel.GameVersion && info.GetProperty("version").GetString() == rel.Tag &&
+                info.GetProperty("channel").GetString() == (rel.Tag.StartsWith("preview-",StringComparison.Ordinal) ? "preview" : "stable") &&
+                info.GetProperty("commit").GetString() is {Length: >=7 and <=40} commit && commit.All(char.IsAsciiHexDigit),
+                "服务构建信息与已验证的发布记录不一致。");
+        }
         return Collect(source, stage, "server", rel.Tag, "社区原版", rel.GameVersion, "OpenFisherCommunity", work,
             skip: f => CI.Equals(GetFileName(f), "data") || CI.Equals(GetFileName(f), "logs"));
     }

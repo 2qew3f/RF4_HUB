@@ -344,6 +344,9 @@ func runElevatedArgs(args string) error {
 }
 
 func runElevated(ip string) error {
+	if managedJoin() {
+		return changeManagedHosts(ip)
+	}
 	// 已经是管理员时直接写 hosts，避免多余的 UAC 提示。
 	if windows.GetCurrentProcessToken().IsElevated() {
 		return applyHosts(ip)
@@ -418,6 +421,24 @@ func applyMachineCert(cert string) error {
 }
 
 func ensureCert(cert string) error {
+	if managedJoin() {
+		leaf, err := readCertificate(cert)
+		if err != nil || leaf.IsCA || leaf.VerifyHostname("api.rf4game.ru") != nil {
+			return fmt.Errorf("房间证书不符合要求。")
+		}
+		if certInStore(certSHA1(leaf)) {
+			return nil
+		}
+		if err = rememberManagedCert(leaf); err != nil {
+			return err
+		}
+		cmd := exec.Command("certutil.exe", "-addstore", "-user", "Root", cert)
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+		if cmd.Run() != nil || !certInUserStore(certSHA1(leaf)) {
+			return fmt.Errorf("本次连接未获授权。")
+		}
+		return nil
+	}
 	if _, err := os.Stat(cert); err != nil {
 		return fmt.Errorf("找不到证书: %s", cert)
 	}
@@ -829,6 +850,18 @@ func uniqueStrings(values []string) []string {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--hub-restore-hosts" {
+		if applyManagedHosts("") != nil {
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) == 3 && os.Args[1] == "--hub-apply-hosts" {
+		if applyManagedHosts(os.Args[2]) != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	setJoinLanguage(resolveJoinLanguage(scanLanguageArg(os.Args[1:]), joinLanguageFromEnv(), ""))
 
 	// 诊断模式：RF4诊断.exe（或 --diagnose）只做只读检查，不写日志、不改系统。
@@ -995,6 +1028,22 @@ func main() {
 	}
 	if !dryRun {
 		started := time.Now()
+		if managedJoin() {
+			name, _ := windows.UTF16PtrFromString("Local\\RF4Hub-Managed-Join")
+			lock, err := windows.CreateMutex(nil, false, name)
+			if lock != 0 {
+				defer windows.CloseHandle(lock)
+			}
+			if err != nil || gameRunning() {
+				messageBox("请先退出当前游戏或登录窗口。", appTitle, mbOK|mbIconError)
+				return
+			}
+			if err := restoreManagedConnection(); err != nil {
+				messageBox(err.Error(), appTitle, mbOK|mbIconError)
+				return
+			}
+			defer finishManagedConnection()
+		}
 		promptConfig(resolved, localCfg, overrides)
 		logf("配置窗口已关闭，退出（窗口存活 %dms）", time.Since(started).Milliseconds())
 		logf("=== " + appTitle + " 退出 ===")
@@ -1111,7 +1160,14 @@ func canceledGameLaunch(res startTaskResult) startTaskResult {
 
 // executeGameLaunch 在后台完成配置收集、证书与 hosts 准备、登录代理、Session.dat 写入及启动游戏，
 // 期间不关闭启动器窗口，以便本地服务端与登录代理持续运行直到玩家手动关闭启动器。
-func executeGameLaunch(req launchRequest) startTaskResult {
+func executeGameLaunch(req launchRequest) (result startTaskResult) {
+	if managedJoin() {
+		defer func() {
+			if !result.Launched {
+				finishManagedConnection()
+			}
+		}()
+	}
 	res := startTaskResult{Field: targetNone}
 	if launchCanceled(req) {
 		return canceledGameLaunch(res)
@@ -1368,6 +1424,7 @@ func executeGameLaunch(req launchRequest) startTaskResult {
 			for gameRunning() {
 				time.Sleep(time.Second)
 			}
+			finishManagedConnection()
 			if req.OnGameExit != nil {
 				req.OnGameExit(pid, nil)
 			}
@@ -1390,6 +1447,7 @@ func executeGameLaunch(req launchRequest) startTaskResult {
 		go func() {
 			waitErr := <-waitCh
 			logf("游戏进程已退出 pid=%d: %v（启动器保持运行，本地服务端继续运行）", pid, waitErr)
+			finishManagedConnection()
 			if req.OnGameExit != nil {
 				req.OnGameExit(pid, waitErr)
 			}

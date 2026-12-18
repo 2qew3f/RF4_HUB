@@ -71,6 +71,19 @@ internal sealed partial class HubForm : Form
             }
             else
             {
+                if (e.CloseReason == CloseReason.UserClosing && !Program.CheckStartup &&
+                    Environment.GetEnvironmentVariable("RF4HUB_UI_CHECK") != "1" && vault.Runtime().Lan)
+                {
+                    var choice = MessageBox.Show(this, UiText(
+                        "保持开服并最小化 Hub？选择“否”返回房间，点「停止开服」可查看在线人数并安全停服。",
+                        "Keep hosting and minimize Hub? Choose No to return to the room and stop hosting safely.",
+                        "Continuer à héberger et réduire Hub ? Non revient au salon pour arrêter le serveur.",
+                        "Оставить сервер включённым и свернуть Hub? Нет — вернуться в комнату для остановки."),
+                        "RF4 Hub", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                    e.Cancel = true;
+                    if (choice == DialogResult.Yes) WindowState = FormWindowState.Minimized;
+                    return;
+                }
                 if (vault.HoldingLinks && e.CloseReason == CloseReason.UserClosing)
                 {
                     try { vault.ReturnAssets(); }

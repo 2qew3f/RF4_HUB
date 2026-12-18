@@ -962,10 +962,27 @@ function issueHistory(w) {
       .join('')
   )
 }
+function saveVersions(w) {
+  const {serverId, frameworkId, mods, baseId} = w.setup
+  const server = pkg(serverId), client = pkg(frameworkId)
+  const revision = model.ofcm.builds?.find(r => r.commit === server?.source)
+  const row = (name, item) => item ? line(name,esc(item.version || tr('版本未识别')) +
+    (item.digest ? ' · ' + esc(item.digest.slice(0,12)) : '')) : ''
+  const last = db.backups?.filter(b=>b.worldId===w.id).sort((a,b)=>b.created.localeCompare(a.created))[0]
+  return detailBox(tr('存档版本与修复') + ' · ' + esc(w.name),group(
+    line('RF4 Hub',esc(model.version)) + row('RF4',base(baseId)) +
+    row(server?.kind === 'enhanced' ? tr('RF4SS · MOD 增强版') : 'RF4SS',server) +
+    (revision ? line(tr('服务端上游'),esc(revision.stock + ' · ' + revision.simulator.slice(0,12))) : '') +
+    row(tr('OFCM 客户端'),client) +
+    mods.map(slot => row(esc(pkg(slot.packageId)?.mod?.name || 'MOD') +
+      (slot.enabled ? tr(' · 已启用') : tr(' · 已停用')),pkg(slot.packageId))).join('') +
+    line(tr('最近备份'),last ? time(last.created) : tr('尚无备份'))) +
+    plain(tr('查看备份'),'allSaves') + (!live.busy ? button(tr('备份当前进度'),'backup',w.id) : ''))
+}
 function diagnostics(w) {
   const snaps = db.snapshots.filter(s => s.worldId === w.id).reverse()
   return freeSections('diagnose', {
-    checks: issueHistory(w) +
+    checks: saveVersions(w) + issueHistory(w) +
     bar(tr('环境检查')) +
     panel(
       tr('游戏与扩展文件'),
@@ -983,7 +1000,7 @@ function diagnostics(w) {
         : live.busy
           ? tr('其他环境或服务占用端口：') + esc(live.conflicts.join('、'))
           : tr('未检测到冲突'),
-      (live.worldId === w.id && live.panel ? button(tr('社区控制中心'), 'focus', w.id) : '') +
+      (live.worldId === w.id && live.panel ? button(tr('服务状态'), 'controller', w.id) : '') +
         link(tr('服务端日志'), 'logs', w.id)
     ) +
     (mode(w.setup) === 3

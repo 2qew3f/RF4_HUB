@@ -107,7 +107,7 @@ public sealed partial class HubUpdates
 
     public string LocalVersion(string path)
     {
-        var match = Regex.Match(GetFileName(path),@"\ARF4-Hub-v([0-9.]+)-win-x64\.zip\z");
+        var match = Regex.Match(GetFileName(path),@"\ARF4-Hub-Desktop-v([0-9.]+)-win-x64\.zip\z");
         Require(match.Success && Parse(match.Groups[1].Value) is {} next && Parse(current) is {} old && next > old,
             "请选择版本更高的 Hub 便携包。");
         return match.Groups[1].Value;

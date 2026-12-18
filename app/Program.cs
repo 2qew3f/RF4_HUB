@@ -141,6 +141,8 @@ internal static class Program
                 }
                 HubPackage.Cleanup(AppContext.BaseDirectory);
             }
+            using (var components = typeof(Program).Assembly.GetManifestResourceStream("HubComponents.zip"))
+                if (components != null) HubPackage.OpenEmbedded(components);
             using var vault = Open(cli);
             if (vault == null) return;
             using var window = new HubForm(vault, safeTheme || (Control.ModifierKeys & Keys.Shift) != 0);

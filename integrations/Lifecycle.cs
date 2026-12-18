@@ -60,9 +60,11 @@ public sealed partial class Vault
                 }
                 catch (HubError) when (attempt < 5) { work.Token.WaitHandle.WaitOne(400); continue; }
                 Require(info.PathMatches && info.RegionMatches, "控制中心指向其他客户端，已停止启动。");
+                Require(!info.Mixed, "运行中的服务组件版本不一致，请停止服务并修复。");
                 if (state.Ready && info.AdminReady && info.Services.Length == 3 &&
                     info.Services.All(x => x.State == "running" && Processes().Any(p => p.Id == x.Pid &&
-                        CI.Equals(p.Path, Combine(WorldPath(id), "server", "bin", x.Name + ".exe")))))
+                        CI.Equals(p.Path, Combine(WorldPath(id), "server", "bin", x.Name + ".exe")))) &&
+                    ServicesReady(info,work.Token).GetAwaiter().GetResult())
                     return openLogin && state.Status != "game" ? Login(id, work, offset.HasValue) : state;
 
                 if (!requested && info.Services.Length == 3 && !state.Active.Contains("seed"))
@@ -75,7 +77,9 @@ public sealed partial class Vault
                         work.Report(retry ? "保留已有存档，正在按当前配置启动服务" : "正在补齐本环境的服务");
                         try
                         {
-                            using var response = LocalController.PostAsync("http://127.0.0.1:9500/api/start", null, work.Token).GetAwaiter().GetResult();
+                            using var request = new HttpRequestMessage(HttpMethod.Post,"http://127.0.0.1:9500/api/start");
+                            request.Headers.Add("X-RF4-Hub","1");
+                            using var response = LocalController.Send(request,work.Token);
                             Require(response.IsSuccessStatusCode, "控制中心启动服务失败，请查看服务状态。");
                         }
                         catch (TaskCanceledException) when (!work.Token.IsCancellationRequested)

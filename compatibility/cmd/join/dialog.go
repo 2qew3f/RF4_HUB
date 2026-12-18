@@ -1107,9 +1107,10 @@ type pasteTaskResult struct {
 }
 
 type joinDialog struct {
-	hwnd   uintptr
-	scale  float32
-	corner float32
+	roomTicket, roomTarget, roomAccount string
+	hwnd                                uintptr
+	scale                               float32
+	corner                              float32
 
 	fields [4]inputField
 	focus  int
@@ -2056,6 +2057,15 @@ func promptConfig(initial runtimeConfig, local config, overrides runtimeOverride
 		creditAvatars:        make(map[string]*gdipMemBitmap),
 		creditAvatarInFlight: make(map[string]bool),
 	}
+	if os.Getenv("RF4_HUB_MANAGED") == "1" {
+		d.guide.step = 0
+		d.roomTicket = os.Getenv("RF4_HUB_TICKET")
+		d.roomTarget = os.Getenv("RF4_HUB_TARGET")
+		d.roomAccount = os.Getenv("RF4_HUB_GUEST")
+		for _, k := range []string{"RF4_HUB_TICKET", "RF4_HUB_TARGET", "RF4_HUB_GUEST"} {
+			_ = os.Unsetenv(k)
+		}
+	}
 	palette := applyTheme(d.themeID, d.accentColor)
 	d.rebuildBrandLogo(palette)
 	d.server.RefreshExternalProcesses()
@@ -2078,6 +2088,9 @@ func promptConfig(initial runtimeConfig, local config, overrides runtimeOverride
 	d.fields[targetPassword] = newSecretInputField("", 256)
 
 	account := strings.TrimSpace(base.Account)
+	if d.roomTicket != "" {
+		account = d.roomAccount
+	}
 	d.fields[targetAccount] = newInputField(account, 128)
 	d.refreshStartReady()
 	d.lastPersisted = strings.Join([]string{strings.TrimSpace(base.Server), account, strings.TrimSpace(base.GamePath)}, "\x00")
@@ -2267,11 +2280,16 @@ func (d *joinDialog) busy() bool {
 		d.migrateBusy || d.backupBusy || d.isServerBusy()
 }
 
+func (d *joinDialog) ticketReady() bool {
+	return d.roomTicket != "" && d.serverLocked && d.roomTarget == d.fields[targetServer].value() &&
+		d.roomAccount == d.fields[targetAccount].value() && d.fields[targetPassword].value() == ""
+}
+
 func (d *joinDialog) canLogin() bool {
 	return !d.busy() &&
 		strings.TrimSpace(d.fields[targetServer].value()) != "" &&
 		strings.TrimSpace(d.fields[targetAccount].value()) != "" &&
-		d.fields[targetPassword].value() != ""
+		(d.fields[targetPassword].value() != "" || d.ticketReady())
 }
 
 // sessionConfigFrom 用会话基配置补齐主机、端口与账号，供后台启动前校验使用。
@@ -2954,6 +2972,11 @@ func (d *joinDialog) applyInitResult() {
 		}
 	}
 	d.result = resolved
+	if d.ticketReady() {
+		res.AuthRevoked = false
+		res.Session = nil
+		res.Message = "邀请已就绪，请确认游戏目录。"
+	}
 	if res.Session != nil {
 		d.session, d.cached = res.Session, res.Session
 		d.cacheFallback = true
@@ -2976,6 +2999,10 @@ func (d *joinDialog) applyInitResult() {
 	d.refreshStartReady()
 	if d.hwnd != 0 {
 		procInvalidateRect.Call(d.hwnd, 0, 0)
+		if !d.identityEdited && !d.gameEdited && d.canStart() &&
+			(d.ticketReady() || (os.Getenv("RF4_HUB_CONTINUE") == "1" && res.Session != nil && res.Message != offlineSessionMessage && !res.AuthRevoked)) {
+			d.startAction()
+		}
 	}
 }
 
@@ -3234,6 +3261,10 @@ func (d *joinDialog) loginAction() {
 	}
 	account := cfg.Account
 	password := d.fields[targetPassword].value()
+	ticket := ""
+	if d.ticketReady() {
+		ticket = d.roomTicket
+	}
 	canonical := canonicalServer(cfg.Host, cfg.Port)
 	logfAsync("点击「登录」: 服务器=%s 账号=%s", canonical, account)
 	input := d.local
@@ -3286,7 +3317,7 @@ func (d *joinDialog) loginAction() {
 		}
 		// 服务器启动前置：目标就是本机时，先把本地服务端拉起来。
 		// 连别人开好的服务器（非回环地址）不碰本机进程。
-		if targetIsLocal && serverMgr != nil {
+		if targetIsLocal && serverMgr != nil && !managedJoin() {
 			if hwnd != 0 && serverMgr.availableCached() {
 				procPostMessage.Call(hwnd, wmAppLoginStage, 1, 0)
 			}
@@ -3308,7 +3339,18 @@ func (d *joinDialog) loginAction() {
 			procPostMessage.Call(hwnd, wmAppLoginStage, 2, 0)
 		}
 		resolved, resolveErr := newRuntimeResolver().resolve(input, overrides, true)
-		result = completeLoginAttempt(result, cfg, account, password, resolved, resolveErr, loginToGateway, verifyJoinSession)
+		login := loginToGateway
+		if ticket != "" {
+			if resolved.Sources.Cert != sourceRemote || len(resolved.Config.certPEM) == 0 {
+				result.Err = "无法核对房主身份，请确认房间已开启并重新获取邀请。"
+				result.Field = targetServer
+				return
+			}
+			login = func(c config, a, _ string) (config, launcherSession, string, error) {
+				return loginWithTicket(c, a, "", ticket)
+			}
+		}
+		result = completeLoginAttempt(result, cfg, account, password, resolved, resolveErr, login, verifyJoinSession)
 		if d.isClosed() {
 			return
 		}
@@ -3423,6 +3465,7 @@ func (d *joinDialog) finishLogin() {
 		return
 	}
 	session := result.Session
+	d.roomTicket = ""
 	d.session, d.cached = &session, &session
 	d.cacheFallback = false
 	d.fields[targetPassword] = newSecretInputField("", d.fields[targetPassword].maxLen)
@@ -3560,7 +3603,7 @@ func (d *joinDialog) startAction() {
 	serverMgr := d.server
 	hwnd := d.hwnd
 	var ensureLocalServer func() (bool, string)
-	if serverMgr != nil {
+	if serverMgr != nil && !managedJoin() {
 		ensureLocalServer = func() (bool, string) {
 			ready, reason := serverMgr.EnsureStarted(75 * time.Second)
 			logf("本地服务端启动前置：ready=%v reason=%q", ready, reason)

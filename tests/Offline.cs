@@ -196,12 +196,25 @@ internal sealed partial class Offline
 
     private void CheckHubReleases()
     {
+        if (OperatingSystem.IsWindows())
+        {
+            using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0);
+            listener.Start();
+            var socket = (((System.Net.IPEndPoint)listener.LocalEndpoint).Port,Environment.ProcessId);
+            Expect(ListenerOwners.Read().Contains(socket) && !ListenerOwners.Read(true).Contains(socket),
+                "loopback owner is not LAN");
+        }
+        var pin = Vault.Fallback;
+        var identity = new OfcmInventory.Compatibility(1,pin.Commit,pin.Simulator,pin.Stock);
+        identity.Validate(pin);
+        Fails(()=>identity.Validate(pin with { Simulator = new string('f',40) }),"same tag, wrong upstream");
         using var feed=new ReleaseFeed();
         using var metadata=new HttpClient(feed);
         var updates = new HubUpdates(temp, "0.4.2") { Metadata=metadata };
         var hash=new string('a',64);
         feed.Body=JsonSerializer.Serialize(new { tag_name="v0.4.10",draft=false,prerelease=false,assets=new[] {
-            new { name="RF4-Hub-v0.4.10-win-x64.zip",state="uploaded",size=100,digest="sha256:"+hash }
+            new { name="RF4-Hub-v0.4.10-win-x64.zip",state="uploaded",size=101,digest="sha256:"+new string('c',64) },
+            new { name="RF4-Hub-Desktop-v0.4.10-win-x64.zip",state="uploaded",size=100,digest="sha256:"+hash }
         }});
         bool Matches(HubUpdate? lookup=null) => updates.StillPublished("0.4.10",hash,lookup).GetAwaiter().GetResult();
         HubUpdate Refresh() => updates.Check(true).GetAwaiter().GetResult();
@@ -212,7 +225,7 @@ internal sealed partial class Offline
         Expect(!Matches() && !Matches(Refresh()),"cancel withdrawn release before installation");
         HubUpdate Inspect(string tag, bool pre = false, bool zip = true) => updates.Inspect(System.Net.HttpStatusCode.OK,
             JsonSerializer.Serialize(new { tag_name = tag, draft = false, prerelease = pre, assets = new[] {
-                new { name = zip ? $"RF4-Hub-{tag}-win-x64.zip" : "SDK.zip", state = "uploaded", size = 100 }
+                new { name = zip ? $"RF4-Hub-Desktop-{tag}-win-x64.zip" : "SDK.zip", state = "uploaded", size = 100 }
             }}));
         var available = Inspect("v0.4.10");
         Expect(available.Status == "available" && Inspect("v0.4.1").Status == "ahead" &&
@@ -225,7 +238,9 @@ internal sealed partial class Offline
         Expect(HubUpdates.AssetHost(new Uri("https://release-assets.githubusercontent.com/test")) &&
             !HubUpdates.AssetHost(new Uri("https://github.com.example.org/test")) &&
             !HubUpdates.AssetHost(new Uri("http://github.com/test")), "restrict update redirects");
-        Fails(()=>updates.LocalVersion("RF4-Hub-v0.4.2-win-x64.zip"),"no reinstall or downgrade");
+        Expect(updates.LocalVersion("RF4-Hub-Desktop-v0.5.0-win-x64.zip")=="0.5.0","desktop package");
+        Fails(()=>updates.LocalVersion("RF4-Hub-v0.5.0-win-x64.zip"),"legacy bootstrap not a desktop update");
+        Fails(()=>updates.LocalVersion("RF4-Hub-Desktop-v0.4.2-win-x64.zip"),"no reinstall or downgrade");
         Fails(()=>HubUpdates.Checksum(new string('a',64)+"  other.zip","hub.zip"),"reject unrelated checksum");
         Expect(new[]{"compatibility/bin/join.exe", "compatibility/bin/launcher.exe", "compatibility/bin/join-config-key.exe",
             "compatibility/快速开始.txt", "docs/unified-entry.md", "docs/migration-from-ofcl.md"}.All(HubPackage.Allowed),
@@ -459,6 +474,12 @@ internal sealed partial class Offline
         Expect(invite.ArgumentList.SequenceEqual(new[]{"--server","192.168.1.42:443","--config-key",key}), "guest pins the host public key");
         Fails(() => UnifiedEntry.GuestCommand("8.8.8.8:443|" + key), "public address rejected in LAN invitation");
         Fails(() => UnifiedEntry.GuestCommand("192.168.1.42:443|broken"), "malformed invitation rejected");
+        var code = new string('a',64);
+        var ticket = "192.168.1.42:443|" + key + "|lake|" + code + "|";
+        var invited = UnifiedEntry.GuestCommand(ticket + "4102444800|4.0.25034");
+        Expect(invited.Environment["RF4_HUB_TICKET"]==code && !invited.ArgumentList.Contains(code), "ticket never appears in arguments");
+        Fails(()=>UnifiedEntry.GuestCommand(ticket+"1|4.0.25034"), "expired invitation");
+        Fails(()=>UnifiedEntry.GuestCommand(ticket+"4102444800|4.0.00000"), "incompatible invitation");
         var host = new System.Diagnostics.ProcessStartInfo();
         UnifiedEntry.HostLan(host);
         Expect(host.Environment["RF4_GATEWAY_LOGIN_PASSWORD"] == "" &&

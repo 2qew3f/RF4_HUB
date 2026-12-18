@@ -1,6 +1,7 @@
 #Requires -Version 7.2
 [CmdletBinding()]
-param([switch]$SkipChecks, [switch]$SelfTest, [string]$OfflineServerZip)
+param([switch]$SkipChecks, [switch]$SelfTest, [string]$OfflineServerZip,
+    [ValidateSet('local','stable','preview')][string]$Channel = $(if ($env:GITHUB_ACTIONS) {'preview'} else {'local'}))
 
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
@@ -20,14 +21,22 @@ try {
             throw "Linked output directory: $dir"
         }
     }
-    dotnet publish app/RF4Hub.csproj -c Release -p:RestoreLockedMode=true -p:DebugType=None -p:DebugSymbols=false -o $output
+    $revision = (& git rev-parse HEAD).Trim()
+    if ($revision -cnotmatch '^[0-9a-f]{40}$') { throw 'Missing build revision' }
+    $version = ([xml](Get-Content -Raw -LiteralPath 'Directory.Build.props')).Project.PropertyGroup.Version
+    $identity = "$version+$Channel.$($revision.Substring(0,12))"
+    dotnet publish app/RF4Hub.csproj "-p:InformationalVersion=$identity" -p:IncludeSourceRevisionInInformationalVersion=false -c Release -p:RestoreLockedMode=true -p:DebugType=None -p:DebugSymbols=false -o $output
     if ($LASTEXITCODE) { throw 'Publish failed.' }
 
     # The desktop package is the single user-facing entry point. Keep the
     # legacy-compatible login and service tools inside the same archive so a
     # server package can extract them without a second repository download.
     $compatibility = Join-Path $stage 'compatibility'
-    & (Join-Path $PSScriptRoot 'build-compatibility.ps1') -SkipTests:$SkipChecks -OutDir $compatibility
+    $previous = $env:RF4_BUILD_ID
+    try {
+        $env:RF4_BUILD_ID = $identity
+        & (Join-Path $PSScriptRoot 'build-compatibility.ps1') -SkipTests:$SkipChecks -OutDir $compatibility
+    } finally { $env:RF4_BUILD_ID = $previous }
     if ($LASTEXITCODE) { throw 'Compatibility package failed.' }
 
     # Build archives from a new directory, never from a local installation.

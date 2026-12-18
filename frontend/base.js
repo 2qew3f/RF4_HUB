@@ -402,6 +402,11 @@ async function run(action, args = {}, after = null) {
       await reload()
       draw()
     } catch {}
+    if (action === 'joinLan') {
+      actions.checkInvite = () => { actions.joinLan(); $('lanInvite').value = args.invitation; delete actions.checkInvite }
+      return popup(tr('加入朋友'),note(esc(nativeText(error.message)),'warning'),
+        cancel() + hot(tr('检查邀请'),'checkInvite'))
+    }
     if (action === 'firstPlay' || action === 'firstPlayPlan' ||
         (action === 'server' && after === actions.quickRetry) || (action === 'scan' && args.quick)) {
       return quickFailure(action, args, error)
@@ -496,7 +501,7 @@ function confirmLan(preferred) {
   popup(tr('作为房主'),
     select('lanGame', tr('本次共享的存档'), games.map(w => [w.id, w.name + ' · ' + pkg(w.setup.serverId).version]), selected.id) +
     hint(tr('仅在可信局域网使用。本次将监听所有 IPv4 网卡的 443 和 9341 端口，停用默认玩家密码和自助注册。关闭环境即可停止共享。')) +
-    hint(tr('请在管理后台为每位玩家单独建号。')),
+    hint(tr('开服后可在房间里邀请朋友，自己可以不进入游戏。')),
     cancel() + hot(tr('开启局域网服务'), 'hostLan', selected.id, 'server'))
   $('lanGame').onchange = () => { dlg.querySelector('[data-action=hostLan]').dataset.value = $('lanGame').value }
 }
@@ -504,23 +509,45 @@ function confirmLan(preferred) {
 Object.assign(actions, {
   guide: id => go('prefs', id || homeWorld()?.id || '', 'help'),
   joinLan: () => live.busy ? popup(tr('加入朋友'), hint(tr('请先关闭当前环境、游戏或登录窗口。')), cancel()) : popup(tr('加入朋友'),
-    hint(tr('无需创建环境或开服。粘贴邀请，选择 rf4_x64.exe，再用玩家账号登录。')) +
+    hint(tr('粘贴邀请即可加入。无需在本机开服或新建存档。')) +
     hint(tr('只接受可信房主的邀请。留空可在登录窗口手动输入地址。')) +
-    input('lanInvite', tr('局域网邀请'), '', '192.168.1.20:443|…'),
-    cancel() + hot(tr('打开登录窗口'), 'openGuest', '', 'play')),
-  openGuest: () => run('joinLan', { invitation: $('lanInvite').value.trim() }, () => toast(tr('请在登录窗口使用玩家账号登录。'))),
-  invitations: async id => {
+    input('lanInvite', tr('局域网邀请'), '', tr('粘贴朋友发来的完整邀请')).replace('maxlength="80"','maxlength="512"'),
+    cancel() + hot(tr('下一步'), 'openGuest', '', 'play')),
+  openGuest: () => {
+    const invitation = $('lanInvite').value.trim()
+    const parts = invitation.split('|')
+    const join = () => run('joinLan', { invitation }, () => toast(tr('正在连接朋友的房间')))
+    if (parts.length !== 6) return join()
+    ask(tr('加入朋友'), group(line(tr('玩家账号'), esc(parts[2])) + line(tr('游戏版本'), esc(parts[5])) +
+      line(tr('房主地址'), esc(parts[0])) + line(tr('房间公钥'), esc(parts[1]))) + hint(tr('只接受可信房主的邀请。加入会检查连接设置，可能需要 Windows 授权。')),
+      tr('加入游戏'), join, false, () => { actions.joinLan(); $('lanInvite').value = invitation })
+  },
+  invitations: async id => roomPanel(id),
+  roomSignIn: id => roomPanel(id, 'roomLogin', {user: $('roomUser').value.trim(), password: $('roomPassword').value}),
+  roomCreate: id => roomPanel(id, 'roomCreate', {user: $('newGuest').value.trim()}),
+  roomInvite: id => roomPanel(id, 'roomInvite', {user: $('roomPlayer').value, endpoint: $('roomRoute').value}),
+  roomRevoke: id => roomPanel(id, 'roomRevoke', {user: $('roomPlayer').value}),
+  roomPlay: id => {
+    const user = $('roomPlayer').value
+    ask(tr('我也进入'), hint(esc(user) + tr(' · 请确认这是自己的玩家账号。该账号之前发出的邀请会失效。')),
+      tr('进入游戏'), () => run('roomPlay',{id,user}, state => state.login ? roomPanel(id) : go('home',id)))
+  },
+  legacyInvites: async id => {
     const invites = await post('lanInvitations', { id })
     popup(tr('局域网邀请'),
       hint(tr('在管理后台为每位玩家建号。点击与朋友同一网络的地址复制邀请，房主也用玩家账号登录。')) +
       (invites.length ? invites.map(value => button(value.split('|')[0], 'copyInvite', value, '', 'copy')).join('') :
         note(tr('未找到局域网地址，请检查网络连接。'), 'warning')),
-      plain(tr('返回首页'), 'close') + hot(tr('服务状态'), 'controller', id, 'server'))
+      plain(tr('返回首页'), 'close') + button(tr('玩家账号登录'), 'login', id, '', 'play') + hot(tr('服务状态'), 'controller', id, 'server'))
   },
   copyInvite: async value => {
     await post('copyFeedback', { feedback: value })
     toast(tr('已复制局域网邀请'))
   },
+  recoverProgress: () => popup(tr('找回以前的进度'),
+    hint(tr('用过 Hub，请打开原来的资料库。以前用独立服务包，请选择旧服目录，核对角色后复制进度。')),
+    plain(tr('查看备份'), 'allSaves') + button(tr('选择旧服目录'), 'existing') +
+    hot(tr('打开原来的资料库'), 'switchRoot', 'existing', 'library')),
   confirmHost: confirmLan,
   prepareLan: () => {
     if (live.busy || lanGames().length) return confirmLan()
@@ -577,3 +604,49 @@ document.addEventListener('click', async event => {
     errorBox(e)
   }
 })
+
+async function roomPanel(id, action = 'roomStatus', fields = {}) {
+  if (ui.roomBusy) return
+  delete actions.copyRoom
+  ui.roomBusy = true
+  try {
+    let state = await post(action, { id, ...fields })
+    if (state.invitation) {
+      const invitation = state.invitation
+      dlg.addEventListener('close', () => { delete actions.copyRoom }, { once:true })
+      actions.copyRoom = async () => {
+        await post('copyFeedback', {feedback: invitation})
+        toast(tr('邀请已复制，请私发给这位朋友'))
+      }
+      popup(tr('邀请已生成'), hint(tr('仅限本人使用一次，十分钟后失效。重新邀请会替换旧邀请。')) +
+        group(line(tr('玩家账号'),esc(fields.user))), plain(tr('返回房间'),'invitations',id) + hot(tr('复制邀请'),'copyRoom','','copy'))
+      return
+    }
+    if (state.revoked) {
+      toast(tr('已撤销尚未使用的邀请'))
+      state = await post('roomStatus', {id})
+    }
+    const other = plain(tr('兼容邀请'), 'legacyInvites', id) + plain(tr('高级管理'), 'admin', id)
+    if (state.login) {
+      popup(tr('房间已开放，等待朋友加入'), hint(tr('只开服可以直接关闭此窗口。邀请朋友前，请验证本机管理账号。首次使用可在「高级管理」设置密码。')) +
+        input('roomUser', tr('管理账号'), 'admin') + '<label class="field">' + tr('管理密码') +
+        '<input type="password" id="roomPassword" autocomplete="off" maxlength="256"></label>',
+        other + hot(tr('管理房间'), 'roomSignIn', id))
+      return
+    }
+    const routes = state.routes.map((value,i) => [value, (i ? '' : tr('推荐') + ' · ') + value.split('|')[0]])
+    const player = state.accounts.length
+      ? select('roomPlayer',tr('选择玩家账号'),state.accounts.map(x => [x,x]),fields.user || state.accounts[0]) +
+        (!routes.length ? '' : routes.length > 1 ? select('roomRoute',tr('朋友所在的网络'),routes,routes[0][0]) :
+          '<input type="hidden" id="roomRoute" value="' + esc(routes[0][0]) + '">') +
+        '<div class="actions">' + (routes.length ? hot(tr('生成一次性邀请'),'roomInvite',id,'copy') : '') + plain(tr('撤销邀请'),'roomRevoke',id) + '</div>' : ''
+    popup(tr('我的房间') + ' · ' + (state.known ? state.online + tr(' 人在线') : tr('人数暂时未知')),
+      hint(tr('把邀请私发给朋友。对方打开 Hub，点「加入朋友」粘贴即可。')) +
+      (!routes.length ? note(tr('请先连接可信的家庭网络。'),'warning') : '') + player +
+      input('newGuest',tr('新玩家账号'),'',tr('3 至 20 位英文字母、数字或下划线')) + button(tr('创建玩家'),'roomCreate',id),
+      other + plain(tr('刷新状态'),'invitations',id) + (player ? hot(tr('我也进入'),'roomPlay',id,'play') : ''))
+  } catch (error) {
+    popup(tr('暂时无法管理房间'),note(esc(nativeText(error.message)),'warning'),
+      plain(tr('兼容邀请'),'legacyInvites',id) + hot(tr('返回房间'),'invitations',id))
+  } finally { ui.roomBusy = false }
+}

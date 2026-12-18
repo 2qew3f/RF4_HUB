@@ -164,7 +164,7 @@ function gettingStarted(game) {
       tr('选择含 rf4_x64.exe 的文件夹或它的上级目录。Hub 会先检查本机文件。'),
       (ui.pick?.quick && ui.pick.path
         ? hot(tr('继续检查'), 'quickResume', '', 'refresh') + button(tr('重新选择'), 'quickPick')
-        : hot(tr('选择 RF4 目录'), 'quickPick', '', 'folder')) + button(tr('我有旧存档'), 'existing'),
+        : hot(tr('选择 RF4 目录'), 'quickPick', '', 'folder')),
     ]
   }
   return [
@@ -308,14 +308,14 @@ function launchPanel(coverClass, state, title, description, actions, pager = '')
   return custom || '<section class="hero ' + coverClass + '">' + Object.values(elements).join('') + '</section>'
 }
 function lanShortcuts(id = '') {
-  return button(tr('开启局域网'), 'confirmHost', id, '', 'server') +
+  return button(tr('开房或只开服'), 'confirmHost', id, '', 'server') +
     button(tr('加入朋友'), 'joinLan', '', '', 'play')
 }
 function currentEnvironment(w, game) {
   if (!w) {
     const [state, title, sub, action] = gettingStarted(game)
     return launchPanel('intro lake0', icon(game && serverChoices(game.version).length ? 'check' : 'info') +
-      esc(state), title, esc(sub), action + button(tr('打开已有资料库'), 'switchRoot', 'existing', '', 'library') +
+      esc(state), title, esc(sub), action + button(tr('找回以前的进度'), 'recoverProgress', '', '', 'history') +
         lanShortcuts())
   }
   const s = w.setup
@@ -330,13 +330,15 @@ function currentEnvironment(w, game) {
       : retained
         ? tr('Steam 旧环境　/　仅保留')
         : current
-          ? tr('当前运行')
+          ? (live.lan ? tr('正在开服 · 退出自己的游戏不会停服') : tr('当前运行'))
           : w.pinned
             ? tr('已固定')
             : w.lastRun
               ? tr('最近游玩　 /　') + time(w.lastRun)
               : tr('最近创建')),
     w.name,
+    (current && !fault ? [['gameserver','游戏服务'],['gateway','登录服务'],['admin','管理后台']]
+      .map(([name,label]) => tr(label) + ' · ' + (live.active?.includes(name) ? tr('运行中') : tr('待确认'))).join('　') + '<br>' : '') +
     (fault
       ? esc(w.problem || tr('游戏文件校验未通过，请先检查资料库中的文件。'))
       : retained
@@ -348,11 +350,11 @@ function currentEnvironment(w, game) {
           counts(s) +
           tr(' 个 MOD　·　') +
           (model.saveIds.includes(w.id) ? tr('独立存档') : tr('独立新档'))),
-    play(w) +
+    (current && live.lan && controlsFor(w).primary === 'login' ? '' : play(w)) +
     runningActions(w) +
     (!live.busy ? lanShortcuts(w.id) :
-      current && live.ready && live.lan ? button(tr('局域网邀请'), 'invitations', w.id, '', 'copy') : '') +
-    (fault || retained ? openWorld(w.id) : button(tr('环境配置'), 'worldConfig', w.id, '', 'prefs')),
+      current && live.ready && live.lan ? hot(tr('我的房间 · 邀请朋友'), 'invitations', w.id, 'copy') : '') +
+    (fault || retained ? openWorld(w.id) : button(tr('版本与修复'), 'diagnose', w.id, '', 'refresh') + button(tr('环境配置'), 'worldConfig', w.id, '', 'prefs')),
     carousel(w))
 }
 

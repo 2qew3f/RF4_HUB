@@ -118,7 +118,10 @@ public sealed partial class Vault
         var summary=await Call("room");
         if (command=="roomCreate")
         {
-            await Call("accounts",new {username=user,password=Convert.ToHexString(RandomNumberGenerator.GetBytes(24))});
+            Require(password == "" || Encoding.UTF8.GetByteCount(password) is >= 6 and <= 64 && !password.Any(char.IsControl),
+                "玩家密码需为 6 至 64 个字节，留空则使用一次性邀请。");
+            await Call("accounts",new {username=user,password=password == "" ?
+                Convert.ToHexString(RandomNumberGenerator.GetBytes(24)) : password});
         }
         if (command is "roomInvite" or "roomRevoke" or "roomPlay")
         {

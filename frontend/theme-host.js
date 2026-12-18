@@ -410,6 +410,8 @@ const ThemeHost=(()=>{
     if(!offline()) {
       item('开启局域网','server',()=>actions.confirmHost())
       item('加入朋友','server',()=>actions.joinLan())
+      item('联机收藏夹','server',()=>actions.favorites())
+      if (homeWorld()) item('单机账号','server',()=>actions.soloAccount(homeWorld().id))
       item('打开已有资料库','library',()=>actions.switchRoot('existing').catch(errorBox))
     }
     const identity=document.createElement('span')

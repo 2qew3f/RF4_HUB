@@ -543,6 +543,8 @@ internal sealed partial class Offline
                     "verified server import excludes old login programs and player scripts");
                 var local = new World(NewId(), "Local", 0, new(NewId(), pkg.Id, "", "CN", "info", []), Now());
                 v.State.Worlds.Add(local);
+                v.FavoriteTestFolder = Combine(temp,"private");
+                CheckFavorites(v, local);
                 var login = v.LoginCommand(local);
                 Expect(login.FileName == guest.FileName && login.WorkingDirectory == Combine(v.WorldPath(local.Id), "server", "bin") &&
                     login.Environment["RF4_HUB_WORLD_ROOT"] == v.WorldPath(local.Id), "one desktop login with isolated world configuration");

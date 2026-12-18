@@ -20,7 +20,7 @@ try {
     if ($LASTEXITCODE -eq 0 -and $commitSha) { $commit = ([string]$commitSha).Trim() }
 } catch { }
 
-$ldflags = "-s -w -X 'github.com/OpenFisherCommunity/RF4_HUB/compatibility/internal/buildinfo.Version=$version'" +
+$ldflags = "-X 'github.com/OpenFisherCommunity/RF4_HUB/compatibility/internal/buildinfo.Version=$version'" +
            " -X 'github.com/OpenFisherCommunity/RF4_HUB/compatibility/internal/buildinfo.BuildTs=$buildTs'" +
            " -X 'github.com/OpenFisherCommunity/RF4_HUB/compatibility/internal/buildinfo.GitCommit=$commit'" +
            " -X 'github.com/OpenFisherCommunity/RF4_HUB/compatibility/internal/buildinfo.SourceDir=$sourceDir'"

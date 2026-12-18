@@ -219,7 +219,7 @@ $gamePathB64 = ''
 if ($GamePath) {
     $gamePathB64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($GamePath))
 }
-$commonLdflags = "-s -w -X 'main.packagedHost=$ServerHost' -X 'main.packagedPort=$ServerPort' -X 'main.packagedRegion=$region' -X 'main.packagedCertB64=$certB64' -X 'main.packagedConfigURL=$BootstrapURL' -X 'main.packagedJoinPublicKey=$publicKey' -X 'main.packagedGamePathB64=$gamePathB64'"
+$commonLdflags = "-X 'main.packagedHost=$ServerHost' -X 'main.packagedPort=$ServerPort' -X 'main.packagedRegion=$region' -X 'main.packagedCertB64=$certB64' -X 'main.packagedConfigURL=$BootstrapURL' -X 'main.packagedJoinPublicKey=$publicKey' -X 'main.packagedGamePathB64=$gamePathB64'"
 $ldflags = "$commonLdflags -H=windowsgui"
 go build -trimpath -ldflags $ldflags -o $exe ./cmd/join
 if ($LASTEXITCODE -ne 0) { throw 'build join.exe failed' }

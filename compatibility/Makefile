@@ -9,7 +9,7 @@ BUILDTS ?= $(shell date -u +%Y%m%d%H%M%S)
 SOURCEDIR ?= $(subst \,/,$(CURDIR))
 # 提交短码也编进二进制：同一检出目录在不同提交上构建出的 exe 要靠 commit 区分。
 GITCOMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
-LDFLAGS := -s -w -X 'github.com/OpenFisherCommunity/RF4_HUB/compatibility/internal/buildinfo.Version=$(VERSION)' -X 'github.com/OpenFisherCommunity/RF4_HUB/compatibility/internal/buildinfo.BuildTs=$(BUILDTS)' -X 'github.com/OpenFisherCommunity/RF4_HUB/compatibility/internal/buildinfo.GitCommit=$(GITCOMMIT)' -X 'github.com/OpenFisherCommunity/RF4_HUB/compatibility/internal/buildinfo.SourceDir=$(SOURCEDIR)'
+LDFLAGS := -X 'github.com/OpenFisherCommunity/RF4_HUB/compatibility/internal/buildinfo.Version=$(VERSION)' -X 'github.com/OpenFisherCommunity/RF4_HUB/compatibility/internal/buildinfo.BuildTs=$(BUILDTS)' -X 'github.com/OpenFisherCommunity/RF4_HUB/compatibility/internal/buildinfo.GitCommit=$(GITCOMMIT)' -X 'github.com/OpenFisherCommunity/RF4_HUB/compatibility/internal/buildinfo.SourceDir=$(SOURCEDIR)'
 
 .PHONY: build test ui-test vet clean hooks
 

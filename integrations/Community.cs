@@ -77,6 +77,7 @@ public sealed partial class Vault
         Require(valid.Count > 0, "未找到有效条目，保留已有名录。");
         State.Community.Clear();
         State.Community.AddRange(valid);
+        IncludePortrait();
         State.CatalogTime = Now();
         Commit("更新社区名录", $"收录 {State.Community.Count} 项");
         return State.Community;

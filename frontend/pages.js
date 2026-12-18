@@ -21,7 +21,7 @@ Object.assign(actions, {
       tr('关闭环境 · ') + w.name,
       (game
         ? note(tr('请先在游戏内保存进度。Hub 会请求游戏正常退出，等待退出确认后才会停止服务。'), 'warning')
-        : '') + hint(tr('关闭此环境的登录器、控制中心和本地服务，释放共享资源。Hub 将保持打开。')),
+        : '') + hint(tr('关闭此环境的登录窗口、Hub 服务和本地资源，释放共享资源。Hub 将保持打开。')),
       tr('关闭环境'),
       () => run('stop', { id }, () => toast(w.name + tr(' 已关闭'))),
       true
@@ -104,10 +104,10 @@ Object.assign(actions, {
       if (state.status !== 'joining' && state.status !== 'game')
         popup(
           tr('服务仍在准备中'),
-          hint(tr('可以打开 OFCL 控制中心检查进度。就绪后，首页会显示打开登录器的按钮。')),
-          cancel() + button(tr('打开控制中心'), 'focus', id)
+          hint(tr('Hub 会继续在后台准备服务。就绪后，首页会显示启动游戏的按钮。')),
+          cancel() + button(tr('查看 Hub 状态'), 'focus', id)
         )
-      else toast(tr('已打开 OFCL，请在登录器中继续。'))
+      else toast(tr('Hub 已打开登录窗口，请在其中继续。'))
     }),
   blocked: id =>
     popup(

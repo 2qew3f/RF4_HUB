@@ -157,7 +157,7 @@ if (args is ["samples-check",var samplesRoot])
     Require(w.Name.StartsWith("Provision ") && v.Runtime().Status=="idle", "需要闲置的测试环境。");
     var bundled=v.BundledMods();
     Require(bundled.Keys.ToHashSet(StringComparer.Ordinal).SetEquals([
-        "community.ofcm.remote-shop", "community.ofcm.map-teleport", "community.ofcm.skip-intro"
+        "community.ofcm.remote-shop", "community.ofcm.map-teleport", "community.ofcm.skip-intro", Vault.PortraitId
     ]), "样例来源不正确");
     var s=w.Setup with {FrameworkId=Vault.ClientIntent,ServerId=Vault.ServerIntent,
         Mods=bundled.Keys.Select(key=>new Slot(Vault.ModIntent+key)).ToList()};

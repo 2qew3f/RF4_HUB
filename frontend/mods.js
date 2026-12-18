@@ -22,7 +22,7 @@ function modRow(p, slot) {
   return panel(
     esc(m.name) + '　' + tag(sides(m), 'neutral') + summary + (slot?.automatic ? ' ' + tag(tr('前置 MOD'),'neutral') : ''),
     esc(m.version) + ' · ' + bytes(p.bytes) + modContents(m) + extra,
-    plain(tr('详情'), 'modInfo', p.id) +
+    plain(tr(slot && m.id === portraitId ? '设置头像' : '详情'), 'modInfo', p.id) +
       (slot
         ? button(slot.enabled ? tr('停用') : tr('启用'), 'toggle', p.id) +
           plain(tr('移除'), 'removeMod', p.id)
@@ -275,7 +275,7 @@ function showListing(id) {
       hint(m.repo) +
       (sample
         ? note(
-            tr('Hub 随附的社区示例，按 OFCM 源码 ') +
+            m.id === portraitId ? tr('启用后，在环境的 MOD 详情中选择头像。仅限本机单人游玩。') : tr('Hub 随附的社区示例，按 OFCM 源码 ') +
               sample.bundledCommit.slice(0, 7) +
               tr(' 编译。加入本地储备后，可在环境配置中启用。')
           ) +
@@ -577,14 +577,38 @@ function importModPrompt(after, back) {
       hot(tr('选择 ZIP 或 mod.json'), 'importMod', 'mod'), false, '', back
   )
 }
+const portraitId = 'community.rf4hub.local-portrait'
+function portraitEditor(key) {
+  return '<div class="portraitPicker"><input type="hidden" id="setting0" value="' + esc(key) + '">' +
+    '<img id="portraitImage" alt="' + esc(tr('角色头像')) + '" hidden>' +
+    '<div><div id="portraitStatus" role="status">' + esc(tr('使用游戏默认头像')) + '</div>' +
+    hint(tr('选择 8 MB 以内的 PNG，自动居中裁剪。仅在本机当前环境显示。')) +
+    '<div class="actions">' + button(tr('选择头像'), 'pickPortrait') +
+    plain(tr('恢复默认头像'), 'clearPortrait') + '</div></div></div>'
+}
+function displayPortrait(value, missing = false) {
+  const img = $('portraitImage')
+  if (!img) return
+  img.hidden = !value
+  if (value) img.src = value.url
+  else img.removeAttribute('src')
+  $('portraitStatus').textContent = tr(value ? '角色头像' : missing ? '找不到本地头像，请重新选择。' : '使用游戏默认头像')
+}
+async function loadPortrait(input) {
+  const key = input.value
+  if (!key) return
+  const result = await post('readPortrait', { key })
+  if ($('setting0') === input && input.value === key) displayPortrait(result, !result)
+}
 function modInfo(id) {
   const p = pkg(id),
     m = p.mod
   const slot = ui.page === 'world' && world()?.setup.mods.find(x => x.packageId === id)
   const fields = Object.keys(m.settings || {})
+  const portrait = slot && m.id === portraitId && fields.length === 1 && fields[0] === 'portrait'
   const settings =
     slot && fields.length
-      ? bar(tr('作者公开设置')) +
+      ? portrait ? portraitEditor(slot.settings?.portrait ?? m.settings.portrait) : bar(tr('作者公开设置')) +
         fields.map((key, i) => input('setting' + i, key, slot.settings?.[key] ?? m.settings[key])).join('')
       : ''
   popup(
@@ -610,6 +634,7 @@ function modInfo(id) {
       (settings ? hot(tr('预览设置'), 'modSettings', id) : button(tr('关闭'), 'close')),
     false, 'detail'
   )
+  if (portrait) loadPortrait($('setting0')).catch(() => displayPortrait(null, true))
 }
 function planResult(result) {
   const p = result.plan
@@ -661,6 +686,17 @@ Object.assign(actions, {
 
   toggle: id => modChange(pkg(id), 'toggle'),
   removeMod: id => modChange(pkg(id), 'remove'),
+  pickPortrait: async () => {
+    const field = $('setting0')
+    const value = await post('pickPortrait')
+    if (!value || !field || $('setting0') !== field) return
+    field.value = value.key
+    displayPortrait(value)
+  },
+  clearPortrait: () => {
+    $('setting0').value = ''
+    displayPortrait(null)
+  },
   modSettings: id =>
     modChange(
       pkg(id),

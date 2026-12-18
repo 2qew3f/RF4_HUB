@@ -231,7 +231,7 @@ public sealed partial class Vault
             var temp = Combine(stage.Path, "service");
             DeployPackage(State.Package(proposed.ServerId), temp, work);
             foreach (var entry in Index("packages", proposed.ServerId).Where(x =>
-                x.Path.StartsWith("bin/", StringComparison.OrdinalIgnoreCase) && x.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)))
+                !Archives.ServerLogin(x.Path) && x.Path.StartsWith("bin/", StringComparison.OrdinalIgnoreCase) && x.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)))
             {
                 var rel = "server/" + entry.Path;
                 MoveItem(Disk.Child(temp,entry.Path), Disk.Child(next,rel));
@@ -330,7 +330,8 @@ public sealed partial class Vault
             }
         }
         var files = Index("packages", srv.Id);
-        VerifyFiles(server, files.Where(x => x.Path.StartsWith("bin/") && x.Path.EndsWith(".exe") ||
+        VerifyFiles(server, files.Where(x => x.Path.StartsWith("bin/") && x.Path.EndsWith(".exe") &&
+            (!Archives.ServerLogin(x.Path) || File.Exists(Disk.Child(server, x.Path))) ||
             deep && x.Path == "server_data/static.sqlite3").ToList(), work, "检查服务组件");
         if (setup.HasClient)
         {

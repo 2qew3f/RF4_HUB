@@ -1526,3 +1526,19 @@ legend {
   .versionMeta {display:flex;align-items:center;gap:12px}
   .versionMeta strong {padding:0}
 }
+.portraitPicker {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 16px;
+  margin-top: 14px;
+  border-radius: 12px;
+  background: var(--inset);
+}
+.portraitPicker img {
+  width: 84px;
+  height: 84px;
+  border: 2px solid var(--line);
+  border-radius: 50%;
+}
+.portraitPicker .actions { flex-wrap: wrap; }

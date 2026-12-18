@@ -589,7 +589,7 @@ function serverSummary(s) {
   return (
     group(
       line(tr('服务端程序'), esc(s.version || tr('与已收录版本未匹配'))) +
-        line(tr('OFCL 启动器'), s.launcher ? tr('已找到') : tr('未找到')) +
+        line(tr('Hub 服务入口'), s.launcher ? tr('已找到') : tr('未找到')) +
         line(tr('扩展目录'), s.enhanced ? s.modCount + tr(' 项') : tr('未检测到')) +
         line(
           tr('存档'),
@@ -597,7 +597,7 @@ function serverSummary(s) {
         )
     ) +
     (s.enhanced
-      ? note(tr('请先在原控制中心核对扩展和存档依赖。带扩展数据的外部存档只做登记。'), 'warning')
+      ? note(tr('请先在 Hub 中核对扩展和存档依赖。带扩展数据的外部存档只做登记。'), 'warning')
       : '')
   )
 }

@@ -227,6 +227,11 @@ internal sealed partial class Offline
             !HubUpdates.AssetHost(new Uri("http://github.com/test")), "restrict update redirects");
         Fails(()=>updates.LocalVersion("RF4-Hub-v0.4.2-win-x64.zip"),"no reinstall or downgrade");
         Fails(()=>HubUpdates.Checksum(new string('a',64)+"  other.zip","hub.zip"),"reject unrelated checksum");
+        Expect(new[]{"compatibility/bin/join.exe", "compatibility/bin/launcher.exe", "compatibility/bin/join-config-key.exe",
+            "compatibility/快速开始.txt", "docs/unified-entry.md", "docs/migration-from-ofcl.md"}.All(HubPackage.Allowed),
+            "accept unified Hub components and guides");
+        Expect(!HubPackage.Allowed("compatibility/bin/other.exe") && !HubPackage.Allowed("compatibility/bin/join.json")
+            && !HubPackage.Allowed("compatibility/start.cmd"), "exclude extra executables, credentials and scripts");
         foreach (var name in new[]{"Config/library.txt","Library/save.db","web/../Library/save.js","web/sample.exe"})
         {
             var stage=HubPackage.Create(temp,"0.4.10");
@@ -432,9 +437,56 @@ internal sealed partial class Offline
 
     public void Run()
     {
+        var guest = UnifiedEntry.GuestCommand();
+        Expect(guest.FileName.EndsWith(Combine("compatibility","bin","join.exe")) &&
+            guest.Environment["RF4_HUB_SURFACE"] == "lan" && guest.ArgumentList.Count == 0 &&
+            !guest.Environment.ContainsKey("RF4_JOIN_SERVER"), "LAN guests do not start or lock to a local server");
+        var key = Convert.ToBase64String(new byte[32]);
+        var invite = UnifiedEntry.GuestCommand("192.168.1.42:443|" + key);
+        Expect(invite.ArgumentList.SequenceEqual(new[]{"--server","192.168.1.42:443","--config-key",key}), "guest pins the host public key");
+        Fails(() => UnifiedEntry.GuestCommand("8.8.8.8:443|" + key), "public address rejected in LAN invitation");
+        Fails(() => UnifiedEntry.GuestCommand("192.168.1.42:443|broken"), "malformed invitation rejected");
+        var host = new System.Diagnostics.ProcessStartInfo();
+        UnifiedEntry.HostLan(host);
+        Expect(host.Environment["RF4_GATEWAY_LOGIN_PASSWORD"] == "" &&
+            host.Environment["RF4_GATEWAY_PLAYER_REGISTER"] == "false" &&
+            host.Environment["RF4_GATEWAY_LOGIN_ADDR"] == "0.0.0.0:443" &&
+            host.Environment["RF4_GATEWAY_REALTIME_ADDR"] == "0.0.0.0:9341" &&
+            !guest.Environment.ContainsKey("RF4_GATEWAY_LOGIN_ADDR"), "LAN hosting is per-process and disables default credentials");
         Directory.CreateDirectory(temp);
         try
         {
+            PortraitChecks();
+            using (var v = new Vault(Combine(temp, "legacy-server")))
+            {
+                var zip = Combine(temp, "old-server.zip");
+                using (var z = ZipFile.Open(zip, ZipArchiveMode.Create))
+                {
+                    foreach (var file in new[]{"bin/launcher.exe","bin/seed.exe","bin/gateway.exe","bin/gameserver.exe",
+                        "bin/admin.exe","bin/join.exe","bin/RF4 开源版启动器.exe","启动服务器.cmd","server_data/static.sqlite3","config.yaml","bin/join.json"})
+                    {
+                        using var writer = new StreamWriter(z.CreateEntry("old/" + file).Open());
+                        writer.Write(file == "bin/join.json" ? "{}" : "fixture");
+                    }
+                }
+                v.State.Releases.Add(new("v1.0.0", "4.0.25034", "old-server.zip", new FileInfo(zip).Length, Disk.Sha(zip)));
+                var pkg = v.ImportServer(zip, new());
+                var root = v.PackagePath(pkg.Id);
+                Expect(!File.Exists(Combine(root, "bin", "join.exe")) && !File.Exists(Combine(root, "bin", "RF4 开源版启动器.exe")) &&
+                    !File.Exists(Combine(root, "启动服务器.cmd")) && File.Exists(Combine(root, "bin", "join.json")),
+                    "verified server import excludes old login programs and player scripts");
+                var local = new World(NewId(), "Local", 0, new(NewId(), pkg.Id, "", "CN", "info", []), Now());
+                v.State.Worlds.Add(local);
+                var login = v.LoginCommand(local);
+                Expect(login.FileName == guest.FileName && login.WorkingDirectory == Combine(v.WorldPath(local.Id), "server", "bin") &&
+                    login.Environment["RF4_HUB_WORLD_ROOT"] == v.WorldPath(local.Id), "one desktop login with isolated world configuration");
+                var now = DateTime.UtcNow;
+                var process = new Running("join", 101, login.FileName, now);
+                Disk.Write(Combine(v.Root,"reports","local-login.json"), new {world=local.Id,pid=101,started=now.Ticks});
+                Expect(v.LoginOwner(process) == local.Id && v.LoginOwner(process with {Started=now.AddSeconds(1)}) == null &&
+                    v.LoginOwner(process with {Id=102}) == null && v.LoginOwner(process with {Path="elsewhere"}) == null,
+                    "login ownership requires world, path, PID and process creation time");
+            }
             var archive = Combine(temp, "sample.rf4theme");
             Expect(ThemeBundle.BuiltIn.Value.Count == 10, "ten bundled designs");
             foreach (var files in ThemeBundle.BuiltIn.Value)

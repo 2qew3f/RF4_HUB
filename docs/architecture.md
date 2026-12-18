@@ -1,6 +1,6 @@
 # RF4 Hub 架构与维护边界
 
-Hub 使用 Windows Forms + WebView2，本机核心使用 .NET 10。页面、插图和样式均来自程序目录，Hub 自身无需本地 HTTP 服务。模拟器、OFCL、OFCM 使用各自的官方项目来源，Hub 仅编排本机离线环境。
+Hub 使用 Windows Forms + WebView2，本机核心使用 .NET 10。页面、插图和样式均来自程序目录，Hub 自身无需本地 HTTP 服务。模拟器和 OFCM 使用各自的官方项目来源，服务包中的 Hub 兼容组件由 Hub 统一编排为单一玩家入口。
 
 ## 界面、桌面宿主与本机后端
 
@@ -26,7 +26,7 @@ Hub 使用 Windows Forms + WebView2，本机核心使用 .NET 10。页面、插�
 
 [独立版](../integrations/Standalone.cs) 使用已登记的 package.conf，逐项核对载荷。兼容的 Steam 目录也可作为来源，SteamSource 仅记录来源，部署只取清单中的本地游戏文件。启动与交接登录仍校验本地布局。旧 Steam 环境可以作为复制来源。最近游玩记录以进程启动时间为准，前 12 秒为启动阶段；过早退出时只对新近日志末尾做分类。
 
-[状态读取](../integrations/Controller.cs) 按需检查本机 OFCL 返回的客户端路径、区域、进程和后台就绪状态。独立[管理窗口](../app/AdminWindow.cs) 使用单独的私密浏览器配置，不注册 Hub 消息桥。使用社区原版页面。
+[状态读取](../integrations/Controller.cs) 按需检查 Hub 兼容服务返回的客户端路径、区域、进程和后台就绪状态。独立[管理窗口](../app/AdminWindow.cs) 使用单独的私密浏览器配置，不注册 Hub 消息桥。使用社区原版页面。
 
 ## 从界面跟到文件
 
@@ -60,7 +60,7 @@ Hub 使用 Windows Forms + WebView2，本机核心使用 .NET 10。页面、插�
   worlds/<id>/
     client/                    游戏、可选客户端框架及 Mods/OFCM
     client-files.json          快速检查使用的大小和时间记录
-    server/                    此环境的控制中心、登录器与本地服务
+    server/                    此环境的控制中心、登录配置与本地服务
       data/                    进度及关联文件
       ofcm-mods/               增强服务端的扩展
   saves/<id>/                  一份进度副本及校验记录
@@ -104,8 +104,8 @@ Hub 使用 Windows Forms + WebView2，本机核心使用 .NET 10。页面、插�
 [客户端](../integrations/ClientBuild.cs) 校验官方 Client ZIP 的长度、SHA-256 和内部清单，结合匹配的本机 interop 生成可复用组件。只有选源码时才用 Roslyn 编译插件。[服务端](../integrations/Build.cs) 校验 ServerOverlay ZIP，检出补丁锁定的模拟器提交，预检并应用补丁，再运行完整的 Go 测试和编译。已安装组件按类型、游戏、版本和完整提交号复用。
 
 1. 先排除已有游戏及端口冲突。核对当前环境的受管程序和本地回环地址。
-2. OFCL 的 launcher.exe 使用本环境 config.yaml 启动服务控制中心。等同一环境下的 gameserver 和 gateway 就绪，再交给随包的 join.exe。该登录器优先读取自己旁边的 join.json，Hub 在交接前绑定对应的游戏路径、本机连接和匹配的社区配置。
-3. 用户在 OFCL 完成登录。Hub 只观察进程路径和运行状态，真实游戏进程通过启动阶段后才更新最近游玩记录。关闭窗口和切图都不作为结束游戏的信号。OFCL 监督子进程及处理 Windows 全局设置。
+2. Hub 启动服务包中的兼容服务，并传递本环境标识。等同一环境下的 gameserver 和 gateway 就绪，再打开桌面包中的 `compatibility/bin/join.exe`。Hub 在交接前绑定游戏路径和本机连接。登录窗口核对工作目录、环境标识与路径后读取环境内的 `server/bin/join.json`。重启 Hub 后使用路径、PID 和进程启动时间识别本环境的登录窗口。
+3. 用户从 Hub 首页进入登录窗口。Hub 观察进程路径和运行状态，真实游戏进程通过启动阶段后才更新最近游玩记录。关闭窗口和切图都不作为结束游戏的信号。兼容组件继续监督子进程及处理 Windows 全局设置，Hub 统一提供状态、诊断和停止入口。
 4. 客户端与服务端配置见 [Configuration](../integrations/Configuration.cs)。诊断按需读取最近 512 KiB 的 OFCM 日志，仅识别固定状态，不把原始日志放入分享文件。
 
 ## 版本维护规则
@@ -130,7 +130,7 @@ BuildTools.cs 固定工具包版本、长度和 SHA-256。优先使用标准安�
 
 ## 环境启停
 
-[Lifecycle.cs](../integrations/Lifecycle.cs) 在 OFCL 返回本环境路径和区域后，核对服务状态、进程 PID 和程序路径。针对纯净版 v0.1.13 和增强版 v0.1.13+5cdae93 的已有存档，仅当本次 seed 初始化报告未登记 ofcm_schema_migrations 时，调用控制中心的启动全部操作一次。其他初始化错误保留诊断，Hub 不改库表。关闭环境仅针对匹配目录下的游戏、登录器和控制中心；最后等待 OFCL 监督的服务退出，再归还资源。
+[Lifecycle.cs](../integrations/Lifecycle.cs) 在 Hub 兼容服务返回本环境路径和区域后，核对服务状态、进程 PID 和程序路径。针对纯净版 v0.1.13 和增强版 v0.1.13+5cdae93 的已有存档，仅当本次 seed 初始化报告未登记 ofcm_schema_migrations 时，调用服务启动全部操作一次。其他初始化错误保留诊断，Hub 不改库表。关闭环境仅针对匹配目录下的游戏、登录窗口和 Hub 服务；最后等待兼容服务监督的服务退出，再归还资源。
 
 ## 社区示例
 

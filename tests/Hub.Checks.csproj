@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
   <ItemGroup><ProjectReference Include="../core/Hub.Core.csproj" /></ItemGroup>
+  <ItemGroup>
+    <Compile Include="../mods/LocalPortrait/PortraitFile.cs;../mods/LocalPortrait/UnityPortrait.cs" Link="Portrait/%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

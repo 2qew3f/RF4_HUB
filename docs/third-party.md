@@ -2,7 +2,7 @@
 
 桌面端使用 .NET 10 Windows Desktop、Microsoft Edge WebView2 SDK 和 YamlDotNet。分发包的 notices 目录包含对应运行库及 SDK 随附的许可文本。WebView2 Runtime 由 Windows 环境提供。
 
-社区模拟器、OFCL 和 OFCM 是各自维护的独立项目。Hub 从上游获取用户指定的服务端版本；客户端框架单独准备。
+Hub 统一分发用户需要的本地服务兼容层、登录、联机诊断和客户端框架。模拟器与 OFCM 组件按各自的许可证和固定来源获取，玩家只需要使用 RF4 Hub。
 
 ## 本地构建工具
 
@@ -11,6 +11,8 @@ Hub 随包提供 .NET SDK 中的 Microsoft.CodeAnalysis 和 Microsoft.CodeAnalys
 ## OFCM 示例
 
 本版随附的 Remote Shop、Map Teleport 和 Skip Intro 由 Hub 从 [OpenFisherCommunity/OFCM 固定提交](https://github.com/OpenFisherCommunity/OFCM/tree/82389e5b5248c7a5b8c7a4e35cae099238defd4f/client/samples) 编译，包含各自的清单、入口及内容文件，许可证见同目录 OFCM-license.txt。仅用于本地离线模拟器。
+
+Local Portrait 由 RF4 Hub 维护，使用同一版本的 OFCM 托管 API 构建。插件包仅含清单和自身的托管 DLL，不含游戏程序集、头像或 OFCM 运行库。
 
 ## YamlDotNet
 

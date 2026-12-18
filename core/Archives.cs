@@ -20,7 +20,14 @@ internal static class Archives
         }
         return total;
     }
-    public static void Unpack(string path, string dest, Work work, long max = 2L << 30, int maxEntries = 12000)
+    internal static bool ServerLogin(string path)
+    {
+        var name = "/" + path.Replace('\\', '/');
+        return name.EndsWith("/bin/join.exe", StringComparison.OrdinalIgnoreCase) ||
+            name.EndsWith("/bin/RF4 开源版启动器.exe", StringComparison.OrdinalIgnoreCase);
+    }
+    public static void Unpack(string path, string dest, Work work, long max = 2L << 30, int maxEntries = 12000,
+        bool serverPackage = false)
     {
         using var archive = ZipFile.OpenRead(path);
         var total = CheckEntries(archive, dest, max, maxEntries);
@@ -32,6 +39,13 @@ internal static class Archives
         {
             if (entry.Name.Length == 0 || entry.FullName.EndsWith('\\'))
                 continue;
+            // Only after validating every archive path and size. Older login
+            // programs and old player scripts are never extracted or invoked.
+            if (serverPackage && (ServerLogin(entry.FullName) || entry.FullName.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase)))
+            {
+                n += entry.Length;
+                continue;
+            }
             var target = Disk.Child(dest, entry.FullName);
             Directory.CreateDirectory(GetDirectoryName(target)!);
             using var input = entry.Open();
@@ -92,6 +106,8 @@ public sealed partial class Vault
         long n = 0;
         foreach (var entry in files)
         {
+            if (pkg.Kind is "server" or "enhanced" && Archives.ServerLogin(entry.Path))
+                continue;
             var record = Disk.Transfer(Disk.Child(PackagePath(pkg.Id), entry.Path), Disk.Child(target, entry.Path),
                 entry.Path, work, "部署 " + pkg.Label, n, pkg.Bytes);
             Require(record.Sha256 == entry.Sha256, "资料库组件已变更：" + entry.Path);
@@ -108,9 +124,9 @@ public sealed partial class Vault
         Require(rel != null, "完整包与已收录版本不匹配。请先检查社区发布版本，再重新选择原始 ZIP。");
         using var stage = new Stage(this);
         var extract = Combine(stage.Path, "extract");
-        Archives.Unpack(zip, extract, work);
+        Archives.Unpack(zip, extract, work, serverPackage: true);
         var source = Archives.FindRoot(extract, "bin/launcher.exe");
-        foreach (var name in new[]{"bin/seed.exe","bin/launcher.exe","bin/join.exe","bin/join.json","bin/admin.exe","bin/gateway.exe","bin/gameserver.exe",
+        foreach (var name in new[]{"bin/seed.exe","bin/launcher.exe","bin/join.json","bin/admin.exe","bin/gateway.exe","bin/gameserver.exe",
             "server_data/static.sqlite3","config.yaml"})
             Require(File.Exists(Disk.Child(source, name)), "服务端缺少 " + name);
         return Collect(source, stage, "server", rel.Tag, "社区原版", rel.GameVersion, "OpenFisherCommunity", work,

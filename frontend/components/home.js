@@ -7,6 +7,7 @@ function welcomeTiles() {
       ['scan', 'folder', tr('添加游戏文件'), tr('选择包含 rf4_x64.exe 的目录。'), 'camp'],
       ['existing', 'library', tr('导入已有环境'), tr('先登记目录，再选择是否迁移进度。'), 'journal'],
       ['readPlan', 'copy', tr('从方案创建'), tr('查看搭配并补齐所需版本。'), 'bridge'],
+      ['guide', 'info', tr('新手与联机指引'), tr('单机、局域网、账号和诊断从这里开始。'), 'beacon'],
     ]
       .map(
         ([a, i, h, p, s]) =>
@@ -55,6 +56,9 @@ function preparationCards(game) {
     )
   }
   return (
+    (model.entry?.managesServices && model.entry?.managesLogin
+      ? note(tr('RF4 Hub 是唯一入口。它会准备本地服务、打开登录窗口、管理 MOD 和保存进度，无需再运行启动 CMD。'), 'hubEntry')
+      : '') +
     bar(tr('游玩准备'), plain(tr('管理资料库'), 'lib', 'base', 'library')) +
     '<div class="grid prepGrid">' +
     tile(
@@ -293,7 +297,7 @@ function currentEnvironment(w, game) {
   if (!w) {
     const [state, title, sub, action] = gettingStarted(game)
     return launchPanel('intro lake0', icon(game && serverChoices(game.version).length ? 'check' : 'info') +
-      esc(state), title, esc(sub), action)
+      esc(state), title, esc(sub), action + button(tr('新手与联机指引'), 'guide', '', '', 'info'))
   }
   const s = w.setup
   const { current, status } = controlsFor(w)
@@ -324,6 +328,8 @@ function currentEnvironment(w, game) {
           (model.saveIds.includes(w.id) ? tr('独立存档') : tr('独立新档'))),
     play(w) +
     runningActions(w) +
+    (!live.busy ? button(tr('局域网联机'), 'guide', w.id, '', 'server') :
+      current && live.ready && live.lan ? button(tr('局域网邀请'), 'invitations', w.id, '', 'copy') : '') +
     (fault || retained ? openWorld(w.id) : button(tr('环境配置'), 'worldConfig', w.id, '', 'prefs')),
     carousel(w))
 }

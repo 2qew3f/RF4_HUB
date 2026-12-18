@@ -1,0 +1,21 @@
+{
+  "id": "community.rf4hub.local-portrait",
+  "name": "自定义角色头像 · Local Portrait",
+  "version": "1.0.0",
+  "apiVersion": "0.8.0",
+  "gameVersion": "4.0.25034",
+  "scope": "player",
+  "enabled": true,
+  "dependencies": [],
+  "loadAfter": [],
+  "client": {
+    "enabled": true,
+    "runtime": "managed",
+    "entry": "Rf4.Ofcm.LocalPortrait.dll",
+    "entryType": "Rf4.Ofcm.LocalPortrait.PortraitMod",
+    "contentFiles": [],
+    "capabilities": [],
+    "hooks": []
+  },
+  "settings": { "portrait": "" }
+}

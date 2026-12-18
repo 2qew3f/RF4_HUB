@@ -18,7 +18,11 @@
     const game = { ...steam, id: 'local', channel: 'standalone-win64', proof: 'package' }
     live = { busy: false }
     db = { ...db, worlds: [], backups: [], packages: [], bases: [steam] }
-    go('prefs','','help')
+    actions.guide()
+    expect(main.querySelector('[data-action=joinLan]') && !main.querySelector('[data-action=confirmHost]'), 'Guest can join without a world')
+    actions.joinLan()
+    expect(dlg.open && $('lanInvite') && dlg.querySelector('[data-action=openGuest]'), 'Invitation form opens without starting services')
+    dlg.close()
     expect($('hubStatus') && main.querySelector('[data-action=autoHub]').getAttribute('aria-checked') === 'false', 'Update checks opt in')
     try {
       hubRelease = {status:'available',latest:'0.4.10'}
@@ -158,6 +162,29 @@
     db.worlds = [{ ...ok, id: '1', pinned: true, problem: 'Files changed' }, ok]
     draw()
     expect(main.querySelector('.hero .hot').dataset.value === ok.id, 'Prefer playable to broken pinned world')
+    actions.guide(ok.id)
+    expect(main.querySelector('[data-action=confirmHost]')?.dataset.value === ok.id, 'Host a clean environment')
+    actions.confirmHost(ok.id)
+    expect(dlg.open && dlg.textContent.includes('9341') &&
+      dlg.querySelector('[data-action=hostLan]')?.dataset.value === ok.id, 'Confirm LAN listeners before hosting')
+    dlg.close()
+    go('home', ok.id)
+    const portraitPkg = {id: 'portrait-test', digest: '0'.repeat(64), bytes: 1234, kind: 'mod',
+      mod: { ...mod, id: portraitId, server: false, settings: {portrait: ''}, entryFiles: [], capabilities: [] }}
+    db.packages.push(portraitPkg)
+    ok.setup.mods.push({packageId: portraitPkg.id, enabled: true})
+    go('world', ok.id, 'mods')
+    actions.modInfo(portraitPkg.id)
+    expect($('portraitImage')?.hidden && dlg.querySelector('[data-action=pickPortrait]') &&
+      dlg.querySelector('[data-action=modSettings]'), 'Portrait editor in environment MOD details')
+    displayPortrait({url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='})
+    expect(!$('portraitImage').hidden, 'Show the chosen portrait')
+    actions.clearPortrait()
+    expect($('portraitImage').hidden && $('setting0').value === '', 'Restore original avatar')
+    dlg.close()
+    db.packages.pop()
+    ok.setup.mods.pop()
+    go('home', ok.id)
     const classic = db.preferences
     db.preferences = { ...classic, layout: 'deck' }
     draw()
@@ -187,6 +214,10 @@
     draw()
     expect(!main.querySelector('.carousel') && main.querySelector('.hero [data-action=stop]').dataset.value === ok.id,
       'The live environment keeps its stop action')
+    expect(!main.querySelector('[data-action=invitations]'), 'No invitation for local play')
+    live = { ...live, lan: true }
+    draw()
+    expect(main.querySelector('[data-action=invitations]')?.dataset.value === ok.id, 'Ready host can invite guests')
     db.preferences = classic
     model.controls[2] = { status: 'idle', primary: 'start' }
     live = original.live

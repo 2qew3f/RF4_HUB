@@ -413,7 +413,7 @@ function editDraft() {
     form += note(
       backupRoute(b) + tr('。按原搭配恢复 ') + time(b.created) + tr(' 的进度，保留现有环境和备份。')
     )
-  } else if (d.external) form += note(tr('从已登记的本地服务端复制标准进度数据。需先在原控制中心安全停服。'))
+  } else if (d.external) form += note(tr('从已登记的本地服务端复制标准进度数据。需先在 RF4 Hub 安全停服。'))
   else if (!edit) form += hint(tr('使用独立新档。存档和配置不会与其他环境共用。'))
   if (!d.restore && !d.plan) {
     advanced +=
@@ -777,7 +777,7 @@ function configPanel(w, game = base(w.setup.baseId), resolve = pkg) {
             const r=model.ofcm.builds?.find(x=>x.commit===pack.source)
             return line(tr(i?'服务端增强版本':'客户端增强版本'),esc(r?releaseName(r):pack.version))
           }).join('') +
-          line(tr('登录与启动'), tr('OFCL · 本地单机 · ') + esc(s.region)) +
+          line(tr('登录与启动'), tr('RF4 Hub · 本地单机 · ') + esc(s.region)) +
           line(tr('日志级别'), esc(s.logLevel)) +
           line(
             tr('MOD 准入'),

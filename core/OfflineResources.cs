@@ -6,7 +6,7 @@ namespace Rf4Hub;
 
 internal record OfflineResource(string Tag, string OriginalSha256, string Name, long Bytes, string Sha256)
 {
-    internal bool Matches(ServerRelease release) => release.Tag == Tag && release.Sha256 == OriginalSha256;
+    internal bool Matches(ServerRelease release) => release.Tag == Tag && (release.Sha256 == OriginalSha256 || release.Standalone?.Sha256 == OriginalSha256);
 }
 
 public sealed partial class Vault
@@ -25,16 +25,22 @@ public sealed partial class Vault
     internal OfflineResource? ResourcePin { get; init; } = OfflineCatalog.Value;
     internal string CompatibilityBin { get; init; } = GetDirectoryName(UnifiedEntry.LauncherPath)!;
 
-    private Package ImportResources(string zip, ServerRelease release, Work work)
+    private Package ImportResources(string zip, ServerRelease release, Work work, bool core = false)
     {
         // Only the reviewed, digest-pinned subset reaches this method. Keys never
         // come from the ZIP. Retries reuse this library's existing installation.
+        var origin = core ? "core:" + release.Sha256 : "offline";
         var installed = State.Packages.FirstOrDefault(x => x.Kind == "server" && x.Version == release.Tag &&
-            x.GameVersion == release.GameVersion && x.Source == "offline");
+            x.GameVersion == release.GameVersion && x.Source == origin);
         if (installed != null) return installed;
         using var stage = new Stage(this);
         var source = Combine(stage.Path, "resources");
-        Archives.Unpack(zip, source, work, serverPackage:true);
+        if (core)
+        {
+            Archives.Unpack(zip, source, work, max:512L << 20, maxEntries:CoreFiles.Length + 1);
+            VerifyCore(source, release, work);
+        }
+        else Archives.Unpack(zip, source, work, serverPackage:true);
         var bin = Combine(source, "bin");
         foreach (var file in new[]{"launcher.exe", "join-config-key.exe"})
         {
@@ -44,7 +50,7 @@ public sealed partial class Vault
             Disk.Transfer(input, Combine(bin, file), file, work);
         }
         InitializeResources(source, work);
-        return Collect(source, stage, "server", release.Tag, "社区原版", release.GameVersion, "offline", work);
+        return Collect(source, stage, "server", release.Tag, "社区原版", release.GameVersion, origin, work);
     }
 
     private static void InitializeResources(string source, Work work)

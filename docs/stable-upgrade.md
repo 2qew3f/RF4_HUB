@@ -12,3 +12,9 @@
 发布前在隔离副本验证从公开旧版直接升级、失败回滚、离线重启、迁移及恢复进度。再用 RF4SS 的取件脚本核对 Desktop 包。先验证并发布 Hub 正式版，再发布 RF4SS。不要从预览通道补正式组件。版本目录下的旧组件缓存只在确认不需回退并退出相关进程后清理。
 
 本轮预览仍保留独立服务 ZIP 和离线资源包。未开放公网、自动穿透或 MOD 联机。双机联机、实际游戏存档和 Windows 授权恢复需要在发布前单独验收。
+
+## 服务核心与兼容目录
+
+RF4SS 先构建 RF4SS-Core，再为独立服补齐 Hub 组件。Hub 从 GitHub 附件读取完整提交和游戏版本，按 SHA-256 核对 ZIP、检查白名单与文件摘要，并比对 rf4ss-build.json、version.json。已收录的同一构建不得换包。旧版发布仍由完整包与发布说明识别。新档优先使用 catalog/servers/stable.json 中已验证的版本。
+
+常规打包、升级、启动无需目录签名。需要在维护者之间离线核对推荐清单时，可独立使用 scripts/sign-catalog.ps1 和 scripts/verify-catalog.ps1。输入 JSON 包含 schema（1）、revision（正整数）、servers 数组和 enhanced 数组。签名使用加密 PKCS#8 P-256 私钥，交互输入口令。公钥需由接收方事先核实，验签只确认清单来源和内容。测试可运行 tests/SignCatalog.ps1，仅在内存生成临时密钥。不要把私钥放入仓库或发布目录。

@@ -251,8 +251,71 @@ internal sealed partial class HubForm : Form
         if (string.IsNullOrEmpty(language)) language = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
         return language switch { "en" => en, "fr" => fr, "ru" => ru, _ => zh };
     }
+    private IReadOnlyList<string> FindGames()
+    {
+        var roots = new List<string>();
+        var fixedDrives = DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.IsReady)
+            .Select(d => d.Name).ToArray();
+        foreach (var drive in fixedDrives)
+            foreach (var dir in new[] { @"Games\RussianFishing4", @"Games\rf4game", @"Games\RF4",
+                @"RussianFishing4", @"RF4", @"Program Files\Russian Fishing 4", @"Program Files (x86)\Russian Fishing 4" })
+                roots.Add(Path.Combine(drive, dir));
+        foreach (var (hive, prefix) in new[] {
+            (Microsoft.Win32.Registry.CurrentUser, @"Software"),
+            (Microsoft.Win32.Registry.LocalMachine, @"Software"),
+            (Microsoft.Win32.Registry.LocalMachine, @"Software\WOW6432Node") })
+        {
+            try
+            {
+                using var uninstall = hive.OpenSubKey(prefix + @"\Microsoft\Windows\CurrentVersion\Uninstall");
+                if (uninstall == null) continue;
+                foreach (var id in uninstall.GetSubKeyNames())
+                {
+                    using var entry = uninstall.OpenSubKey(id);
+                    if (entry?.GetValue("DisplayName") is not string title ||
+                        !(title.Contains("Russian Fishing", StringComparison.OrdinalIgnoreCase) ||
+                          title.Contains("RF4", StringComparison.OrdinalIgnoreCase)) ||
+                        entry.GetValue("InstallLocation") is not string location) continue;
+                    location = location.Trim('"');
+                    if (fixedDrives.Any(d => location.StartsWith(d, StringComparison.OrdinalIgnoreCase)))
+                        roots.Add(location);
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
+        }
+        return Vault.GameCandidates(roots).Where(p => !Disk.Inside(vault.Root, p)).ToArray();
+    }
+
     private string? Pick(string kind)
     {
+        if (kind == "game")
+        {
+            var candidates = FindGames();
+            if (candidates.Count > 0)
+            {
+                var page = new TaskDialogPage {
+                    Caption = "RF4 Hub",
+                    Heading = UiText("找到本机游戏，选择要检查的目录", "Choose a game folder to check",
+                        "Choisissez le dossier du jeu à vérifier", "Выберите папку игры для проверки"),
+                    AllowCancel = true
+                };
+                var choices = candidates.Select(path => new TaskDialogCommandLinkButton(path)).ToArray();
+                foreach (var choice in choices) page.Buttons.Add(choice);
+                var browse = new TaskDialogCommandLinkButton(UiText("选择其他目录", "Browse…", "Parcourir…", "Обзор…"));
+                page.Buttons.Add(browse);
+                page.Buttons.Add(TaskDialogButton.Cancel);
+                var selected = TaskDialog.ShowDialog(this, page);
+                if (selected != browse)
+                {
+                    int index = Array.FindIndex(choices, item => item == selected);
+                    if (index < 0) return null;
+                    var chosen = candidates[index];
+                    picks.Add(chosen);
+                    return chosen;
+                }
+            }
+            kind = "folder";
+        }
         if (kind == "folder")
         {
             using var folder = new FolderBrowserDialog { Description = UiText("选择本地目录","Choose a folder","Choisir un dossier","Выберите папку"), UseDescriptionForTitle = true };

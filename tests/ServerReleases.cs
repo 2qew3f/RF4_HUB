@@ -20,6 +20,24 @@ internal sealed partial class Offline
         }
     }
 
+    private sealed class RecoveryFeed(byte[] valid) : HttpMessageHandler
+    {
+        public int Attempts;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Attempts++;
+            if (Attempts == 1)
+            {
+                Expect(request.Headers.Range?.Ranges.Single().From == 8, "resume at the local offset");
+                var bad = new ByteArrayContent(new byte[valid.Length-8]);
+                bad.Headers.ContentRange = new(8,valid.Length-1,valid.Length);
+                return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.PartialContent) { Content=bad });
+            }
+            Expect(request.Headers.Range == null, "damaged partial is discarded before retry");
+            return Task.FromResult(new HttpResponseMessage { Content=new ByteArrayContent(valid) });
+        }
+    }
+
     private void CheckServerReleases()
     {
         using var feed = new ServerListing();
@@ -81,6 +99,14 @@ internal sealed partial class Offline
             using (var file = File.OpenWrite(damaged)) file.WriteByte(0);
             Fails(() => v.ImportServer(damaged, new()), "reject same-length modified ZIP");
         }
+        using var recovery = new RecoveryFeed(File.ReadAllBytes(feed.Files[1]));
+        using var recoveryClient = new HttpClient(recovery);
+        using var retry = new Vault(Combine(temp,"retry-server")) { ServerFeed=recoveryClient };
+        var release = v.State.Releases.First();
+        retry.State.Releases.Add(release);
+        File.WriteAllBytes(Combine(retry.Root,"downloads",release.Sha256+".part"), new byte[8]);
+        Expect(retry.Download(release.Tag,new()).GetAwaiter().GetResult().Version == release.Tag && recovery.Attempts == 2,
+            "corrupt resume restarts cleanly and imports only verified bytes");
         feed.Json = JsonSerializer.Serialize(new[] { Entry(preview.Tag, true, 2, digest:hashes[1]) });
         Fails(() => Check(true), "known preview digest cannot change");
         Expect("sha256:" + v.State.Releases.Last().Sha256 == hashes[2], "failed refresh preserves trusted digest");

@@ -13,8 +13,11 @@ internal sealed partial class Offline
         Put(child, "package.conf", "stub");
         Expect(Vault.GameFolder(parent) == child && Vault.GameFolder(child) == child,
             "one direct Game folder or the game root are accepted");
+        Expect(Vault.GameCandidates([parent, child, parent, temp, "relative"]).SequenceEqual([child]),
+            "local discovery requires both markers, deduplicates and never scans recursively");
         Put(parent, "rf4_x64.exe", "stub");
         Put(parent, "package.conf", "stub");
+        Expect(Vault.GameCandidates([parent]).SequenceEqual([parent,child]), "ambiguous installs require user selection");
         Fails(() => Vault.GameFolder(parent), "two candidates require an explicit choice");
 
         using var v = new Vault(Combine(temp, "first-play"));

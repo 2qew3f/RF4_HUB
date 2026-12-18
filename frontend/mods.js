@@ -206,10 +206,11 @@ pages.mods = () => {
     'mods.results': '<section id="modList">' + modRows() + '</section>',
   })
 }
-function showListing(id) {
+function showListing(id, resume = null) {
   const m = getListing(id)
   const sample = sampleFor(id)
   const exact = catalogPacks(m).find(p => p.version === m.version)
+  const current = latest()
   const detail =
     hint(m.description) +
     group(
@@ -227,12 +228,29 @@ function showListing(id) {
         )
     )
   const done = p => {
+    if (resume) return resume()
     ui.search = ''
     actions.modTab('local')
     toast(tr('已存入本地储备 · ') + p.mod.name)
   }
-  actions.backListing = actions.close
-  actions.importListing = () => importModPrompt(done, () => showListing(id))
+  actions.installListing = () => {
+    const target = latest()
+    if (!target) return toast(tr('请先创建一个游戏环境。'))
+    if (!canPlayLocal(target)) return toast(tr('请先修复当前游戏文件。'))
+    if (live.worldId === target.id) return actions.blocked(target.id)
+    const planned = plannedPack('@mod:' + id)
+    if (!planned) return toast(tr('名录已变化，请刷新页面。'))
+    draft = {
+      id: target.id,
+      setup: structuredClone(target.setup),
+      name: target.name,
+      modAction: true,
+    }
+    const mods = draft.setup.mods.filter(slot => pkg(slot.packageId)?.mod?.id !== planned.mod.id)
+    return chooseDraftMods([...mods, { packageId: planned.id, enabled: true }], 'community')
+  }
+  actions.backListing = resume ? actions.draftBack : actions.close
+  actions.importListing = () => importModPrompt(done, () => showListing(id, resume))
   const footer =
     plain(tr('返回'), 'backListing') +
     link(tr('作者仓库'), 'community', id) +
@@ -269,9 +287,13 @@ function showListing(id) {
         true
       )
     })
+  const install = current && !resume
+    ? hot(tr('安装到当前游戏'), 'installListing', id, 'plus')
+    : ''
   popup(
     m.name,
-    detail +
+    (resume ? note(tr('需要先取得 MOD 包才能检查前置。') + tr('此次检查未联网，导入或获取后将继续原方案。'), 'warning') : '') +
+      detail +
       hint(m.repo) +
       (sample
         ? note(
@@ -287,12 +309,12 @@ function showListing(id) {
               line('SHA-256', esc(sample.sha256))
           )
         : ''),
-    footer +
+    footer + install +
       (sample
           ? exact
             ? button(tr('本地详情'), 'modInfo', exact.id)
             : hot(tr('加入储备'), 'reserveSample', id, 'plus')
-          : hot(tr('查找发布包'), 'findAssets', '', 'download')),
+          : hot(tr('联网查询发布包'), 'findAssets', '', 'download')),
     true, 'detail'
   )
 }
@@ -373,7 +395,7 @@ function matchMods(s) {
     ) +
     (pending.size ? hint(tr('预览时将查找前置') + ' · ' + [...pending].map(esc).join('、')) : '') +
     (s.mods.some(x=>x.enabled && x.packageId.startsWith('@mod:')) ?
-      hint(tr('预览会缓存所选 MOD，读取清单后再确认安装。')) : '') +
+      hint(tr('先检查本地 MOD。缺少前置时，可导入本地包或确认联网获取。')) : '') +
     (issues.length
       ? note(issues.map(esc).join('<br>'), 'warning')
       : needsClient && !model.localClient && !draft?.componentPath

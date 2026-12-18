@@ -9,6 +9,7 @@ const ui = {
   side: 'all',
   lib: 'base',
   pick: null,
+  quick: null,
 }
 let model,
   db,
@@ -53,9 +54,11 @@ function clientComponent(version) {
   return findPack('framework', version).filter(p => supportedOfcmApis().includes(p.version))
     .sort((a, b) => b.version.localeCompare(a.version, 'en', { numeric:true }))[0]?.id || '@client'
 }
+const previewServer = tag => tag?.startsWith('preview-')
 const servers = version =>
   [...findPack('server', version), ...findPack('enhanced', version)].sort(
     (a, b) =>
+      Number(previewServer(a.version)) - Number(previewServer(b.version)) ||
       Number(a.kind === 'enhanced') - Number(b.kind === 'enhanced') ||
       b.version.localeCompare(a.version, 'en', { numeric: true })
   )
@@ -64,12 +67,18 @@ const preferredBase = () =>
   db.bases.find(b => usableBase(b) && servers(b.version).length) ||
   localBase()
 const serverTitle = p => (p.kind === 'server' ? tr('纯净版 ') : tr('MOD 增强版 ')) + p.version.split('+')[0]
-const matchingRelease = version => db.releases.find(r => r.gameVersion === version)
+const serverHint = r => model.serverSources?.find(p => p.tag === r?.tag)
+const orderedReleases = version => db.releases.filter(r => r.gameVersion === version)
+  .sort((a,b) => Number(serverHint(b)?.kind === 'candidate') - Number(serverHint(a)?.kind === 'candidate'))
+const matchingRelease = version => orderedReleases(version).find(r => !previewServer(r.tag))
 const canPlayLocal = w => standalone(base(w.setup.baseId))
 const latest = () => {
-  const rows = active()
+  // Pins order the list. They must not hijack a deliberate selection or hide a fault.
+  const rows = db.worlds.filter(w => !w.archived).sort((a,b) =>
+    (b.lastRun || '').localeCompare(a.lastRun || '') || b.created.localeCompare(a.created))
   return (
     (live.worldId && world(live.worldId)) ||
+    rows.find(w => w.id === db.selectedWorldId) ||
     rows.find(w => !w.problem && usableBase(base(w.setup.baseId))) ||
     rows.find(canPlayLocal) ||
     rows[0]
@@ -275,7 +284,6 @@ function progress({ stage, done, total, item }) {
 function go(page, id = ui.id, tab = 'overview') {
   dlg.close()
   if (page !== 'saves') ui.transfer = null
-  if (page !== 'home') ui.homeId = null
   Object.assign(ui, { page, id, tab, search: '' })
   ThemeHost.follow(page,id,tab)
   draw()
@@ -305,6 +313,10 @@ const tasks = labels({
   enqueue: '加入等待队列',
   dequeue: '取消等待',
   scan: '检查游戏文件',
+  firstPlayPlan: '检查单机所需文件',
+  firstPlay: '准备单机游戏',
+  relinkScan: '重新定位原游戏',
+  inspectServer: '检查本地服务包',
   rescan: '重新检查目录',
   base: '导入游戏文件',
   relink: '验证原游戏目录',
@@ -312,7 +324,7 @@ const tasks = labels({
   verifyBase: '校验游戏文件',
   changeStorage: '更改存放方式',
   optimize: '优化资源复用',
-  refresh: '获取正式版本',
+  refresh: '检查服务端更新',
   community: '更新社区名录',
   modAssets: '查找发布包',
   acquireMod: '下载并校验 MOD',
@@ -377,6 +389,10 @@ async function run(action, args = {}, after = null) {
     await reload()
     dlg.close()
     wait.close()
+    // A completed import can immediately start the next local check. Do not
+    // leave its predecessor holding the job slot or writing to the new timer.
+    clearInterval(timer)
+    job = null
     draw()
     if (after) await after(result)
     else toast(title + tr(' · 已完成'))
@@ -386,6 +402,10 @@ async function run(action, args = {}, after = null) {
       await reload()
       draw()
     } catch {}
+    if (action === 'firstPlay' || action === 'firstPlayPlan' ||
+        (action === 'server' && after === actions.quickRetry) || (action === 'scan' && args.quick)) {
+      return quickFailure(action, args, error)
+    }
     if (action === 'download' && error.message.includes('任务已停止')) {
       go('history')
       toast(tr('已停止下载。再次安装同一版本时会优先续传。'))
@@ -436,8 +456,10 @@ async function run(action, args = {}, after = null) {
     )
   } finally {
     clearInterval(timer)
-    wait.close()
-    job = null
+    if (job?.id === id) {
+      wait.close()
+      job = null
+    }
   }
 }
 function ask(title, body, yes, callback, destructive = false, back) {
@@ -454,9 +476,35 @@ function errorBox(error) {
   if (wait.open) wait.close()
   popup(tr('需要处理'), note(esc(nativeText(error.message)), 'warning'), button(tr('知道了'), 'close'))
 }
+function lanGames(preferred = homeWorld()?.id) {
+  if (live.busy) return []
+  return db.worlds.filter(w => !w.archived && !w.problem && usableBase(base(w.setup.baseId)) &&
+    controlsFor(w)?.status === 'idle' && !needsModReview(w) && !w.setup.frameworkId &&
+    pkg(w.setup.serverId)?.kind === 'server' && !w.setup.mods.some(m => m.enabled))
+    .sort((a,b) => Number(b.id === preferred) - Number(a.id === preferred) ||
+      (b.lastRun || '').localeCompare(a.lastRun || '') || b.created.localeCompare(a.created))
+}
+
+function confirmLan(preferred) {
+  if (live.busy) return popup(tr('作为房主'), hint(tr('请先关闭当前环境、游戏或登录窗口。')), cancel())
+  const games = lanGames(preferred || homeWorld()?.id)
+  if (!games.length) return popup(tr('作为房主'),
+    hint(tr('没有可开房的纯净档。可以另建纯净档，现有存档和 MOD 会保留。')) +
+    hint(tr('建好后回到首页，再确认开启局域网。')),
+    cancel() + hot(tr('准备纯净版'), 'prepareLan', '', 'plus'))
+  const selected = games[0]
+  popup(tr('作为房主'),
+    select('lanGame', tr('本次共享的存档'), games.map(w => [w.id, w.name + ' · ' + pkg(w.setup.serverId).version]), selected.id) +
+    hint(tr('仅在可信局域网使用。本次将监听所有 IPv4 网卡的 443 和 9341 端口，停用默认玩家密码和自助注册。关闭环境即可停止共享。')) +
+    hint(tr('请在管理后台为每位玩家单独建号。')),
+    cancel() + hot(tr('开启局域网服务'), 'hostLan', selected.id, 'server'))
+  $('lanGame').onchange = () => { dlg.querySelector('[data-action=hostLan]').dataset.value = $('lanGame').value }
+}
+
 Object.assign(actions, {
   guide: id => go('prefs', id || homeWorld()?.id || '', 'help'),
-  joinLan: () => popup(tr('加入朋友'),
+  joinLan: () => live.busy ? popup(tr('加入朋友'), hint(tr('请先关闭当前环境、游戏或登录窗口。')), cancel()) : popup(tr('加入朋友'),
+    hint(tr('无需创建环境或开服。粘贴邀请，选择 rf4_x64.exe，再用玩家账号登录。')) +
     hint(tr('只接受可信房主的邀请。留空可在登录窗口手动输入地址。')) +
     input('lanInvite', tr('局域网邀请'), '', '192.168.1.20:443|…'),
     cancel() + hot(tr('打开登录窗口'), 'openGuest', '', 'play')),
@@ -473,13 +521,21 @@ Object.assign(actions, {
     await post('copyFeedback', { feedback: value })
     toast(tr('已复制局域网邀请'))
   },
-  confirmHost: id => popup(tr('作为房主'), hint(tr('仅在可信局域网使用。本次将监听所有 IPv4 网卡的 443 和 9341 端口，停用默认玩家密码和自助注册。关闭环境即可停止共享。')),
-    cancel() + hot(tr('开启局域网服务'), 'hostLan', id, 'server')),
-  hostLan: id => run('hostLan', { id }, () => {
-    ui.homeId = id
-    go('home', id)
-    return actions.invitations(id)
-  }),
+  confirmHost: confirmLan,
+  prepareLan: () => {
+    if (live.busy || lanGames().length) return confirmLan()
+    const game = preferredBase()
+    if (!game) return actions.scan()
+    const stock = serverChoices(game.version).find(p => p.kind === 'server' && !previewServer(p.version))
+    return compose({ setup: { ...suggest(game), serverId: stock?.id || '' } })
+  },
+  hostLan: id => {
+    if ($('lanGame')?.value !== id || !lanGames().some(w => w.id === id)) return confirmLan()
+    return run('hostLan', { id }, () => {
+      go('home', id)
+      return actions.invitations(id)
+    })
+  },
   close: () => dlg.close(),
   nav: p => {
     ui.tab = 'overview'

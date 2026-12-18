@@ -89,7 +89,9 @@ function gameFiles() {
               ? hot(tr('重新定位'), 'relink', b.id)
               : hot(tr('重新校验'), 'verifyBase', b.id)
             : (b.sharedBytes ? button(tr('更改存放方式'), 'storage', b.id) : '') +
-              hot(tr('用此版本新建'), 'fromBase', b.id, 'plus')),
+              (db.worlds.some(w => w.setup.baseId === b.id)
+                ? hot(tr('查看已有游戏'), 'baseGames', b.id, 'play')
+                : hot(tr('用此版本新建'), 'fromBase', b.id, 'plus'))),
       'camp'
     )
   return renderSections('library', {
@@ -127,8 +129,9 @@ function serverPage() {
   const offer = r =>
     panel(
       tr('纯净版　') + esc(r.tag) + (r === recommended ? '　' + tag(tr('推荐'), 'warm') : ''),
-      tr('适配游戏 ') + esc(r.gameVersion) + tr('　·　下载包 ') + bytes(r.bytes),
-      button(tr('下载并安装'), 'downloadAsk', r.tag, r === recommended ? 'hot' : '', 'download'),
+      tr('适配游戏 ') + esc(r.gameVersion) + tr('　·　下载包 ') + bytes(r.bytes) +
+        (serverHint(r)?.kind === 'candidate' ? '　' + tag(tr('本地包待校验'), 'neutral') : ''),
+      button(tr('检查并安装'), 'downloadAsk', r.tag, r === recommended ? 'hot' : '', 'download'),
       'camp'
     )
   const row = p =>
@@ -145,14 +148,16 @@ function serverPage() {
           : button(tr('准备游戏文件'), 'lib', 'base')),
       p.kind === 'server' ? 'camp' : 'beacon'
     )
-  const other = available.filter(r => r !== recommended)
+  const previews = available.filter(r => previewServer(r.tag))
+  const other = available.filter(r => r !== recommended && !previewServer(r.tag))
   return freeSections('servers', {
     header: banner(
       tr('本地服务'),
       tr('单机游玩也需要它来运行游戏世界和保存进度。普通游玩选纯净版即可。'),
       'beacon',
-      button(tr('导入社区完整 ZIP'), 'importServer', '', 'folder') +
-        button(tr('检查更新'), 'refresh', '', 'refresh')
+      button(tr('导入服务或离线资源 ZIP'), 'importServer', '', 'folder') +
+        button(tr('检查更新'), 'refresh', '', 'refresh') +
+        button(tr('检查预览版'), 'refreshPreview', '', 'refresh')
     ),
     versions: bar(tr('已安装与推荐'), link(tr('发布说明'), 'ss')) +
     (!game
@@ -163,6 +168,8 @@ function serverPage() {
     (game && !recommended && !servers(game.version).length
       ? note(tr('暂未找到匹配版本，请检查更新或导入完整 ZIP。'), 'warning')
       : '') +
+    (previews.length ? detailBox(tr('预览版') + ' · ' + previews.length,
+      note(tr('仅供测试，请另建存档。预览版不支持跨版本迁移。'), 'warning') + previews.map(offer).join('')) : '') +
     (other.length ? detailBox(tr('其他可下载版本 · ') + other.length, other.map(offer).join('')) : '') +
     hint(
       (db.checkedAt ? tr('上次检查：') + time(db.checkedAt) + '。' : '') +
@@ -545,7 +552,7 @@ function verdict(c) {
       incomplete: [tr('检查未完成'), tr('有文件无法读取，请先退出游戏并检查目录权限。')],
       different: [tr('关键文件存在差异'), tr('请使用原始客户端副本。若有替换前备份，可以选择一并核对。')],
       server: [tr('已识别服务端'), tr('可以先登记服务端，再为存档选择游戏文件。')],
-      extra: [tr('检测到额外组件'), tr('保留为外部环境，不能用作共享游戏文件。')],
+      extra: [tr('已找到游戏，目录中有附加组件'), tr('请保留原目录，另选纯净的 Game 文件夹。也可以先备份原游戏和 MOD，再核对原始游戏文件。')],
       candidate: [tr('匹配候选参考'), tr('等待独立复核，或指定此构建的本地 Steam 下载记录。')],
       package: [tr('已识别游戏文件'), tr('导入时将核对完整清单。只使用本地游玩所需的文件，原目录保持不变。')],
       depot: [tr('缺少匹配的游戏清单'), tr('请确认 package.conf 与当前游戏版本匹配。可先登记此目录。')],
@@ -630,6 +637,29 @@ function storageOptions(c) {
     hint(tr('资料库：') + model.root + tr('　可用 ') + bytes(model.available))
   )
 }
+function existingGames(b, scan) {
+  const games = db.worlds.filter(w => w.setup.baseId === b.id)
+  const rows = active().filter(w => w.setup.baseId === b.id)
+  const archived = games.length > rows.length
+  const backups = db.backups.some(item => item.setup.baseId === b.id)
+  const location = scan ? hint(scan.directory) : ''
+  const source = !scan || scan.directory.toUpperCase() === b.source?.toUpperCase()
+  const switched = !source && b.linked
+  const one = rows.length === 1 && !switched && b.healthy ? rows[0] : null
+  const actions = (archived ? button(tr('查看归档'), 'viewArchive') : '') +
+    (backups ? button(tr('从备份恢复'), 'allSaves') : '') +
+    (b.healthy ? plain(tr('开始新存档'), 'fromBase', b.id, 'plus') : '')
+  popup(tr('查看已有游戏') + ' · RF4 ' + b.version,
+    location +
+    (switched ? note(tr('这个版本已链接到另一个目录。若原游戏已移动，请先重新定位。'), 'warning') + hint(b.source)
+      : note(tr('已保留已有游戏与进度，无需重新创建。'))) +
+    (one ? panel(esc(one.name), kinds[mode(one.setup)] + ' · ' + esc(pkg(one.setup.serverId)?.version || ''), status(one))
+      : gameRows(rows)),
+    cancel() + actions +
+    (b.linked && (!b.healthy || switched) ? hot(tr('重新定位'), scan ? 'relinkScan' : 'relink', b.id, 'folder')
+       : !b.healthy ? hot(tr('重新校验'), 'verifyBase', b.id, 'refresh') : one ? play(one) : ''),
+    true)
+}
 function scanResult(c) {
   const [title, sub] = verdict(c),
     n = c.checks.filter(x => x.state === 'match').length,
@@ -642,7 +672,18 @@ function scanResult(c) {
     unreadable: tr('不可读'),
   }
   const playable = c.verdict === 'package'
-  const duplicate = playable && db.bases.find(b => b.build === c.build && standalone(b) && b.healthy)
+  const builds = playable ? db.bases.filter(b => b.build === c.build && b.version === c.version && standalone(b)) : []
+  const duplicate = builds.find(b => b.healthy && b.source?.toUpperCase() === c.directory.toUpperCase()) ||
+    builds.find(b => b.healthy) || builds.find(b => b.linked && db.worlds.some(w=>w.setup.baseId===b.id))
+  if (duplicate && !ui.pick?.existing && !c.service &&
+      (db.worlds.some(w => w.setup.baseId === duplicate.id) || db.backups.some(p => p.setup.baseId === duplicate.id)))
+    return existingGames(duplicate, c)
+  if (ui.pick?.quick && playable && !c.service && !db.worlds.length && !db.backups.length &&
+      model.entry?.canStartFresh !== false) {
+    if (duplicate?.linked && duplicate.source?.toUpperCase() !== c.directory.toUpperCase())
+      return existingGames(duplicate, c)
+    return actions.quickReview(duplicate?.id || '')
+  }
   const registration =
     input('extName', tr('登记名称'), (c.directory || c.rootServer).split(/[\\/]/).pop() || tr('外部环境')) +
     button(tr('仅登记目录'), 'register')
@@ -689,7 +730,7 @@ function scanResult(c) {
             ? note(
                 tr('已使用') +
                   (duplicate.linked ? tr('链接原目录') : tr('独立托管')) +
-                  tr('。可直接新建环境，或更改存放方式。')
+                  tr('。可直接使用或更改存放方式。')
               )
             : storageOptions(c) + note(esc(sub))) +
           detailBox(tr('查看检查结果'), details) +
@@ -697,11 +738,11 @@ function scanResult(c) {
             ? registration
             : detailBox(tr('只登记目录，暂不导入'), registration))
         : details + registration),
-    plain(tr('重新选择'), ui.pick?.existing ? 'existing' : 'scan') +
+    plain(tr('重新选择'), ui.pick?.existing ? 'existing' : ui.pick?.quick ? 'quickPick' : 'scan') +
       (duplicate
         ? (duplicate.linked ? button(tr('重新定位'), 'relink', duplicate.id) : '') +
           (duplicate.sharedBytes ? button(tr('更改存放方式'), 'storage', duplicate.id) : '') +
-          hot(tr('使用已有游戏文件'), 'fromBase', duplicate.id)
+          hot(tr('使用已有游戏文件'), 'useBase', duplicate.id)
         : playable
           ? hot(tr('确认导入'), 'importBase')
           : button(tr('完成'), 'close')),
@@ -710,6 +751,10 @@ function scanResult(c) {
 }
 Object.assign(actions, {
   lib: library,
+  baseGames: id => existingGames(base(id)),
+  useBase: id => db.worlds.some(w => w.setup.baseId === id) || db.backups.some(p => p.setup.baseId === id)
+    ? existingGames(base(id)) : actions.fromBase(id),
+  relinkScan: id => run('relinkScan', { id }, b => existingGames(b)),
   spaceBackups: id => {
     ui.saveScope = world(id) ? 'world' : 'all'
     go('saves', world(id) ? id : ui.id)
@@ -769,7 +814,7 @@ Object.assign(actions, {
   importBase: () =>
     run('base', { linked: !!$('linked')?.checked }, b => {
       library('base')
-      if (standalone(b)) actions.fromBase(b.id)
+      if (standalone(b)) actions.useBase(b.id)
       else toast(tr('已保存可复用资源。请检查原游戏目录。'))
     }),
   verifyBase: id =>
@@ -928,23 +973,33 @@ Object.assign(actions, {
       run('clear')
     ),
   refresh: () => run('refresh'),
-  downloadAsk: (tag, after, back) => {
+  refreshPreview: () => run('refresh', { preview: true }),
+  downloadAsk: (tag, after, back) => run('inspectServer', { tag }, source => {
     const r = db.releases.find(x => x.tag === tag)
+    const done = typeof after === 'function' ? after : () => library('servers')
+    actions.offerLocalZip = () => importLocalServer(done)
+    if (db.preferences.localResourcesOnly && !source.local)
+      return popup(tr('本地服务'), hint(tr('已启用仅使用本地资源。请导入本地包，或在设置中关闭此选项。')),
+        cancel() + hot(tr('使用本地 ZIP'), 'offerLocalZip', '', 'folder'))
+    const invalid = source.kind === 'invalid'
     ask(
       tr('安装纯净版 ') + tag,
       group(
-        line(tr('发布方'), 'OpenFisherCommunity') +
+        line(tr('发布方'), source.local ? tr('使用本地服务包') : 'GitHub · OpenFisherCommunity') +
           line(tr('客户端'), esc(r.gameVersion)) +
-          line(tr('下载'), bytes(r.bytes))
+          line(tr('下载'), source.local ? '0 B' : bytes(r.bytes))
       ) +
-        detailBox(tr('校验信息'), hint(r.name) + hint('SHA-256: ' + r.sha256)) +
-        hint(tr('将安装到资料库，已创建的环境继续使用原版本。')),
-      tr('下载并安装'),
-      () => run('download', { tag }, typeof after === 'function' ? after : () => library('servers')),
+        (invalid ? note(tr('本地服务包校验失败。请选择匹配的原始 ZIP 或明确选择重新下载。'),'warning') : '') +
+        (source.received ? hint(tr('已接收 ') + bytes(source.received) + tr('，来源支持时可续传。')) : '') +
+        detailBox(tr('校验信息'), hint(source.resourceName || r.name) + hint('SHA-256: ' + (source.resourceHash || r.sha256))) +
+        hint(tr('将安装到资料库，已创建的环境继续使用原版本。')) +
+        (!source.local ? button(tr('使用本地 ZIP'), 'offerLocalZip', '', '', 'folder') : ''),
+      source.local ? tr('本地安装') : invalid ? tr('重新下载并安装') : tr('下载并安装'),
+      () => run('download', { tag, sha256: source.sha256, network: !source.local }, done),
       false,
       back
     )
-  },
+  }),
   importServer: () => importLocalServer(),
   autoFramework: () => run('autoFramework', {}, () => library('framework')),
   importFramework: () => importSupport(),

@@ -79,7 +79,7 @@ function preparationCards(game) {
       installed.length
         ? tr('已安装')
         : matchingRelease(version)
-          ? tr('创建时安装')
+          ? serverHint(matchingRelease(version))?.kind === 'candidate' ? tr('本地包待校验') : tr('已收录')
           : game
             ? tr('待匹配')
             : tr('等待游戏版本'),
@@ -127,13 +127,20 @@ function recentBackup() {
 function gettingStarted(game) {
   const backups = db.backups.length
   const restore = backups ? button(tr('从备份恢复 · ') + backups, 'allSaves', '', '', 'history') : ''
-  const create = hot(tr('开始新存档'), 'new', '', 'plus')
   if (db.worlds.length)
     return [
       tr('已归档　·　') + db.worlds.length + tr(' 个环境'),
       tr('上次的湖畔还在'),
       tr('取消归档即可找回原来的存档和设置，也可以另开新档。'),
       hot(tr('查看归档'), 'viewArchive', '', 'saves') + button(tr('开始新存档'), 'new', '', '', 'plus'),
+    ]
+  if (backups || model.entry?.canStartFresh === false)
+    return [
+      tr('存档与备份'),
+      tr('上次的湖畔还在'),
+      tr('请先查看已有进度。也可以保留原件，另开新档。'),
+      (restore || hot(tr('查看已有进度'), 'lib', 'external', 'history')) +
+        button(tr('开始新存档'), 'new', '', '', 'plus'),
     ]
   if (!game) {
     const bad = db.bases.find(standalone)
@@ -152,43 +159,51 @@ function gettingStarted(game) {
         hot(tr('重新选择游戏目录'), 'scan', '', 'folder'),
       ]
     return [
-      tr('首次准备　·　1 / 3'),
+      tr('纯净单机'),
       tr('先找到你的游戏'),
-      tr('选择包含 rf4_x64.exe 的文件夹。检查后可链接原目录节省空间，或复制到资料库。'),
-      hot(tr('选择游戏目录'), 'scan', '', 'folder') + (restore || button(tr('我有旧存档'), 'existing')),
+      tr('选择含 rf4_x64.exe 的文件夹或它的上级目录。Hub 会先检查本机文件。'),
+      (ui.pick?.quick && ui.pick.path
+        ? hot(tr('继续检查'), 'quickResume', '', 'refresh') + button(tr('重新选择'), 'quickPick')
+        : hot(tr('选择 RF4 目录'), 'quickPick', '', 'folder')) + button(tr('我有旧存档'), 'existing'),
     ]
   }
-  if (!serverChoices(game.version).length) {
-    const r = matchingRelease(game.version)
-    return [
-      tr('首次准备　·　2 / 3'),
-      tr('再准备一个本地服务'),
-      tr('单机游玩也需要它来运行游戏世界和保存进度。') +
-        (r ? tr('已匹配纯净版 ') + r.tag + '。' : tr('请检查社区版本，或导入匹配的完整包。')),
-      (r
-        ? hot(tr('下载并安装 · ') + bytes(r.bytes), 'downloadAsk', r.tag, 'download')
-        : hot(tr('查看版本'), 'lib', 'servers')) + button(tr('使用本地 ZIP'), 'importServer'),
-    ]
-  }
-  if (backups)
-    return [
-      tr('游玩准备完毕'),
-      tr('准备好，去湖边吧'),
-      tr('已匹配游戏和本地服务。可以从头开始，也可以找回之前的进度。'),
-      create + restore,
-    ]
   return [
-    tr('首次准备　·　3 / 3'),
-    tr('给你的湖畔起个名字'),
-    tr('已匹配') +
-      serverTitle(serverChoices(game.version)[0]) +
-      tr('。存档和设置各自保存，想用 MOD 时再选。'),
-    hot(tr('创建游戏环境'), 'new', '', 'plus'),
+    tr('纯净单机') + ' · RF4 ' + game.version,
+    tr('游戏文件已就绪'),
+    tr('确认本地服务后即可开始。可以稍后再改名、添加 MOD。'),
+    hot(tr('准备单机'), 'quickReview', game.id, 'play') +
+      button(tr('重新选择'), 'quickPick', '', '', 'folder') + button(tr('高级设置'), 'fromBase', game.id),
   ]
 }
 function homeWorld() {
-  return (live.worldId && world(live.worldId)) || active().find(w => w.id === ui.homeId) || latest()
+  return latest()
 }
+
+async function rememberWorld(id) {
+  if (job || savingPreferences || live.worldId || !world(id) || world(id).archived) return false
+  if (db.selectedWorldId === id) return true
+  const source = db
+  try {
+    savingPreferences = post('selectWorld', { id })
+    await savingPreferences
+    if (db !== source) return false
+    db.selectedWorldId = id
+    return true
+  } finally { savingPreferences = null }
+}
+
+function gameRows(rows) {
+  return rows.map(w => panel(esc(w.name) + '　' + status(w),
+    kinds[mode(w.setup)] + ' · ' + esc(pkg(w.setup.serverId)?.version || '') + ' · ' +
+    (w.lastRun ? time(w.lastRun) : tr('独立新档')),
+    button(tr('选中此游戏'), 'chooseWorld', w.id) + play(w))).join('')
+}
+actions.chooseWorld = async id => {
+  if (live.worldId) return actions.blocked(id)
+  if (await rememberWorld(id)) go('home', id)
+}
+actions.pickWorld = () => popup(tr('选择要继续的游戏'), gameRows(active()), cancel() +
+  plain(tr('开始新存档'), 'new', '', 'plus'), true)
 
 function carousel(w) {
   const items = active()
@@ -207,18 +222,17 @@ function carousel(w) {
   return (
     '<div class="carousel">' +
     step(-1, tr('上一个环境'), 'back') +
-    '<span>' +
+    '<button data-action="pickWorld" aria-label="' + tr('选择要继续的游戏') + '">' +
     (index + 1) +
     ' / ' +
     items.length +
-    '</span>' +
+    '</button>' +
     step(1, tr('下一个环境'), 'arrow') +
     '</div>'
   )
 }
-actions.showWorld = (id, el) => {
-  if (live.worldId || !world(id) || world(id).archived) return
-  ui.homeId = id
+actions.showWorld = async (id, el) => {
+  if (!await rememberWorld(id)) return
   draw()
   main
     .querySelector('.carousel [aria-label="' + el.getAttribute('aria-label') + '"]')
@@ -228,7 +242,7 @@ actions.worldConfig = id => go('world', id, 'config')
 
 function frequentActions() {
   const rows = [
-    ['new', 'pack', tr('新建环境'), tr('从纯净版或增强版开始')],
+    ['guide', 'pack', tr('新手与联机指引'), tr('作为房主') + ' · ' + tr('加入朋友')],
     ['browseMods', 'case', tr('探索 MOD'), tr('浏览社区与本地储备')],
     [
       'allSaves',
@@ -293,16 +307,22 @@ function launchPanel(coverClass, state, title, description, actions, pager = '')
   const custom = typeof freeLayout === 'function' && freeLayout('launch', elements)
   return custom || '<section class="hero ' + coverClass + '">' + Object.values(elements).join('') + '</section>'
 }
+function lanShortcuts(id = '') {
+  return button(tr('开启局域网'), 'confirmHost', id, '', 'server') +
+    button(tr('加入朋友'), 'joinLan', '', '', 'play')
+}
 function currentEnvironment(w, game) {
   if (!w) {
     const [state, title, sub, action] = gettingStarted(game)
     return launchPanel('intro lake0', icon(game && serverChoices(game.version).length ? 'check' : 'info') +
-      esc(state), title, esc(sub), action + button(tr('新手与联机指引'), 'guide', '', '', 'info'))
+      esc(state), title, esc(sub), action + button(tr('打开已有资料库'), 'switchRoot', 'existing', '', 'library') +
+        lanShortcuts())
   }
   const s = w.setup
   const { current, status } = controlsFor(w)
   const fault = status === 'fault'
   const retained = status === 'legacy'
+  const missingLogin = !live.busy && !fault && !retained && model.entry?.loginReady === false
   return launchPanel(cover(w.cover),
     icon(fault || retained ? 'info' : current ? 'power' : w.pinned ? 'pin' : 'history') +
     (fault
@@ -321,14 +341,16 @@ function currentEnvironment(w, game) {
       ? esc(w.problem || tr('游戏文件校验未通过，请先检查资料库中的文件。'))
       : retained
         ? tr('原进度已保留。请创建本地副本，再从 Hub 启动。')
+        : missingLogin ? tr('缺少登录组件。请核对安装包，原档已保留。')
         : kinds[mode(s)] +
+          ' · ' + esc(pkg(s.serverId)?.version || '') +
           '　·　' +
           counts(s) +
           tr(' 个 MOD　·　') +
           (model.saveIds.includes(w.id) ? tr('独立存档') : tr('独立新档'))),
     play(w) +
     runningActions(w) +
-    (!live.busy ? button(tr('局域网联机'), 'guide', w.id, '', 'server') :
+    (!live.busy ? lanShortcuts(w.id) :
       current && live.ready && live.lan ? button(tr('局域网邀请'), 'invitations', w.id, '', 'copy') : '') +
     (fault || retained ? openWorld(w.id) : button(tr('环境配置'), 'worldConfig', w.id, '', 'prefs')),
     carousel(w))
@@ -342,11 +364,11 @@ const homeComponents = {
   'home.currentEnvironment': ({ w, game }) => currentEnvironment(w, game),
   'home.shortcuts': ({ w, game }) => w ? frequentActions() : preparationCards(game),
   'home.recentActivity': ({ w }) => w ? recentActivity() :
-      (recentBackup() ||
+        (recentBackup() ||
         '<div class="note importHint">' +
           icon('info') +
           ('<span>' + tr('已有游戏环境或好友分享的搭配方案？') + '</span>') +
           plain(tr('更多导入方式'), 'welcome', '', 'arrow') +
-          '</div>'),
+          '</div>') + plain(tr('新手与联机指引'), 'guide', '', 'info'),
 }
 pages.home = () => renderHome(homeComponents, { w: homeWorld(), game: preferredBase() })

@@ -3,11 +3,22 @@ namespace Rf4Hub;
 
 public sealed partial class Vault
 {
+    public void SelectWorld(string id)
+    {
+        var world = State.World(id);
+        Require(!world.Archived, "请先取消归档。");
+        if (State.SelectedWorldId == id) return;
+        var prior = State.SelectedWorldId;
+        State.SelectedWorldId = id;
+        try { Commit(); }
+        catch { State.SelectedWorldId = prior; throw; }
+    }
+
     public World Create(string name, int cover, Setup setup, Work work, string? cloneSave = null, string? restore = null, string? external = null) =>
         CreateCore(name, cover, setup, work, cloneSave, restore, external);
 
     private World CreateCore(string name, int cover, Setup setup, Work work, string? cloneSave = null,
-        string? restore = null, string? external = null, Action<string>? stagedProgress = null)
+        string? restore = null, string? external = null, Action<string>? stagedProgress = null, string? firstPlayRequest = null)
     {
         name = Unique(name);
         var plan = CheckPlan(setup);
@@ -39,13 +50,17 @@ public sealed partial class Vault
         stagedProgress?.Invoke(data);
         UnpackBindings(data, stage.Path, setup);
         var size = Disk.Files(stage.Path).Sum(path => new FileInfo(path).Length) - (State.Schema == 1 ? shared : 0);
-        var world = new World(id, name, Math.Clamp(cover, 0, 6), setup, Now(), Shared: shared, Private: size);
+        var world = new World(id, name, Math.Clamp(cover, 0, 6), setup, Now(), Shared: shared, Private: size,
+            FirstPlayRequest:firstPlayRequest);
         work.Token.ThrowIfCancellationRequested();
         Directory.Move(stage.Path, target);
         State.Worlds.Add(world);
+        var previous = State.SelectedWorldId;
+        State.SelectedWorldId = id;
         try { Commit(stagedProgress != null ? "整服迁移到新副本" : !string.IsNullOrEmpty(restore) ? "恢复为新环境" : "创建环境", name, id); }
         catch
         {
+            State.SelectedWorldId = previous;
             State.Worlds.Remove(world);
             Directory.Move(target, stage.Path);
             throw;
@@ -173,6 +188,7 @@ public sealed partial class Vault
                     };
         }
         State.Worlds[State.Worlds.IndexOf(w)] = item;
+        if (archived && State.SelectedWorldId == id) State.SelectedWorldId = null;
         Commit("更新环境信息", item.Name, id);
         return item;
     }

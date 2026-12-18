@@ -78,6 +78,14 @@ internal sealed partial class HubForm
                 Result(true);
                 return;
             }
+            bool localResources = vault.State.Preferences.LocalResourcesOnly;
+            if (action == "settings" && Read<Preferences>("prefs").LocalResourcesOnly && !localResources)
+            {
+                Require(!checkingUpdate && backgroundStop == null, "请先等待当前任务完成。");
+                Require(!vault.Runtime().Busy, "请先关闭当前环境、游戏或登录窗口。");
+            }
+            if (localResources && (action is "hubUpdates" or "hubBackground" || action == "installHub" && Text("path") == ""))
+                throw new HubError("已启用仅使用本地资源。请导入本地包，或在设置中关闭此选项。");
             if (action == "hubUpdates")
             {
                 bool manual = Flag("manual");
@@ -219,19 +227,21 @@ internal sealed partial class HubForm
                         "ss" => "https://github.com/OpenFisherCommunity/rf4_server_simulator/releases",
                         _ => throw new HubError("未知入口。")
                     };
+                    Require(!localResources || !Vault.ValidRepo(target), "已启用仅使用本地资源。请导入本地包，或在设置中关闭此选项。");
                     Require(Vault.ValidRepo(target) || Directory.Exists(target) || File.Exists(target), "该目录还未生成。");
                     Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
                     Result(true);
                     return;
                 case "switchRoot":
+                    bool existingOnly = Flag("existingOnly");
                     var path = Flag("beside") ? Program.DefaultRoot : Chosen(Text("path"));
-                    if (!Flag("beside") && !Program.BesideHub(path) && !File.Exists(Path.Combine(path, ".hub")))
+                    if (!existingOnly && !Flag("beside") && !Program.BesideHub(path) && !File.Exists(Path.Combine(path, ".hub")))
                         path = Path.Combine(path, "RF4 Hub Library");
                     if (!CI.Equals(vault.Root, path))
                     {
                         Require(vault.Runtime().WorldId == null, "请先关闭当前资料库中的游戏及服务。");
                         Require(!Disk.Inside(vault.Root, path) && !Disk.Inside(path, vault.Root), "新旧资料库不能相互嵌套。");
-                        var replacement = new Vault(path);
+                        var replacement = new Vault(path, existingOnly);
                         try
                         {
                             Program.SaveLocation(replacement.Root);

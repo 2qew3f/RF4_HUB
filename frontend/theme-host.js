@@ -90,7 +90,7 @@ const ThemeHost=(()=>{
         if(!['client','server'].includes(a.side) || !model.ofcm.builds?.some(r=>r.commit===a.revision)) return false
         return actions.prepareRevision(a.side,a.revision)
       case 'refreshMods': return confirm(tr('刷新名录'),tr('探索社区'),actions.refreshCommunity)
-      case 'add': return actions.scan()
+      case 'add': return model.entry?.canStartFresh && actions.quickPick ? actions.quickPick() : actions.scan()
       case 'existing': return actions.existing()
       case 'measure': return actions.measure()
       case 'previewTheme':
@@ -286,7 +286,16 @@ const ThemeHost=(()=>{
       try {
         if(method==='navigate' && !blocked()) {
           if(!s.preview && !s.design.screens.includes(args.page) && now-s.click>1200) accepted=false
-          else accepted=navigate(args.page,args.id)
+          else {
+            const gesture = now-s.click<=1200 && !s.preview && !offline() && args.page==='home' &&
+              validId(args.id) && !!args.id && s.design.screens.includes('home') &&
+              s.view.worlds.some(w=>w.id===args.id && !w.archived)
+            if (gesture) {
+              s.click=-Infinity
+              await rememberWorld(args.id)
+            }
+            accepted=navigate(args.page,args.id)
+          }
         } else if(canChange(s) && now-s.click<=1200 && !s.busy) {
           s.click=-Infinity
           s.busy=true
@@ -398,6 +407,11 @@ const ThemeHost=(()=>{
       item('主题与外观','prefs',()=>nativePage('appearance'))
     } else item('主题与外观','prefs',()=>go('prefs','','appearance'))
     item('Hub 更新','refresh',()=>design.api===4 ? nativePage('help') : go('prefs','','help'))
+    if(!offline()) {
+      item('开启局域网','server',()=>actions.confirmHost())
+      item('加入朋友','server',()=>actions.joinLan())
+      item('打开已有资料库','library',()=>actions.switchRoot('existing').catch(errorBox))
+    }
     const identity=document.createElement('span')
     identity.innerHTML='<b>RF4 Hub</b>'+esc(design.source.name)
     const update=document.createElement('strong')
@@ -465,6 +479,10 @@ const ThemeHost=(()=>{
   })
   const refresh=()=>{if(current?.view && db) publish(current)}
   dlg.addEventListener('close',refresh)
-  return {sync,switchStock,navigate,follow,saving,reset,retry,refresh,healthy:d=>valid.has(d),
+  function resetLibrary() {
+    suspended=null
+    dispose()
+  }
+  return {sync,switchStock,navigate,follow,saving,reset,resetLibrary,retry,refresh,healthy:d=>valid.has(d),
     get page(){return current?.page},get rendered(){return current?.rendered},get ready(){return current?.ready===true}}
 })()

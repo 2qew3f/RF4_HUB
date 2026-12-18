@@ -5,6 +5,8 @@ namespace Rf4Hub;
 public sealed class HubSession(Vault vault, Func<string, string> Chosen, string? version, bool portable, string beside)
 {
     private ScanResult? lastScan;
+    private ServerSource? serverCheck;
+    private FirstPlayPlan? firstPlay;
     private (Vault Vault,string Id,ChangeSet Plan)? preview;
     private (Vault Vault, TransferRequest Request, string Stamp)? transferPreview;
     public object Model(bool withThemes = true)
@@ -38,6 +40,8 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
                 name = "RF4 Hub",
                 managesServices = true,
                 managesLogin = true,
+                loginReady = UnifiedEntry.LoginReady(),
+                canStartFresh = vault.CanStartFresh,
                 onlineModes = new[] { "local", "lan" },
                 compatibility = "RF4 Hub Compatibility",
             },
@@ -48,6 +52,7 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
             modDrift = db.Worlds.Where(vault.HasModDrift).Select(w => w.Id).ToArray(),
             diagnostics = db.Worlds.ToDictionary(w => w.Id, w => vault.Diagnostics(w.Id)),
             downloadSize = vault.DownloadSize(),
+            serverSources = db.Releases.Select(r => vault.CheckServer(r)).ToArray(),
             partials = db.Releases.Select(r => new { r.Tag, r.Bytes, received = vault.PartialSize(r) }).Where(x => x.received > 0).ToArray(),
             version
         };
@@ -55,6 +60,7 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
 
     public async Task<object?> Execute(string action, JsonElement a, Work work)
     {
+        if (vault.State.Preferences.LocalResourcesOnly) work = work.RestrictResources();
         string Text(string key, string def = "") => a.TryGetProperty(key, out var x) ? x.GetString() ?? def : def;
         bool Flag(string key) => a.TryGetProperty(key, out var x) && x.GetBoolean();
         T Read<T>(string key) => a.GetProperty(key).Deserialize<T>(Disk.Json) ?? throw new HubError("请求信息不完整。");
@@ -67,12 +73,16 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
             if (preview is not {} p || p.Vault!=vault || p.Id!=id ||
                 JsonSerializer.Serialize(p.Plan.Proposed,Disk.Json)!=JsonSerializer.Serialize(setup,Disk.Json))
                 throw new HubError("选择已变化，请重新预览。");
-            return await vault.Provision(p.Plan,id,work);
+            preview = null;
+            return await vault.Provision(p.Plan,id,Flag("network") && p.Plan.RequiresNetwork ? work : work.LocalOnly());
         }
         switch (action)
         {
             case "state":
                 return Model(!Flag("themesLoaded"));
+            case "selectWorld":
+                vault.SelectWorld(id);
+                break;
             case "reviewMods":
                 return vault.ReviewMods(id, work);
             case "reconcileMods":
@@ -80,9 +90,23 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
             case "controller":
                 return await vault.Controller(id, work.Token);
             case "scan":
+                firstPlay = null;
                 lastScan = null;
-                return lastScan = vault.Scan(optional("path") ?? "", Flag("backup"), optional("manifest"), work, optional("server"));
+                var folder = optional("path") ?? "";
+                if (Flag("quick")) folder = Vault.GameFolder(folder);
+                return lastScan = vault.Scan(folder, Flag("backup"), optional("manifest"), work, optional("server"));
+            case "firstPlayPlan":
+                firstPlay = null;
+                return firstPlay = vault.ReviewFirstPlay(id, lastScan, work.LocalOnly());
+            case "firstPlay":
+                if (firstPlay is not {} accepted || accepted.Token != Text("token"))
+                    throw new HubError("选择已变化，请重新预览。");
+                UnifiedEntry.CheckLogin();
+                Require(!vault.Runtime().Busy, "请先关闭当前环境、游戏或登录窗口。");
+                return await vault.PrepareFirstPlay(accepted, Text("name", "我的单机"), Flag("linked"),
+                    Flag("network") && accepted.Server?.Local == false ? work : work.LocalOnly());
             case "rescan":
+                firstPlay = null;
                 var from = vault.State.Externals.Single(x => x.Id == id).Check;
                 lastScan = null;
                 return lastScan = vault.Scan(from.Directory, from.WithBackup, from.Depot, work, from.RootServer);
@@ -94,6 +118,10 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
                 return vault.ChangeStorage(id, Flag("linked"), optional("path"), work);
             case "relink":
                 return vault.Relink(id, Chosen(Text("path")), work);
+            case "relinkScan":
+                var scan = lastScan ?? throw new HubError("请先检查目录。");
+                Require(scan.Verdict == "package" && scan.Build == vault.State.Base(id).Build, "请重新检查目录。");
+                return vault.Relink(id, scan.Directory, work);
             case "forget":
                 vault.Forget(id);
                 break;
@@ -102,15 +130,23 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
             case "optimize":
                 return vault.Optimize(id, work);
             case "refresh":
-                return await vault.Releases(work);
+                return await vault.Releases(work, Flag("preview"));
             case "modAssets":
                 return await vault.FindModAssets(id, work);
             case "acquireMod":
                 return await vault.AcquireMod(id, Read<Vault.ModAsset>("asset"), work);
             case "community":
                 return await vault.RefreshCommunity(work);
+            case "inspectServer":
+                serverCheck = null;
+                var release = vault.State.Releases.Single(r => r.Tag == Text("tag"));
+                return serverCheck = vault.CheckServer(release, work.LocalOnly());
             case "download":
-                return await vault.Download(Text("tag"), work);
+                if (serverCheck is not {} checkedServer || checkedServer.Tag != Text("tag") ||
+                    checkedServer.Sha256 != Text("sha256")) throw new HubError("服务版本已变化，请重新检查。");
+                if (checkedServer.Kind == "invalid" && Flag("network"))
+                    checkedServer = checkedServer with { Kind = "missing" };
+                return await vault.InstallServer(checkedServer, Flag("network") ? work : work.LocalOnly());
             case "server":
                 return vault.ImportServer(Chosen(Text("path")), work);
             case "autoFramework":
@@ -171,12 +207,15 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
             case "lanInvitations":
                 return vault.LanInvitations(id);
             case "hostLan":
+                vault.SelectWorld(id);
                 return vault.StartEnvironment(id, work, false, hostLan: true);
             case "login":
+                vault.SelectWorld(id);
                 return vault.Login(id, work);
             case "stop":
                 return vault.StopEnvironment(id, work);
             case "start":
+                vault.SelectWorld(id);
                 return vault.Start(id, work);
             case "repair":
                 return vault.Repair(id, work);

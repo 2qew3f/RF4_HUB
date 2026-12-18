@@ -30,6 +30,7 @@ public sealed partial class Vault
         var root = WorldPath(id);
         State.Pending.RemoveAll(x => x.WorldId == id);
         State.Worlds.Remove(w);
+        if (State.SelectedWorldId == id) State.SelectedWorldId = null;
         State.Snapshots.RemoveAll(s => s.WorldId == id);
         Commit("移除环境", w.Name + " · 保留存档备份");
         Disk.Remove(Root, root);
@@ -82,6 +83,8 @@ public sealed partial class Vault
         Require(prefs.LocalTheme == "" || ids.Contains(prefs.LocalTheme), "未知主题。");
         ThemeBundle.CheckPreferences(prefs);
         var previous = State.Preferences;
+        if (prefs.LocalResourcesOnly)
+            prefs = prefs with { CheckUpdates = false, InstallUpdates = false };
         State.Preferences = prefs with { ThemeSelected = true };
         try { Commit(); }
         catch { State.Preferences = previous; throw; }
@@ -94,6 +97,7 @@ public sealed partial class Vault
             if (GetExtension(file) is ".zip" or ".part")
                 File.Delete(file);
         }
+        State.ModReceipts.Clear();
         Commit("清理下载缓存", "已安装内容仍然可用");
     }
 }

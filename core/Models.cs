@@ -28,7 +28,7 @@ public record Setup(string BaseId, string ServerId, string FrameworkId, string R
 }
 public record World(string Id, string Name, int Cover, Setup Setup, string Created,
     string? LastRun = null, bool Pinned = false, bool Archived = false, long Shared = 0, long Private = 0,
-    string? LastCheck = null, string? Problem = null);
+    string? LastCheck = null, string? Problem = null, string? FirstPlayRequest = null);
 public record Snapshot(string Id, string WorldId, string Name, Setup Setup, string Created, string Reason,
     string SaveStamp);
 public record SavePoint(string Id, string WorldId, string Name, Setup Setup, string Created, string Digest, long Bytes, int Count);
@@ -42,18 +42,29 @@ public record Preferences(string Theme = "morning", bool ReducedMotion = false, 
     bool CheckUpdates = false, int KeepBackups = 0, bool ThemeSelected = false, string Language = "", string Layout = "classic",
     JsonElement[]? LocalThemes = null, string LocalTheme = "", bool ThemeLayout = false,
     string FreeTheme = "", FreeDesign[]? FreeThemes = null,
-    string[]? FreeFavorites = null, bool FreeList = false, bool InstallUpdates = false);
+    string[]? FreeFavorites = null, bool FreeList = false, bool InstallUpdates = false, bool LocalResourcesOnly = false);
 public record CommunityMod(string Id, string Name, string Author, string Repo, string Version, string ApiVersion,
     string[] Sides, string[] Categories, string Description);
 public record ChangeSet(Setup Proposed, List<string> Client, List<string> Server, List<string> Notices,
     List<string> Blocks, long Additional, long Temporary, bool SaveRisk, List<InstallStep>? Steps = null,
-    List<string>? LoadOrder = null, List<string>? AddedDependencies = null);
+    List<string>? LoadOrder = null, List<string>? AddedDependencies = null, string? MissingMod = null)
+{
+    public bool RequiresNetwork => Steps?.Any(x => x.Bytes > 0 || x.BuildOnline) == true;
+}
 public record LiveState(string? WorldId, string Status, bool Busy, string[] Active, int[] Conflicts, string? Panel, bool Ready = false,
     DateTime? GameSince = null, bool Launching = false, bool ExclusiveGame = true, bool Lan = false);
 public record ProgressUpdate(string Stage, long Done = 0, long Total = 0, string? Item = null);
-public sealed class Work(Action<ProgressUpdate>? onProgress = null, CancellationToken token = default)
+public sealed class Work(Action<ProgressUpdate>? onProgress = null, CancellationToken token = default, bool internet = true, bool restricted = false)
 {
     public CancellationToken Token => token;
+    internal Work LocalOnly() => internet ? new(onProgress, token, false, restricted) : this;
+    internal Work RestrictResources() => new(onProgress, token, false, true);
+    internal void RequireInternet()
+    {
+        token.ThrowIfCancellationRequested();
+        Require(!restricted, "已启用仅使用本地资源。请导入本地包，或在设置中关闭此选项。");
+        Require(internet, "本地材料已变化或不完整，请重新检查后确认联网。");
+    }
     private long last;
     public void Report(string stage, long done = 0, long total = 0, string? item = null)
     {
@@ -81,6 +92,8 @@ public sealed class Library
     public List<External> Externals { get; init; } = [];
     public List<Package> Packages { get; init; } = [];
     public List<World> Worlds { get; init; } = [];
+    // Per library, independent of the running process, pin order and successful gameplay.
+    public string? SelectedWorldId { get; set; }
     public List<Snapshot> Snapshots { get; init; } = [];
     public List<SavePoint> Backups { get; init; } = [];
     public List<PendingChange> Pending { get; init; } = [];
@@ -90,6 +103,7 @@ public sealed class Library
     public string? RevisionsChecked { get; set; }
     public string? OfcmChecked { get; set; }
     public List<CommunityMod> Community { get; init; } = [];
+    public List<Vault.ModReceipt> ModReceipts { get; init; } = [];
     public Preferences Preferences { get; set; } = new();
     public string? CheckedAt
     {

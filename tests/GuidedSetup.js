@@ -1,6 +1,6 @@
 // Only the read-only dependency query uses the bridge; all saves remain simulated.
 ;(async () => {
-  const original = { ofcm:model.ofcm, controls: model.controls, db, live, draft, diagnostics: model.diagnostics, ui: { ...ui } }
+  const original = { post, model, ofcm:model.ofcm, controls: model.controls, db, live, draft, diagnostics: model.diagnostics, ui: { ...ui } }
   const expect = (ok, label) => {
     if (!ok) throw Error(label)
   }
@@ -24,6 +24,21 @@
     expect(dlg.open && $('lanInvite') && dlg.querySelector('[data-action=openGuest]'), 'Invitation form opens without starting services')
     dlg.close()
     expect($('hubStatus') && main.querySelector('[data-action=autoHub]').getAttribute('aria-checked') === 'false', 'Update checks opt in')
+    const initialPrefs = db.preferences
+    const initialPost = post
+    try {
+      const calls = []
+      post = async (action,args) => { calls.push(action); return null }
+      db.preferences = { ...initialPrefs, checkUpdates:true, installUpdates:true }
+      await actions.localResourcesOnly()
+      await checkHub(true)
+      await actions.autoInstall()
+      expect(db.preferences.localResourcesOnly && !db.preferences.checkUpdates && !db.preferences.installUpdates &&
+        main.querySelector('[data-action=checkHub]').disabled && calls.join(',') === 'settings',
+        'Local-only preference stops manual and automatic Hub lookups')
+      await actions.localResourcesOnly()
+      expect(!db.preferences.checkUpdates && !db.preferences.installUpdates, 'Leaving local mode does not opt into updates')
+    } finally { db.preferences = initialPrefs; post = initialPost }
     try {
       hubRelease = {status:'available',latest:'0.4.10'}
       refreshUpdateStatus()
@@ -39,6 +54,8 @@
     } finally { hubRelease = null }
     go('home', '')
     expect(main.querySelector('.hero .hot').dataset.action === 'scan', 'Legacy records need a rescan')
+    expect(main.querySelector('.hero [data-action=confirmHost]') && main.querySelector('.hero [data-action=joinLan]') &&
+      main.querySelector('.hero [data-action=switchRoot][data-value=existing]'), 'Guest and old library on empty home')
     const scan = {
       version,
       verdict: 'package',
@@ -59,6 +76,56 @@
       'Explain disabled links'
     )
     dlg.close()
+    const beforeQuick = { model, db, live, post }
+    try {
+      db = { ...db, bases: [], worlds: [], backups: [], packages: [] }
+      model = { ...model, db, current: live, controls: {}, entry: { ...model.entry, canStartFresh:true, loginReady:true } }
+      go('home', '')
+      expect(main.querySelector('.hero .hot')?.dataset.action === 'quickPick', 'Empty home opens the native picker directly')
+      const plan = { token:'review', version, loginReady:true, scan, privateBytes:1000, serviceBytes:2000,
+        server:{ kind:'cache', tag:'v1', local:true, bytes:47358 } }
+      showFirstPlay({ ...plan, loginReady:false })
+      expect(dlg.textContent.includes('join.exe') && dlg.querySelector('[data-action=quickRetry]') &&
+        !dlg.querySelector('[data-action=quickStart],[data-action=quickOnline],#linked'), 'Login is required before expensive preparation')
+      showFirstPlay({ ...plan, server:{...plan.server,kind:'partial',local:false,received:20} })
+      expect(dlg.querySelector('[data-action=quickOnline]') && dlg.querySelector('[data-action=quickZip]') &&
+        !dlg.querySelector('[data-action=quickStart]') && dlg.textContent.includes('GitHub'), 'Missing package offers explicit network or local file')
+      showFirstPlay({ ...plan, server:{...plan.server, kind:'invalid',local:false} })
+      expect(!dlg.querySelector('[data-action=quickOnline],[data-action=quickStart]') &&
+        dlg.querySelector('[data-action=quickZip]'), 'A damaged package cannot fall through to online play')
+      const calls = []
+      post = async (action, args) => {
+        if (action === 'state') return model
+        calls.push(action)
+        if (action === 'pick') return scan.directory
+        if (action === 'scan' && args.quick && args.path === scan.directory) return scan
+        if (action === 'firstPlayPlan') return { ...plan }
+        if (action === 'firstPlay' && args.token === plan.token && !args.network && !args.linked) {
+          const solo = { id:'solo', name:args.name, setup:{baseId:'local',serverId:'stock',mods:[]}, cover:3, created:'2026-01-01' }
+          db.bases.push(game)
+          db.packages.push({id:'stock',kind:'server',gameVersion:version,version:'v1'})
+          db.worlds.push(solo)
+          model.controls.solo = { status:'idle', primary:'start' }
+          return solo
+        }
+        if (action === 'start' && args.id === 'solo') return { status:'joining' }
+        throw Error('Unexpected quick start command ' + action)
+      }
+      await actions.quickPick()
+      expect(dlg.querySelector('[data-action=quickStart]') && !dlg.querySelector('#envName') &&
+        $('linked').checked && dlg.textContent.includes('0 B') && dlg.textContent.includes(scan.directory), 'First confirmation includes folder, storage and transfer')
+      $('managed').click()
+      await Promise.all([actions.quickStart(),actions.quickStart()])
+      expect(calls.join(',') === 'pick,scan,firstPlayPlan,firstPlay,start' && db.worlds.length === 1 &&
+        db.worlds[0].name === '我的单机' && !job, 'Two actions prepare and start exactly one local game')
+    } finally {
+      model = beforeQuick.model
+      db = beforeQuick.db
+      live = beforeQuick.live
+      post = beforeQuick.post
+      ui.pick = ui.quick = null
+      go('home', '')
+    }
     db.bases.push(game)
     const stock = { id: 'stock', gameVersion: version, kind: 'server', version: model.ofcm.stock }
     const mod = {
@@ -80,6 +147,28 @@
     ]
     model.ofcm = {...model.ofcm,compatibleBuilds:['enhanced']}
     const installed = db.packages
+    const localRows = installRows([{key:'@stock:v0.1.13', bytes:0, action:'从缓存安装', label:'stock', stock:{local:true}}])
+    expect(localRows.includes('下载 0 B') && !localRows.includes('draftServer'), 'Verified local service shows zero download')
+    const partialRows = installRows([{key:'@stock:v0.1.13', bytes:100, action:'尝试续传', label:'stock', stock:{local:false,received:23}}])
+    expect(partialRows.includes('draftServer') && !partialRows.includes('下载 0 B'), 'Incomplete service offers local import')
+    expect(!installRows([{key:'@enhanced',bytes:0,label:'source',buildOnline:true}]).includes('下载 0 B'),
+      'Online build never advertises zero transfer')
+    db.community = [{id:'demo.remote',name:'Remote',version:'1.0',repo:'https://github.com/example/mod',
+      sides:['client'],apiVersion:model.ofcm.api,author:'Example',description:'Example'}]
+    renderPreview({}, {missingMod:'demo.remote'})
+    expect(dlg.querySelector('[data-action=importListing]') && dlg.querySelector('[data-action=findAssets]') &&
+      !dlg.querySelector('[data-action=commitDraft]'), 'Missing manifest offers local or explicit online lookup')
+    dlg.close()
+    db.community = []
+    db.packages = []
+    const previewTag = 'preview-20261218T103000Z-abcdef0'
+    db.releases = [{ gameVersion: version, tag: previewTag, bytes: 100 }]
+    db.packages = [{ gameVersion: version, kind: 'server', id: 'testpreview', version: previewTag }]
+    expect(!matchingRelease(version) && !suggest(game).serverId, 'Preview-only catalog never defaults to a test build')
+    db.releases.push({ gameVersion: version, tag: model.ofcm.stock, bytes: 100 })
+    expect(matchingRelease(version).tag === model.ofcm.stock && suggest(game).serverId === '@stock:' + model.ofcm.stock,
+      'Stable offer beats an installed preview')
+    expect(serverPage().includes('refreshPreview') && serverPage().includes('fromServer'), 'Preview is available by explicit action')
     db.packages = []
     db.releases = [{ gameVersion: version, tag: model.ofcm.stock, bytes: 100 }]
     actions.new()
@@ -162,6 +251,56 @@
     db.worlds = [{ ...ok, id: '1', pinned: true, problem: 'Files changed' }, ok]
     draw()
     expect(main.querySelector('.hero .hot').dataset.value === ok.id, 'Prefer playable to broken pinned world')
+    expect(main.querySelector('.hero [data-action=confirmHost]') && main.querySelector('.hero [data-action=joinLan]') && main.querySelector('.hero [data-action=confirmHost]'),
+      'Home provides both LAN actions after setup')
+    const extra = { ...ok, id:'3', name:'Second', lastRun:'2026-05-01' }
+    model.controls[3] = { status:'idle', primary:'start' }
+    db.worlds.push(extra)
+    actions.confirmHost(ok.id)
+    expect($('lanGame').value === ok.id && $('lanGame').options.length === 2 &&
+      !dlg.querySelector('[data-action=prepareLan]'), 'Prefer current playable save and exclude broken worlds')
+    $('lanGame').value = extra.id
+    $('lanGame').onchange()
+    expect(dlg.querySelector('[data-action=hostLan]').dataset.value === extra.id, 'Share only the selected save')
+    dlg.close()
+    extra.setup = { ...setup, serverId:'enhanced' }
+    actions.confirmHost(extra.id)
+    expect($('lanGame').value === ok.id && $('lanGame').options.length === 1, 'Enhanced selection reuses another vanilla save')
+    dlg.close()
+    ok.archived = true
+    actions.confirmHost(extra.id)
+    expect(dlg.querySelector('[data-action=prepareLan]') && !dlg.querySelector('[data-action=hostLan]') &&
+      extra.setup.serverId === 'enhanced' && db.worlds.length === 3, 'Offer separate save without modifying enhanced or archived games')
+    dlg.close()
+    ok.archived = false
+    live.busy = true
+    actions.confirmHost(ok.id)
+    expect(!dlg.querySelector('[data-action=hostLan]') && !dlg.querySelector('[data-action=prepareLan]'), 'Busy host cannot switch or create')
+    dlg.close()
+    live.busy = false
+    db.worlds.pop()
+    db.community = [{id:'sample',name:'Sample',version:'1',repo:'https://github.com/example/mod',
+      sides:['client'],apiVersion:model.ofcm.api,author:'Example',description:'Example'}]
+    showListing('sample')
+    expect(dlg.querySelector('[data-action=installListing]'), 'Community MOD can target the current game')
+    dlg.close()
+    db.community = []
+    Object.assign(game,{source:'X:/Game', build:'qa'})
+    ui.pick = {}
+    scanResult(scan)
+    expect(dlg.querySelectorAll('[data-action=chooseWorld]').length===2 &&
+      !dlg.querySelector('#envName'), 'Rescan lists separate games on the exact base')
+    dlg.close()
+    db.worlds[0].archived = true
+    scanResult(scan)
+    expect(dlg.querySelector('[data-action=start]')?.dataset.value===ok.id &&
+      dlg.querySelector('[data-action=viewArchive]'), 'One live choice opens the right game and preserves archived saves')
+    dlg.close()
+    db.worlds[0].archived = false
+    db.worlds[0].problem = ''
+    ok.lastRun = '2026-02-03'
+    expect(latest()===ok, 'Most recently played wins over a pin')
+    db.worlds[0].problem = 'Files changed'
     actions.guide(ok.id)
     expect(main.querySelector('[data-action=confirmHost]')?.dataset.value === ok.id, 'Host a clean environment')
     actions.confirmHost(ok.id)
@@ -207,7 +346,18 @@
     }
     draw()
     const next = main.querySelector('.carousel button:last-child')
-    actions.showWorld('1', next)
+    let selected
+    post = async (action,args) => {
+      if(action!=='selectWorld')throw Error('Unexpected request '+action)
+      selected = args.id
+      return true
+    }
+    await actions.showWorld('1', next)
+    post = original.post
+    go('worlds')
+    go('home')
+    expect(selected==='1' && latest().id==='1' && themeState('home','').selected==='1',
+      'Selection survives navigation and reaches theme data')
     expect(main.querySelector('.hero .hot').dataset.action === 'diagnose', 'Carousel respects broken worlds')
     model.controls[2] = { status: 'ready', primary: 'login', current: true }
     live = { ...live, worldId: ok.id, ready: true, busy: true, status: 'service' }
@@ -268,6 +418,8 @@
   } catch (e) {
     return String(e.stack||e)
   } finally {
+    post = original.post
+    model = original.model
     dlg.close()
     clearTimeout(messageTimer)
     $('toast').textContent = ''

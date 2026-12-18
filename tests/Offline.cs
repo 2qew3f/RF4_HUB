@@ -204,6 +204,33 @@ internal sealed partial class Offline
             Expect(ListenerOwners.Read().Contains(socket) && !ListenerOwners.Read(true).Contains(socket),
                 "loopback owner is not LAN");
         }
+        var pinWorld=Combine(temp,"certificate-migration");
+        string Certificate(string subfolder)
+        {
+            var folder=Combine(pinWorld,subfolder,"certs");
+            Directory.CreateDirectory(folder);
+            using var key=System.Security.Cryptography.ECDsa.Create();
+            var request=new System.Security.Cryptography.X509Certificates.CertificateRequest(
+                "CN=localhost",key,System.Security.Cryptography.HashAlgorithmName.SHA256);
+            using var leaf=request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1),DateTimeOffset.UtcNow.AddDays(1));
+            var path=Combine(folder,"server.crt");
+            File.WriteAllText(path,leaf.ExportCertificatePem());
+            return path;
+        }
+        var originalCert=Certificate("server");
+        var loader=Disk.Child(pinWorld,Configuration.OfcmCfg);
+        Configuration.Client(loader,originalCert,true,true);
+        var oldSettings=File.ReadAllText(loader);
+        var managedCert=Certificate("hub-runtime/room");
+        Configuration.BindClientIdentity(pinWorld);
+        var activeSettings=File.ReadAllText(loader);
+        Configuration.BindClientIdentity(pinWorld);
+        Expect(activeSettings!=oldSettings,"OFCM follows managed certificate");
+        Expect(activeSettings==File.ReadAllText(loader),"OFCM certificate migration is idempotent");
+        Expect(CI.Equals(GetFullPath(Configuration.ActiveCertificate(pinWorld)),GetFullPath(managedCert)),
+            "managed certificate path");
+        File.WriteAllText(loader,activeSettings.Replace("ServerCertificateSha256 = ","ServerCertificateSha256 = invalid"));
+        Fails(()=>Configuration.BindClientIdentity(pinWorld),"never replace unknown certificate pin");
         var pin = Vault.Fallback;
         var identity = new OfcmInventory.Compatibility(1,pin.Commit,pin.Simulator,pin.Stock);
         identity.Validate(pin);

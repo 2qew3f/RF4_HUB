@@ -584,6 +584,15 @@ Object.assign(actions, {
   folder: id => post('open', { kind: 'world', id }),
 })
 const pick = kind => post('pick', { kind })
+// A close event can arrive after a new dialog has already opened.
+dlg.addEventListener('close', () => {
+  if (dlg.open) return
+  delete actions.copyRoom
+  delete actions.checkInvite
+  delete actions.accept
+  delete actions.askBack
+  for (const input of dlg.querySelectorAll('#lanInvite, #roomPassword')) input.value = ''
+})
 wait.addEventListener('cancel', e => {
   e.preventDefault()
   actions.cancel()
@@ -613,7 +622,6 @@ async function roomPanel(id, action = 'roomStatus', fields = {}) {
     let state = await post(action, { id, ...fields })
     if (state.invitation) {
       const invitation = state.invitation
-      dlg.addEventListener('close', () => { delete actions.copyRoom }, { once:true })
       actions.copyRoom = async () => {
         await post('copyFeedback', {feedback: invitation})
         toast(tr('邀请已复制，请私发给这位朋友'))

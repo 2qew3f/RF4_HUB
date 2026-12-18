@@ -61,8 +61,14 @@ public sealed partial class Vault
         if (!Directory.Exists(folder))
         {
             var tmp=folder+"-"+NewId();
-            InitializeIdentity(tmp, Combine(CompatibilityBin,"join-config-key.exe"),work);
-            Directory.Move(tmp,folder);
+            try
+            {
+                var signer=Combine(CompatibilityBin,"join-config-key.exe");
+                Disk.NoLinks(signer);
+                InitializeIdentity(tmp, signer,work);
+                Directory.Move(tmp,folder);
+            }
+            finally { if (Directory.Exists(tmp)) Disk.Remove(GetDirectoryName(tmp)!,tmp); }
         }
         foreach (var (setting,name) in new[]{("CERT","server.crt"),("KEY","server.key"),("JOIN_CONFIG_KEY","join-config.key")})
         {

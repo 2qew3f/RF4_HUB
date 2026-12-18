@@ -13,7 +13,7 @@ public sealed partial class Vault
     public string ModCertificate(string id)
     {
         Require(State.Package(State.World(id).Setup.ServerId).Kind == "enhanced", "此环境使用纯净版服务端。");
-        var path = Combine(WorldPath(id), "server", "certs", "server.crt");
+        var path = Configuration.ActiveCertificate(WorldPath(id));
         Disk.NoLinks(path);
         using var cert = X509CertificateLoader.LoadCertificateFromFile(path);
         return cert.GetCertHashString(HashAlgorithmName.SHA256);

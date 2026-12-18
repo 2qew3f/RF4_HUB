@@ -3351,6 +3351,9 @@ func (d *joinDialog) loginAction() {
 			}
 		}
 		result = completeLoginAttempt(result, cfg, account, password, resolved, resolveErr, login, verifyJoinSession)
+		if ticket != "" && result.Err != "" {
+			result.Cached = nil
+		}
 		if d.isClosed() {
 			return
 		}

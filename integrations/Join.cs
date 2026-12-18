@@ -91,6 +91,8 @@ public sealed partial class Vault
             ActivateAssets(w, work);
         UnifiedEntry.CheckLogin();
         Require(ticket == "" || live.Lan, "房间已关闭，请重新开房。");
+        if (w.Setup.HasClient && State.Package(w.Setup.ServerId).Kind=="enhanced")
+            Configuration.BindClientIdentity(WorldPath(id));
         var start = LoginCommand(w, account, ticket, JoinAddress);
         work.Report("RF4 Hub 正在打开登录窗口");
         using var process = Process.Start(start) ?? throw new HubError("无法打开 RF4 Hub 登录窗口。");

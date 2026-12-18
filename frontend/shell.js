@@ -42,7 +42,7 @@ function draw() {
     icon('disk') +
     tr('可用 ') +
     bytes(model.available) +
-    ('</div><small>' + tr('本地单机 · v')) +
+    '</div><small>RF4 Hub · v' +
     esc(model.version) +
     '</small></div></footer>'
   const sample = typeof studio !== 'undefined' && studio && freeSample(studio.route)
@@ -104,7 +104,7 @@ function updateStatus() {
   const { status, latest, checkedAt } = hubRelease
   const labels = {
     available: stageFailed ? tr('后台下载未完成，可以手动重试。') : tr('可更新至'),
-    current: tr('已是最新正式版'),
+    current: model.version?.includes('+preview.') ? tr('预览版') : tr('已是最新正式版'),
     ahead: tr('当前版本高于公开版'),
     changed: tr('更新包已变化，已取消待安装的更新。请重新检查。'),
     pending: tr('便携包尚未就绪'),

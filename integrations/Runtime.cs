@@ -52,6 +52,12 @@ public sealed partial class Vault
             active.Any(p => p.Path != null && Disk.Inside(WorldPath(w.Id), p.Path)))?.Id;
         var current = id == null ? [] : active.Where(p => p == owned.Process || p.Path != null && Disk.Inside(WorldPath(id), p.Path)).ToArray();
         var sockets = ListenerOwners.Read();
+        if (id != null) current = current.Where(p => p.Name switch {
+            "gateway" or "gameserver" or "admin" => CI.Equals(p.Path,Combine(WorldPath(id),"server","bin",p.Name+".exe")),
+            "launcher" => CI.Equals(p.Path,UnifiedEntry.SupervisorPath(WorldPath(id))) ||
+                CI.Equals(p.Path,Combine(WorldPath(id),"server","bin","launcher.exe")),
+            _ => true
+        }).ToArray();
         bool Owns(string name,int port) => current.Any(p => p.Name == name && sockets.Contains((port,p.Id)));
         bool launcher = current.Any(p => p.Name == "launcher");
         bool panel = launcher && Owns("launcher",9500);
@@ -137,6 +143,8 @@ public sealed partial class Vault
         // Old standalone ZIPs include a shared signing key and sometimes a CA certificate.
         // Never install those as the identity of a managed world, even for solo play.
         PrepareRoom(w, start, work);
+        if (w.Setup.HasClient && State.Package(w.Setup.ServerId).Kind=="enhanced")
+            Configuration.BindClientIdentity(root);
         BindLogin(w, server, true);
         work.Report("RF4 Hub 正在启动本地服务");
         var log = LauncherLog(w);

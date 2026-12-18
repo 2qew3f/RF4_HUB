@@ -236,6 +236,7 @@ function showListing(id, resume = null) {
   actions.installListing = () => {
     const target = latest()
     if (!target) return toast(tr('请先创建一个游戏环境。'))
+    if (!canPlayLocal(target)) return toast(tr('请先修复当前游戏文件。'))
     if (live.worldId === target.id) return actions.blocked(target.id)
     const planned = plannedPack('@mod:' + id)
     if (!planned) return toast(tr('名录已变化，请刷新页面。'))

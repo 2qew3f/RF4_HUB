@@ -53,11 +53,14 @@ func (d *joinDialog) favoriteReady() bool {
 }
 
 func (f favoriteLogin) accepts(res runtimeConfig) bool {
-	if len(res.Config.certPEM) == 0 || canonicalServer(res.Config.Host, res.Config.Port) != f.Server {
+	// Even on loopback the gateway supplies the signed leaf. Only the key
+	// comes from the local world. A static or cached leaf is not enough.
+	if res.Sources.Cert != sourceRemote || len(res.Config.certPEM) == 0 ||
+		canonicalServer(res.Config.Host, res.Config.Port) != f.Server {
 		return false
 	}
 	if f.World != "" {
-		return res.Sources.Cert == sourceLocal && res.Sources.Key == sourceLocal
+		return res.Sources.Key == sourceLocal
 	}
-	return f.Key != "" && res.Sources.Cert == sourceRemote && res.Sources.Key == sourceCLI
+	return f.Key != "" && res.Sources.Key == sourceCLI
 }

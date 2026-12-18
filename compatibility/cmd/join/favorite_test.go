@@ -7,10 +7,11 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
-	"github.com/OpenFisherCommunity/RF4_HUB/compatibility/internal/joinconfig"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/OpenFisherCommunity/RF4_HUB/compatibility/internal/joinconfig"
 )
 
 func TestFavoriteBoundLogin(t *testing.T) {
@@ -63,9 +64,15 @@ func TestFavoriteBoundLogin(t *testing.T) {
 	if load("hub", "abc", cli) != f || load("hub", "def", cli).Password != "" || load("lan", "", cli).Password != "" {
 		t.Fatal("world binding")
 	}
-	res.Config.Host, res.Sources.Cert, res.Sources.Key = "127.0.0.1", sourceLocal, sourceLocal
+	res.Config.Host, res.Sources.Key = "127.0.0.1", sourceLocal
 	if !f.accepts(res) {
 		t.Fatal("managed world rejected")
+	}
+	for _, source := range []string{sourceLocal, sourceCache, sourceBuiltin} {
+		res.Sources.Cert = source
+		if f.accepts(res) {
+			t.Fatal("unsigned or stale world identity", source)
+		}
 	}
 	if readFavorite(strings.NewReader(strings.Repeat("x", 8193)), "hub", "abc", cli).Password != "" {
 		t.Fatal("large input")
@@ -88,11 +95,15 @@ func TestSavedLoginSignedRoom(t *testing.T) {
 			f.Server, f.World, f.Key = cli.Server, "world", ""
 		}
 		resolved, err := resolver.resolve(local, cli, true)
-		if solo {
-			resolved.Sources.Cert, resolved.Sources.Key = sourceLocal, sourceLocal
-		}
 		if err != nil || !f.accepts(resolved) {
-			t.Fatal("verified signed login", solo, err)
+			t.Fatal("verified signed login", solo, resolved.Sources.Cert, resolved.Sources.Key, err)
+		}
+		// Repeat the actual resolution using a key that did not sign the reply.
+		changed := cli
+		changed.ConfigKey = joinconfig.EncodePublicKey(ed25519.PublicKey(make([]byte, ed25519.PublicKeySize)))
+		mismatch, _ := resolver.resolve(local, changed, false)
+		if f.accepts(mismatch) {
+			t.Fatal("changed signing key accepted")
 		}
 		settings, err := loginTLSConfig(resolved.Config)
 		if err != nil || settings.VerifyConnection == nil {

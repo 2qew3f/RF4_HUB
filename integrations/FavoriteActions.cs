@@ -33,7 +33,7 @@ public sealed partial class Vault
         Require(old != null || entries.Count < 100, "最多保存 100 条登录收藏，请先移除不再使用的收藏。");
         account = account.Trim();
         Require(account.Length <= 128 && !account.Any(char.IsControl) &&
-            password.Length is 0 or >= 6 and <= 256 && !password.Any(char.IsControl), "密码需为空或至少 6 个字符。");
+            password.Length <= 256 && !password.Any(char.IsControl), "请检查账号或密码的长度和字符。");
         if (world != "")
         {
             var w = State.World(world);

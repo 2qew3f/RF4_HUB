@@ -49,6 +49,7 @@ public sealed partial class Vault : IDisposable
                 State.Community.AddRange(Disk.Read<List<CommunityMod>>(bundled).Where(m => ValidRepo(m.Repo)));
             if (State.Releases.Count == 0)
                 State.Releases.AddRange(Disk.Read<List<ServerRelease>>(Combine(Catalog, "servers", "stable.json")));
+            IncludePortrait();
             Require(!State.Bases.Any(b => b.Linked) || (State.Schema == 3 && !State.Packing),
                 "链接资源的资料库版本异常。");
             Recover();
@@ -99,7 +100,11 @@ public sealed partial class Vault : IDisposable
             state.Preferences = state.Preferences with { Theme = "morning" };
         return state;
     }
-    public void Reload() => State = ReadState();
+    public void Reload()
+    {
+        State = ReadState();
+        IncludePortrait();
+    }
     internal static string Title(string name)
     {
         name = name.Trim();

@@ -32,7 +32,7 @@ public sealed partial class Vault
         return result;
     }
 
-    // Only expose a small set of typed fields. OFCL status may include local
+    // Only expose a small set of typed fields. Compatibility status may include local
     // paths, operator names, raw errors, update URLs and third-party processes.
     internal async Task<ControlSummary> ReadController(World world, int port, CancellationToken token)
     {
@@ -52,7 +52,7 @@ public sealed partial class Vault
         }
         catch (Exception e) when (e is HttpRequestException or JsonException || e is OperationCanceledException && !token.IsCancellationRequested)
         {
-            throw new HubError("暂时无法读取本机控制中心状态，请确认 OFCL 已启动。");
+            throw new HubError("暂时无法读取本机服务状态，请返回 RF4 Hub 重试。");
         }
     }
 

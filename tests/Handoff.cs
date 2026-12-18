@@ -15,7 +15,7 @@ internal static class Handoff
         return ((IPEndPoint)probe.LocalEndpoint).Port;
     }
 
-    // Isolated OFCL probe: no server supervision, no game launch, no browser,
+    // Isolated RF4 Hub probe: no server supervision, no game launch, no browser,
     // no hosts restoration and no login. Never use an existing panel.
     internal static async Task Check(Vault v, World w)
     {
@@ -33,7 +33,7 @@ internal static class Handoff
             info.Environment.Remove(key);
         foreach (var a in new[] { "-config", "config.yaml", "-no-autostart", "-no-browser", "-panel-addr", endpoint })
             info.ArgumentList.Add(a);
-        using var p = Process.Start(info) ?? throw new Exception("OFCL did not start");
+        using var p = Process.Start(info) ?? throw new Exception("RF4 Hub did not start");
         try
         {
             using var http = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false });
@@ -45,8 +45,8 @@ internal static class Handoff
                 {
                     using var doc = JsonDocument.Parse(await http.GetByteArrayAsync("http://" + endpoint + "/api/status", timeout.Token));
                     var game = doc.RootElement.GetProperty("game_path").GetString()!;
-                    Expect(Guard.CI.Equals(GetFullPath(game), Configuration.GameExe(v.WorldPath(w.Id))), "OFCL points at selected client " + w.Name);
-                    Expect(doc.RootElement.GetProperty("game_region").GetString() == w.Setup.Region, "OFCL region matches");
+                    Expect(Guard.CI.Equals(GetFullPath(game), Configuration.GameExe(v.WorldPath(w.Id))), "RF4 Hub points at selected client " + w.Name);
+                    Expect(doc.RootElement.GetProperty("game_region").GetString() == w.Setup.Region, "RF4 Hub region matches");
                     var view = await v.ReadController(w, int.Parse(endpoint.Split(':')[1]), timeout.Token);
                     Expect(view.PathMatches && view.RegionMatches, "native Hub status matches the selected client and region");
                     var runtime = v.Runtime();
@@ -56,7 +56,7 @@ internal static class Handoff
                 }
                 catch (HttpRequestException) when (n < 40) { }
             }
-            throw new Exception("OFCL exited before reporting its target");
+            throw new Exception("RF4 Hub exited before reporting its target");
         }
         finally
         {

@@ -1,5 +1,20 @@
 [
   {
+    "id": "community.rf4hub.local-portrait",
+    "name": "自定义角色头像 · Local Portrait",
+    "author": "RF4 Hub",
+    "repo": "https://github.com/OpenFisherCommunity/RF4_HUB",
+    "version": "1.0.0",
+    "apiVersion": "0.8.0",
+    "sides": [
+      "client"
+    ],
+    "categories": [
+      "ui"
+    ],
+    "description": "在本机角色资料面板显示自选头像。启用后，在环境的 MOD 详情中选择 PNG。仅限单机，不会上传图片。"
+  },
+  {
     "id": "community.ofcm.remote-shop",
     "name": "OFCM Remote Shop Sample",
     "author": "OFCM Team",

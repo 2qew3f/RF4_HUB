@@ -195,7 +195,7 @@ internal sealed partial class HubForm : Form
             if (adminWindow is { IsDisposed: false } panel && (current.Panel == null || current.WorldId != panel.WorldId))
                 panel.Close();
             // Keep the resource in the client while any of its processes
-            // can still need it, including map changes and OFCL reconnects.
+            // can still need it, including map changes and Hub reconnects.
             if (!current.Busy && vault.State.ResourceWorld != null && DateTime.UtcNow >= nextReturnAttempt)
             {
                 operation = new CancellationTokenSource();

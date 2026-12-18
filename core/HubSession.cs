@@ -33,6 +33,14 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
             },
             available = new DriveInfo(Path.GetPathRoot(vault.Root)!).AvailableFreeSpace,
             current,
+            entry = new
+            {
+                name = "RF4 Hub",
+                managesServices = true,
+                managesLogin = true,
+                onlineModes = new[] { "local", "lan" },
+                compatibility = "RF4 Hub Compatibility",
+            },
             controls = EnvironmentActions.For(db, current),
             appearance = Appearance.Current,
             themeBundles = withThemes ? ThemeBundle.BuiltIn.Value : null,
@@ -157,6 +165,13 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
                 return vault.Change(id, await Resolved(), work);
             case "undo":
                 return vault.Undo(id, work);
+            case "joinLan":
+                vault.JoinLan(Text("invitation"));
+                break;
+            case "lanInvitations":
+                return vault.LanInvitations(id);
+            case "hostLan":
+                return vault.StartEnvironment(id, work, false, hostLan: true);
             case "login":
                 return vault.Login(id, work);
             case "stop":

@@ -61,7 +61,7 @@ public sealed partial class Vault
         var config = Configuration.Load(Combine(server, "config.yaml"));
         string db = Configuration.Get(config, "sqlite", "path");
         Require(CI.Equals(Disk.Canonical(GetFullPath(db, server)), Combine(server, "data", "rf4server.db")),
-            "存档使用自定义路径，需在原控制中心确认并迁移到标准目录。");
+            "存档使用自定义路径，请在 RF4 Hub 中确认并迁移到标准目录。");
     }
     private void ImportProgress(string external, string dest, Work work)
     {

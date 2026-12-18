@@ -23,10 +23,18 @@ try {
     dotnet publish app/RF4Hub.csproj -c Release -p:RestoreLockedMode=true -p:DebugType=None -p:DebugSymbols=false -o $output
     if ($LASTEXITCODE) { throw 'Publish failed.' }
 
+    # The desktop package is the single user-facing entry point. Keep the
+    # legacy-compatible login and service tools inside the same archive so a
+    # server package can extract them without a second repository download.
+    $compatibility = Join-Path $stage 'compatibility'
+    & (Join-Path $PSScriptRoot 'build-compatibility.ps1') -SkipTests:$SkipChecks -OutDir $compatibility
+    if ($LASTEXITCODE) { throw 'Compatibility package failed.' }
+
     # Build archives from a new directory, never from a local installation.
-    foreach ($item in @('RF4Hub.exe','web','catalog')) {
+    foreach ($item in @('RF4Hub.exe','web','catalog','docs')) {
         Copy-Item -LiteralPath (Join-Path $output $item) -Destination $clean -Recurse
     }
+    Copy-Item -LiteralPath $compatibility -Destination (Join-Path $clean 'compatibility') -Recurse
     Copy-Item -LiteralPath 'docs/guide.md' -Destination (Join-Path $clean 'README.md')
     Copy-Item -LiteralPath 'LICENSE' -Destination $clean
     $third = Join-Path $clean 'notices'
@@ -56,7 +64,7 @@ try {
 
     foreach ($file in Get-ChildItem -LiteralPath $clean -File -Recurse -Force) {
         $item = [IO.Path]::GetRelativePath($clean, $file.FullName).Replace('\','/')
-        if ($item -notmatch '^(LICENSE|RF4Hub\.exe|README\.md|web/[a-z0-9/_-]+\.(?:svg|webp|js|html|css)|catalog/[a-z0-9/_.-]+\.json|catalog/themes/[a-z0-9-]+\.rf4theme|notices/[\w.-]+\.(?:txt|md))$') {
+        if ($item -notmatch '^(LICENSE|RF4Hub\.exe|README\.md|web/[a-z0-9/_-]+\.(?:svg|webp|js|html|css)|catalog/[a-z0-9/_.-]+\.json|catalog/themes/[a-z0-9-]+\.rf4theme|docs/(?:unified-entry|migration-from-ofcl)\.md|notices/[\w.-]+\.(?:txt|md)|compatibility/(?:bin/(?:launcher|join|join-config-key)\.exe|docs/(?:README|join-exe|release|packaging|architecture|upgrade)\.md|README\.md|LICENSE|rf4hub-compatibility\.json|快速开始\.txt|发布说明\.md))$') {
             throw "Unexpected package file: $item"
         }
     }
@@ -65,7 +73,7 @@ try {
         $job = Start-Process -FilePath (Join-Path $clean 'RF4Hub.exe') -ArgumentList @('--check-startup','--workspace',('"'+$test+'"')) -WindowStyle Hidden -PassThru
         if (-not $job.WaitForExit(45000) -or $job.ExitCode) { throw 'Release startup check failed.' }
         $report = Get-Content (Join-Path $test 'reports/startup.json') -Raw
-        if (($report | ConvertFrom-Json).bundledSamples -ne 3) { throw 'Missing OFCM sample in published app' }
+        if (($report | ConvertFrom-Json).bundledSamples -ne 4) { throw 'Missing OFCM sample in published app' }
         if (($report | ConvertFrom-Json).bundledThemes -ne 10) { throw 'Missing free theme in published app' }
         Write-Host $report
     }
@@ -74,6 +82,14 @@ try {
     $newZip = Join-Path $stage $name
     $zip = Join-Path $dist $name
     [IO.Compression.ZipFile]::CreateFromDirectory($clean, $newZip, [IO.Compression.CompressionLevel]::Fastest, $true)
+    $archive = [IO.Compression.ZipFile]::OpenRead($newZip)
+    try {
+        foreach ($entry in @('RF4Hub.exe', 'compatibility/bin/launcher.exe', 'compatibility/bin/join.exe', 'compatibility/bin/join-config-key.exe')) {
+            if (!$archive.GetEntry("RF4-Hub/$entry")) {
+                throw "Missing package file: $entry. Check build logs and security software quarantine history."
+            }
+        }
+    } finally { $archive.Dispose() }
     [IO.File]::Copy($newZip, $zip, $true)
     $sha = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
     [IO.File]::WriteAllText("$zip.sha256","$sha  $name" + [Environment]::NewLine)

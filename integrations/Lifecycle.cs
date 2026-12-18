@@ -13,7 +13,7 @@ public sealed partial class Vault
         return path;
     }
 
-    // OFCL v0.1.3 stops before StartAll if seed rejects an existing overlay table.
+    // The compatibility service stops before StartAll if seed rejects an existing overlay table.
     // Switching back to stock keeps the same save, including the overlay's metadata.
     private bool KnownOverlayRestart(World w, long? offset)
     {
@@ -50,7 +50,7 @@ public sealed partial class Vault
         {
             work.Token.ThrowIfCancellationRequested();
             var state = Runtime();
-            Require(state.WorldId == id && state.Active.Contains("launcher"), "控制中心提前退出，请检查服务端日志。");
+            Require(state.WorldId == id && state.Active.Contains("launcher"), "Hub 服务提前退出，请检查服务端日志。");
             if (state.Panel != null)
             {
                 ControlSummary info;
@@ -129,14 +129,16 @@ public sealed partial class Vault
         Require(Runtime().WorldId == id, "此环境已经关闭或运行环境已变化。");
         void Close(string exe, string title, bool tray = false)
         {
-            foreach (var item in Processes().Where(p => CI.Equals(p.Path, exe)).ToArray())
+            foreach (var item in Processes().Where(p => CI.Equals(p.Path, exe) &&
+                (!CI.Equals(exe, UnifiedEntry.LoginPath) || LoginOwner(p) == id)).ToArray())
             {
                 work.Token.ThrowIfCancellationRequested();
                 work.Report("正在关闭" + title);
                 try
                 {
                     using var process = Process.GetProcessById(item.Id);
-                    if (process.HasExited || !CI.Equals(process.MainModule?.FileName, exe))
+                    if (process.HasExited || !CI.Equals(process.MainModule?.FileName, exe) ||
+                        item.Started.HasValue && process.StartTime.ToUniversalTime() != item.Started)
                         continue;
                     bool sent = tray ? CloseTray(process) : process.CloseMainWindow();
                     Require(process.HasExited || (sent && process.WaitForExit(25000)),
@@ -148,7 +150,8 @@ public sealed partial class Vault
         }
         CaptureDiagnostics(Runtime());
         Close(Configuration.GameExe(root), "游戏");
-        Close(Combine(bin, "join.exe"), "登录器");
+        Close(UnifiedEntry.LoginPath, "登录器");
+        Close(Combine(bin, "join.exe"), "旧版登录器");
         Require(!Processes().Any(p => p.Path != null && Disk.Inside(root, p.Path) &&
             p.Name is "rf4_x64" or "join" or "seed"), "游戏或初始化程序仍在运行，请稍后再试。");
         Close(Combine(bin, "launcher.exe"), "控制中心和本地服务", true);

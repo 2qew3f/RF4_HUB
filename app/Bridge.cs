@@ -107,6 +107,12 @@ internal sealed partial class HubForm
                 case "pick":
                     Result(Pick(Text("kind")));
                     return;
+                case "pickPortrait":
+                    Result(PickPortrait());
+                    return;
+                case "readPortrait":
+                    Result(ReadPortrait(Text("key")));
+                    return;
                 case "importTheme":
                     var bundle = Text("kind") == "bundle";
                     using (var picker = new OpenFileDialog {
@@ -209,11 +215,11 @@ internal sealed partial class HubForm
                         "community" => vault.State.Community.Single(x => x.Id == id).Repo,
                         "hubReleases" => HubUpdates.Releases,
                         "ofcm" => "https://github.com/OpenFisherCommunity/OFCM",
-                        "ofcl" => "https://github.com/OpenFisherCommunity/OFCL",
+                        "compatibility" => Path.Combine(AppContext.BaseDirectory, "docs", "unified-entry.md"),
                         "ss" => "https://github.com/OpenFisherCommunity/rf4_server_simulator/releases",
                         _ => throw new HubError("未知入口。")
                     };
-                    Require(Vault.ValidRepo(target) || Directory.Exists(target), "该目录还未生成。");
+                    Require(Vault.ValidRepo(target) || Directory.Exists(target) || File.Exists(target), "该目录还未生成。");
                     Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
                     Result(true);
                     return;

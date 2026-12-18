@@ -2,9 +2,9 @@
 
 # RF4 Hub
 
-用一份 RF4 游戏资源，在 Windows 上分别保留纯净存档、社区地图和自己的 MOD 组合。每个环境有独立的进度与配置，切换玩法时不用反复覆盖游戏目录。
+用一份 RF4 游戏资源，在 Windows 上分别保留纯净存档、社区地图和自己的 MOD 组合。每个环境有独立的进度与配置，切换玩法时不用反复覆盖游戏目录。RF4 Hub 现在也是唯一的玩家入口，服务、登录、MOD 和存档都从同一个窗口完成。
 
-**[下载 Windows 正式版](https://github.com/OpenFisherCommunity/RF4_HUB/releases/latest)** · [预览版](https://github.com/OpenFisherCommunity/RF4_HUB/releases) · [0.4.4 更新与升级步骤](docs/releases/0.4.4.md) · [使用指南](docs/guide.md) · [Discord 与 QQ 群](https://github.com/OpenFisherCommunity/.github/blob/main/profile/README.md#交流与贡献) · [反馈问题](https://github.com/OpenFisherCommunity/RF4_HUB/issues)
+**[下载 Windows 正式版](https://github.com/OpenFisherCommunity/RF4_HUB/releases/latest)** · [预览版](https://github.com/OpenFisherCommunity/RF4_HUB/releases) · [0.4.4 更新与升级步骤](docs/releases/0.4.4.md) · [使用指南](docs/guide.md) · [从旧入口迁移](docs/migration-from-ofcl.md) · [Discord 与 QQ 群](https://github.com/OpenFisherCommunity/.github/blob/main/profile/README.md#交流与贡献) · [反馈问题](https://github.com/OpenFisherCommunity/RF4_HUB/issues)
 
 ## 第一次启动
 
@@ -12,9 +12,9 @@
 
 1. 在发布页的 Assets 中选 `RF4-Hub-vX.Y.Z-win-x64.zip`。完整解压到可写目录，双击 `RF4Hub.exe`。`Theme-Kit` 供主题作者使用。
 2. 选择包含 `rf4_x64.exe` 和 `package.conf` 的 Steam 游戏目录或独立版 `Game` 目录。核对版本和预计占用，再[选择存放方式](docs/guide.md#选择存放方式)。
-3. 新建环境，第一次可以保留默认的双端纯净配置。点「检查并预览」，确认后由 Hub 准备组件。启动环境，在 [OFCL](https://github.com/OpenFisherCommunity/OFCL) 中核对本机地址 `127.0.0.1:443` 和当前环境的游戏路径，用玩家账号登录。
+3. 新建环境，第一次可以保留默认的双端纯净配置。点「检查并预览」，确认后由 Hub 准备组件。点击「启动游戏」，Hub 会自动启动本环境的服务并打开登录窗口。无需运行启动 CMD，也无需分别启动服务端和登录器。
 
-Hub 会准备 [rf4_server_simulator](https://github.com/OpenFisherCommunity/rf4_server_simulator) 和登录工具。只想手动开一套服务或在可信局域网联机，也可以直接使用[服务端 Windows 完整包](https://github.com/OpenFisherCommunity/rf4_server_simulator/releases/latest)。
+Hub 会准备 [rf4_server_simulator](https://github.com/OpenFisherCommunity/rf4_server_simulator) 和兼容登录组件。底层兼容组件仍保留原有的登录、证书、Hosts、诊断和服务监督能力，但由 Hub 统一调度。首页的「新手与联机指引」提供单机、加入朋友和局域网开服三条路径。[查看联机与邀请步骤](docs/unified-entry.md)。
 
 ![RF4 Hub 首页，展示继续游戏、环境配置和常用操作](docs/design/desktop.png)
 
@@ -53,8 +53,16 @@ Hub 会准备 [rf4_server_simulator](https://github.com/OpenFisherCommunity/rf4_
 ./scripts/build.ps1 -SelfTest
 ```
 
-脚本还原依赖、编译三个社区示例、运行测试，并在 `dist/` 生成便携包和 SHA-256 校验文件。[参与维护](CONTRIBUTING.md) · [项目结构](docs/architecture.md) · [发布检查](docs/acceptance.md)
+脚本还原依赖、编译三个社区示例和[自定义角色头像 MOD](mods/LocalPortrait)、运行测试，并在 `dist/` 生成便携包和 SHA-256 校验文件。[参与维护](CONTRIBUTING.md) · [项目结构](docs/architecture.md) · [发布检查](docs/acceptance.md)
 
 ## 许可与来源
 
-Hub 原创代码采用 [MIT](LICENSE)。本项目面向本机离线模拟器，遵循 [OFCM 使用边界](https://github.com/OpenFisherCommunity/OFCM/blob/main/docs/SECURITY.md)。游戏本体由玩家自备，社区服务端及 MOD 由各自项目维护。见[第三方声明](docs/third-party.md)和[渔猎社区主页](https://github.com/OpenFisherCommunity)。
+Hub 原创代码采用 [MIT](LICENSE)。支持本机单人游玩和纯净环境的可信局域网联机。OFCM 增强环境限本机使用，遵循 [OFCM 使用边界](https://github.com/OpenFisherCommunity/OFCM/blob/main/docs/SECURITY.md)。游戏本体由玩家自备，社区服务端及 MOD 由各自项目维护。见[第三方声明](docs/third-party.md)和[渔猎社区主页](https://github.com/OpenFisherCommunity)。
+
+## 旧版兼容与安全提示
+
+新版移除了旧登录器的进程注入功能。`client-mods.json` 中标为 `inject: true` 的旧模组会跳过并记入日志。导入服务包时，Hub 跳过旧的登录程序和 CMD，保留环境配置。遇到安全告警请保持防护开启，核对程序版本和来源，保留检测记录。
+
+## 登录与服务组件开发
+
+原 OFCL 的 Windows 代码、测试和许可证已迁入 [compatibility](compatibility/README.md)。桌面构建还需要 compatibility/go.mod 指定的 Go 工具链。运行 pwsh ./scripts/build-compatibility.ps1 -Zip 可单独为 rf4ss 本地联调生成组件 ZIP。桌面包仅需运行根目录的 RF4Hub.exe。首次从旧版升级时，请完整解压新包到独立目录，旧版更新器可能不识别新增的组件目录。

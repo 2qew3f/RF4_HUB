@@ -1,5 +1,5 @@
 #Requires -Version 7.2
-# Build only the three managed examples. No game installation or interop input.
+# Build upstream examples and the Hub portrait mod against the same pinned API.
 [CmdletBinding()]
 param([string]$Archive)
 $ErrorActionPreference='Stop'
@@ -31,6 +31,7 @@ $spec = [ordered]@{
     RemoteShopSample = 'community.ofcm.remote-shop'
     MapTeleportSample = 'community.ofcm.map-teleport'
     SkipIntro = 'community.ofcm.skip-intro'
+    LocalPortrait = 'community.rf4hub.local-portrait'
 }
 $catalog = Get-Content -LiteralPath (Join-Path $repo 'catalog/mods/community.json') -Raw | ConvertFrom-Json
 Push-Location $repo
@@ -38,6 +39,12 @@ try {
     foreach ($project in $spec.Keys) {
         $name = "Rf4.Ofcm.$project"
         $proj = Join-Path $src "client/samples/$name"
+        if ($project -eq 'LocalPortrait') {
+            [void][IO.Directory]::CreateDirectory($proj)
+            foreach ($file in @('mod.json', 'PortraitFile.cs', 'PortraitMod.cs', 'UnityPortrait.cs', "$name.csproj")) {
+                Copy-Item -LiteralPath (Join-Path $repo "mods/LocalPortrait/$file") -Destination $proj
+            }
+        }
         $entry = $catalog | Where-Object id -CEQ $spec[$project]
         $mod = Get-Content -LiteralPath (Join-Path $proj 'mod.json') -Raw | ConvertFrom-Json
         if (!$entry -or $mod.id -cne $entry.id -or $mod.version -ne $entry.version -or

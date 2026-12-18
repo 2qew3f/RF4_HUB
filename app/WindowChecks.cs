@@ -31,6 +31,22 @@ internal sealed partial class HubForm
             throw new Exception(expr + ": " + await Js("document.body.innerText.slice(0,500)"));
         }
         var log = new List<string>();
+        using (var source = new Bitmap(800, 400))
+        using (var data = new MemoryStream())
+        {
+            using (var g = Graphics.FromImage(source))
+            {
+                g.Clear(Color.Blue);
+                g.FillRectangle(Brushes.Red, 200, 0, 400, 400);
+            }
+            source.Save(data, System.Drawing.Imaging.ImageFormat.Png);
+            data.Position = 0;
+            using var cropped = new MemoryStream(NormalizePortrait(data));
+            using var resultImage = new Bitmap(cropped);
+            if (resultImage.Size != new Size(256, 256) || resultImage.GetPixel(10, 10).R != 255)
+                throw new Exception("Portrait crop failed");
+            log.Add("Portrait PNG center crop passed");
+        }
         async Task Capture(string name)
         {
             await Task.Delay(110);
@@ -239,7 +255,7 @@ internal sealed partial class HubForm
             await Click("nav", page);
             await Capture(page);
             if (page=="mods" && vault.BundledMods().Count>0 && vault.State.Packages.Count==0)
-                await Until("document.querySelectorAll('#modList button[data-action=reserveSample]').length===3");
+                await Until("document.querySelectorAll('#modList button[data-action=reserveSample]').length===4 && document.querySelector('#modList [data-action=reserveSample][data-value=\"community.rf4hub.local-portrait\"]')");
         }
         await Click("nav", "library");
         foreach (var key in new[] { "servers", "framework", "external", "space" })

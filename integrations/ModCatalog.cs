@@ -10,11 +10,12 @@ public sealed partial class Vault
 
     // Only load pinned samples embedded by our release build. Community catalog
     // updates must never select a different version or execute a build script.
+    public const string PortraitId = "community.rf4hub.local-portrait";
     private static readonly Lazy<Dictionary<string, ModAsset>> SampleAssets = new(() =>
     {
         var results = new Dictionary<string, ModAsset>();
         var assembly = typeof(Vault).Assembly;
-        foreach (var key in new[] { "community.ofcm.remote-shop-1.0.0", "community.ofcm.map-teleport-1.0.0", "community.ofcm.skip-intro-1.3.1" })
+        foreach (var key in new[] { "community.ofcm.remote-shop-1.0.0", "community.ofcm.map-teleport-1.0.0", "community.ofcm.skip-intro-1.3.1", PortraitId + "-1.0.0" })
         {
             var file = key + ".zip";
             using var stream = assembly.GetManifestResourceStream("Samples." + file);
@@ -26,10 +27,20 @@ public sealed partial class Vault
         return results;
     });
     public static ModAsset? Sample(CommunityMod item) =>
-        item.Repo.TrimEnd('/') == "https://github.com/OpenFisherCommunity/OFCM" &&
+        item.Repo.TrimEnd('/') == "https://github.com/OpenFisherCommunity/" + (item.Id == PortraitId ? "RF4_HUB" : "OFCM") &&
         item.ApiVersion == OfcmVersion && item.Sides.Contains("client") &&
-        item.Sides.Any(x => x.StartsWith("server", StringComparison.Ordinal)) == (item.Id != "community.ofcm.skip-intro")
+        item.Sides.Any(x => x.StartsWith("server", StringComparison.Ordinal)) == (item.Id is not ("community.ofcm.skip-intro" or PortraitId))
             ? SampleAssets.Value.GetValueOrDefault(item.Id + "-" + item.Version) : null;
+
+    // Keep the Hub-owned entry through catalog refreshes and library upgrades.
+    private void IncludePortrait()
+    {
+        var file = Combine(Catalog, "mods", "community.json");
+        if (!File.Exists(file)) return;
+        var entry = Disk.Read<List<CommunityMod>>(file).SingleOrDefault(x => x.Id == PortraitId);
+        State.Community.RemoveAll(x => CI.Equals(x.Id, PortraitId));
+        if (entry != null && Sample(entry) != null) State.Community.Insert(0, entry);
+    }
 
     public Dictionary<string, ModAsset> BundledMods() => State.Community
         .Where(x => Sample(x) != null).DistinctBy(x => x.Id).ToDictionary(x => x.Id, x => Sample(x)!);

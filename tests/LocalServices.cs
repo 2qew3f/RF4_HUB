@@ -109,7 +109,7 @@ internal static class LocalServices
             var errors = p.StandardError.ReadToEndAsync();
             await p.WaitForExitAsync(timeout.Token);
             var text = await output + await errors;
-            Expect(p.ExitCode == 0, "OFCL login dry run completes");
+            Expect(p.ExitCode == 0, "RF4 Hub login dry run completes");
             Expect(text.Contains("game=" + Configuration.GameExe(v.WorldPath(w.Id)), StringComparison.OrdinalIgnoreCase), "login uses selected client: " + w.Name);
         }
         finally { await Stop(p); }

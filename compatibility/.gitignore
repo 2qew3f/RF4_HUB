@@ -1,0 +1,43 @@
+# 本地配置和证书
+config.yaml
+config.*.yaml
+*.crt
+*.key
+certs/
+
+# 构建产物
+/bin/
+/dist/
+*.exe
+
+# 本地数据库、日志和测试产物
+/data/
+data_*.sqlite3
+data_*.sqlite3-shm
+data_*.sqlite3-wal
+*.log
+logs/
+testdata/fixtures/
+
+# 编辑器和操作系统文件
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+.trae*
+
+# 本地开发启停脚本（仅自用，不入库）
+*.cmd
+# 逆向资料（客户端文件/反编译产物/抓包），只留在本地，永不入库
+/ref/
+il2csharp_full
+
+tools/*
+!tools/*.ps1
+!tools/*.py
+!tools/*.txt
+!tools/join-config-key/
+!tools/join-config-key/**
+
+# 版本更新检测的本地状态
+/update_state.json

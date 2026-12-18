@@ -31,8 +31,8 @@ public sealed class HubPackage
         Directory.CreateDirectory(stage.Folder);
         return stage;
     }
-    private static bool Allowed(string path) => Regex.IsMatch(path,
-        @"\A(?:LICENSE|RF4Hub\.exe|README\.md|web/[a-z0-9/_-]+\.(?:svg|webp|js|html|css)|catalog/[a-z0-9/_.-]+\.json|catalog/themes/[a-z0-9-]+\.rf4theme|notices/[\w.-]+\.(?:txt|md))\z");
+    internal static bool Allowed(string path) => Regex.IsMatch(path,
+        @"\A(?:LICENSE|RF4Hub\.exe|README\.md|web/[a-z0-9/_-]+\.(?:svg|webp|js|html|css)|catalog/[a-z0-9/_.-]+\.json|catalog/themes/[a-z0-9-]+\.rf4theme|docs/(?:unified-entry|migration-from-ofcl)\.md|notices/[\w.-]+\.(?:txt|md)|compatibility/(?:bin/(?:launcher|join|join-config-key)\.exe|docs/(?:README|join-exe|release|packaging|architecture|upgrade)\.md|README\.md|LICENSE|rf4hub-compatibility\.json|快速开始\.txt|发布说明\.md))\z");
 
     private string Item(string path, string? section=null)
     {
@@ -63,7 +63,8 @@ public sealed class HubPackage
             Require(names.Add(path) && e.Length>=0 && e.Length<=(512L<<20)-size,"更新包内容不完整。");
             size+=e.Length;
         }
-        Require(new[]{"RF4Hub.exe","web/index.html","web/start.js","web/bridge.js","catalog/appearance.json"}.All(names.Contains),
+        Require(new[]{"RF4Hub.exe","web/index.html","web/start.js","web/bridge.js","catalog/appearance.json",
+            "compatibility/bin/launcher.exe","compatibility/bin/join.exe","compatibility/bin/join-config-key.exe"}.All(names.Contains),
             "更新包内容不完整。");
         Disk.Space(Folder,size);
         var buffer = new byte[131072];

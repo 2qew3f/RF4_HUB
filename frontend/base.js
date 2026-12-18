@@ -327,7 +327,7 @@ const tasks = labels({
   undo: '恢复历史搭配',
   start: '准备启动',
   stop: '关闭环境',
-  login: '打开 OFCL 登录器',
+  login: '打开 RF4 Hub 登录窗口',
   verify: '完整检查环境',
   backup: '备份进度',
   transferPlayers: '读取角色',
@@ -455,6 +455,31 @@ function errorBox(error) {
   popup(tr('需要处理'), note(esc(nativeText(error.message)), 'warning'), button(tr('知道了'), 'close'))
 }
 Object.assign(actions, {
+  guide: id => go('prefs', id || homeWorld()?.id || '', 'help'),
+  joinLan: () => popup(tr('加入朋友'),
+    hint(tr('只接受可信房主的邀请。留空可在登录窗口手动输入地址。')) +
+    input('lanInvite', tr('局域网邀请'), '', '192.168.1.20:443|…'),
+    cancel() + hot(tr('打开登录窗口'), 'openGuest', '', 'play')),
+  openGuest: () => run('joinLan', { invitation: $('lanInvite').value.trim() }, () => toast(tr('请在登录窗口使用玩家账号登录。'))),
+  invitations: async id => {
+    const invites = await post('lanInvitations', { id })
+    popup(tr('局域网邀请'),
+      hint(tr('在管理后台为每位玩家建号。点击与朋友同一网络的地址复制邀请，房主也用玩家账号登录。')) +
+      (invites.length ? invites.map(value => button(value.split('|')[0], 'copyInvite', value, '', 'copy')).join('') :
+        note(tr('未找到局域网地址，请检查网络连接。'), 'warning')),
+      plain(tr('返回首页'), 'close') + hot(tr('服务状态'), 'controller', id, 'server'))
+  },
+  copyInvite: async value => {
+    await post('copyFeedback', { feedback: value })
+    toast(tr('已复制局域网邀请'))
+  },
+  confirmHost: id => popup(tr('作为房主'), hint(tr('仅在可信局域网使用。本次将监听所有 IPv4 网卡的 443 和 9341 端口，停用默认玩家密码和自助注册。关闭环境即可停止共享。')),
+    cancel() + hot(tr('开启局域网服务'), 'hostLan', id, 'server')),
+  hostLan: id => run('hostLan', { id }, () => {
+    ui.homeId = id
+    go('home', id)
+    return actions.invitations(id)
+  }),
   close: () => dlg.close(),
   nav: p => {
     ui.tab = 'overview'

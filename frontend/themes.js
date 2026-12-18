@@ -207,17 +207,28 @@ pages.prefs = () => {
       location: bar(tr('资料位置')) + locationPanel(),
       backups: bar(tr('备份提醒')) + group(backupPreference() + button(tr('查看存储空间'), 'lib', 'space', '', 'disk'))
     })
+  const w = world(ui.id) || homeWorld()
+  const host = w && !w.archived && !live.busy && !needsModReview(w) && pkg(w.setup.serverId)?.kind === 'server' && !w.setup.frameworkId
   return nav + freeSections('help', {
-    project: updatePanel() + bar(tr('社区项目'), plain(tr('使用帮助'), 'welcome', '', 'info')) +
+    project: bar(tr('新手与联机指引'), link(tr('打开完整指引'), 'compatibility')) +
+    panel(tr('单机游玩'), tr('选择游戏目录，安装匹配的服务包，创建环境后点击「启动游戏」。'),
+      plain(tr('返回首页'), 'nav', 'home', 'home'), 'camp') +
+    panel(tr('加入朋友'), tr('无需创建环境或开服。粘贴邀请，选择 rf4_x64.exe，再用玩家账号登录。'),
+      hot(tr('加入朋友'), 'joinLan', '', 'play'), 'beacon') +
+    panel(tr('作为房主'), tr('先选择纯净环境。开服后在管理后台创建玩家账号，管理员账号不能进入游戏。') +
+      (w ? ' · ' + esc(w.name) : ''),
+      host ? button(tr('开启局域网服务'), 'confirmHost', w.id, '', 'server') : plain(tr('返回首页'), 'nav', 'home', 'home'), 'boat') +
+    updatePanel() +
+    bar(tr('社区项目'), plain(tr('使用帮助'), 'welcome', '', 'info')) +
     panel(
       'OpenFisherCommunity',
-      tr('仅用于本地单机和离线环境。游戏客户端由玩家自行提供。'),
-      link(tr('模拟器'), 'ss') + link('OFCL', 'ofcl') + link('OFCM', 'ofcm'),
+      tr('仅用于单机和可信局域网。游戏客户端由玩家自行提供。'),
+      link(tr('模拟器'), 'ss') + link('OFCM', 'ofcm'),
       'boat'
     ),
     notice: note(
       tr(
-        '登录与服务监督由 OFCL 负责。登录时 OFCL 可能请求配置本机证书和 Hosts。切换环境前，请先在游戏内保存并退出，再点击「关闭环境」。'
+        'RF4 Hub 统一负责登录与本地服务。首次启动可能请求配置本机证书和 Hosts。切换环境前，请先在游戏内保存并退出，再点击「关闭环境」。'
       )
     )
   })

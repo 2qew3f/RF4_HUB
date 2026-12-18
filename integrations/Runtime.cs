@@ -20,8 +20,7 @@ public sealed partial class Vault
                     try
                     {
                         path = p.MainModule?.FileName;
-                        if (name is "rf4_x64" or "join")
-                            started = p.StartTime.ToUniversalTime();
+                        started = p.StartTime.ToUniversalTime();
                     }
                     catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
                     {
@@ -52,34 +51,47 @@ public sealed partial class Vault
         var id = owned.World ?? State.Worlds.OrderByDescending(x => x.LastRun).FirstOrDefault(w =>
             active.Any(p => p.Path != null && Disk.Inside(WorldPath(w.Id), p.Path)))?.Id;
         var current = id == null ? [] : active.Where(p => p == owned.Process || p.Path != null && Disk.Inside(WorldPath(id), p.Path)).ToArray();
+        var sockets = ListenerOwners.Read();
+        if (id != null) current = current.Where(p => p.Name switch {
+            "gateway" or "gameserver" or "admin" => CI.Equals(p.Path,Combine(WorldPath(id),"server","bin",p.Name+".exe")),
+            "launcher" => CI.Equals(p.Path,UnifiedEntry.SupervisorPath(WorldPath(id))) ||
+                CI.Equals(p.Path,Combine(WorldPath(id),"server","bin","launcher.exe")),
+            _ => true
+        }).ToArray();
+        bool Owns(string name,int port) => current.Any(p => p.Name == name && sockets.Contains((port,p.Id)));
         bool launcher = current.Any(p => p.Name == "launcher");
+        bool panel = launcher && Owns("launcher",9500);
+        var gatewayPid = current.FirstOrDefault(p => p.Name=="gateway" && sockets.Contains((443,p.Id)) &&
+            sockets.Contains((9341,p.Id)))?.Id;
+        bool gateway = gatewayPid.HasValue;
+        var shared = gateway ? ListenerOwners.Read(wildcardOnly:true) : [];
+        bool lan = gatewayPid is int pid && shared.Contains((443,pid)) && shared.Contains((9341,pid));
         bool joining = current.Any(p => p.Name == "join");
         var since = current.FirstOrDefault(p => p.Name == "rf4_x64")?.Started;
         bool running = since.HasValue;
         bool external = active.Any(p => p.Name is "rf4_x64" or "join" or "launcher");
         string status = running ? "game" : joining ? "joining" : launcher ? "launcher" : id != null ? "service" : external || conflicts.Length != 0 ? "occupied" : "idle";
         return new(id, status, status != "idle", current.Select(x => x.Name).ToArray(), conflicts,
-            launcher && all.Contains(9500) ? "http://127.0.0.1:9500/" : null,
-            launcher && all.Contains(9500) && current.Any(x => x.Name == "admin") && current.Any(x => x.Name == "gateway") && current.Any(x => x.Name == "gameserver") && all.Contains(443) && all.Contains(9341),
+            panel ? "http://127.0.0.1:9500/" : null,
+            panel && gateway && Owns("admin",8080) && Owns("gameserver",9502),
             since, since.HasValue && DateTime.UtcNow - since.Value < TimeSpan.FromSeconds(12),
             active.Count(p => p.Name == "rf4_x64") == (running ? 1 : 0))
-            { Lan = launcher && LanListening(listeners) };
+            { Lan = panel && lan };
     }
-    private static bool LanListening(System.Net.IPEndPoint[] listeners) =>
-        new[] {443, 9341}.All(port => listeners.Any(x => x.Port == port && (x.Address.Equals(System.Net.IPAddress.Any) || x.Address.Equals(System.Net.IPAddress.IPv6Any))));
-
     internal string[] LanInvitations(string id)
     {
         var live = Runtime();
         Require(live.WorldId == id && live.Ready, "请先开启局域网服务。");
         Require(live.Lan,
             "当前仅开启本机服务。请关闭环境后选择「作为房主」。");
-        var package = State.Package(State.World(id).Setup.ServerId);
-        var file = Combine(PackagePath(package.Id), "bin", "join.json");
+        var file = Combine(RoomRoot(id), "bin", "join.json");
+        Require(File.Exists(file), "请重新开房以创建本机专用的邀请。");
         Disk.NoLinks(file);
         var key = Disk.Read<System.Text.Json.Nodes.JsonObject>(file, 131072)["config_key"]?.GetValue<string>() ?? "";
         Require(UnifiedEntry.PublicKey(key), "服务包缺少联机配置公钥。");
         return NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up)
+            .OrderByDescending(n => n.GetIPProperties().GatewayAddresses.Any(g => g.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork))
+            .ThenByDescending(n => n.NetworkInterfaceType is NetworkInterfaceType.Ethernet or NetworkInterfaceType.Wireless80211)
             .SelectMany(n => n.GetIPProperties().UnicastAddresses).Select(a => a.Address)
             .Where(UnifiedEntry.LanAddress).Select(a => $"{a}:443|{key}").Distinct().ToArray();
     }
@@ -128,7 +140,12 @@ public sealed partial class Vault
         LocalEnvironment(start, w);
         UnifiedEntry.Apply(start, w, root);
         if (hostLan) UnifiedEntry.HostLan(start);
-        BindLogin(w, server);
+        // Old standalone ZIPs include a shared signing key and sometimes a CA certificate.
+        // Never install those as the identity of a managed world, even for solo play.
+        PrepareRoom(w, start, work);
+        if (w.Setup.HasClient && State.Package(w.Setup.ServerId).Kind=="enhanced")
+            Configuration.BindClientIdentity(root);
+        BindLogin(w, server, true);
         work.Report("RF4 Hub 正在启动本地服务");
         var log = LauncherLog(w);
         var offset = File.Exists(log) ? new FileInfo(log).Length : 0;

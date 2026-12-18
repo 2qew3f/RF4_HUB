@@ -116,7 +116,48 @@ internal static class Configuration
     public static string GameExe(string world) => Combine(world, "client", "rf4_x64.exe");
     public static string Db(string world) => Combine(world, "server", "data", "rf4server.db");
     public const string OfcmCfg = "client/BepInEx/config/community.ofcm.loader.cfg";
-    public static void CheckClient(string world, bool enhanced)
+    internal static string ActiveCertificate(string world)
+    {
+        var identity=Combine(world,"hub-runtime","room","certs","server.crt");
+        Disk.NoLinks(identity);
+        return File.Exists(identity) ? identity : Combine(world,"server","certs","server.crt");
+    }
+
+    private static string Pin(string path)
+    {
+        Disk.NoLinks(path);
+        using var cert=X509CertificateLoader.LoadCertificateFromFile(path);
+        return cert.GetCertHashString(HashAlgorithmName.SHA256);
+    }
+
+    // Only migrate the known original pin. A different or edited pin requires explicit repair.
+    internal static void BindClientIdentity(string world)
+    {
+        var file=Disk.Child(world,OfcmCfg);
+        Disk.NoLinks(file);
+        CheckClient(world,true);
+        var current=Pin(ActiveCertificate(world));
+        var previous=Pin(Combine(world,"server","certs","server.crt"));
+        if (CI.Equals(current,previous)) return;
+        var text=File.ReadAllText(file);
+        var updated=System.Text.RegularExpressions.Regex.Replace(text,
+            @"(?im)^([ \t]*ServerCertificateSha256[ \t]*=[ \t]*)"+previous+@"(?=[ \t]*\r?$)",
+            match=>match.Groups[1].Value+current);
+        if (updated!=text)
+        {
+            var temp=file+"."+NewId()+".tmp";
+            try
+            {
+                File.WriteAllText(temp,updated);
+                Require(File.ReadAllText(file)==text,"框架配置已变化，请重新检查。");
+                File.Move(temp,file,true);
+            }
+            finally { File.Delete(temp); }
+        }
+        CheckClient(world,true,requireActive:true);
+    }
+
+    public static void CheckClient(string world, bool enhanced, bool requireActive=false)
     {
         var file = Disk.Child(world, OfcmCfg);
         Disk.NoLinks(file);
@@ -146,10 +187,9 @@ internal static class Configuration
             "客户端 OFCM 运行位置或协商设置已变化，请修复文件。");
         if (!enhanced)
             return;
-        var cert = Combine(world, "server", "certs", "server.crt");
-        Disk.NoLinks(cert);
-        using var certificate = X509CertificateLoader.LoadCertificateFromFile(cert);
-        Require(CI.Equals(Get("Negotiation.ServerCertificateSha256"), certificate.GetCertHashString(HashAlgorithmName.SHA256)),
+        var pin=Get("Negotiation.ServerCertificateSha256");
+        Require(CI.Equals(pin,Pin(ActiveCertificate(world))) ||
+            !requireActive && CI.Equals(pin,Pin(Combine(world,"server","certs","server.crt"))),
             "客户端绑定的本机证书与所选环境不一致。");
     }
     public static void Client(string output, string cert, bool enhanced, bool overlay)

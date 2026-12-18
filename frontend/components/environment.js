@@ -31,11 +31,13 @@ function status(w) {
 }
 function play(w) {
   if (needsModReview(w)) return hot(tr('核对后台 MOD'),'reviewMods',w.id,'refresh')
+  if (live.lan && controlsFor(w).current && controlsFor(w).primary === 'login')
+    return hot(tr('管理房间'), 'invitations', w.id, 'server')
   const [label, action, glyph, css = 'hot'] = environmentButtons[controlsFor(w).primary]
   return button(label, action, action === 'lib' ? 'base' : w.id, css, glyph)
 }
 function stopButton(w) {
-  return controlsFor(w).current ? button(tr('关闭环境'), 'stop', w.id, 'stopEnv', 'power') : ''
+  return controlsFor(w).current ? button(tr(live.lan ? '停止开服' : '关闭环境'), 'stop', w.id, 'stopEnv', 'power') : ''
 }
 function runningActions(w) {
   return (controlsFor(w).panel ? button(tr('服务状态'), 'controller', w.id, '', 'server') : '') + stopButton(w)

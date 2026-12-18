@@ -240,6 +240,18 @@ func cfgCertPath() string {
 
 // restoreSummary 执行还原并返回给 UI 展示的摘要。
 func restoreSummary() ([]string, error) {
+	if managedJoin() {
+		if gameRunning() {
+			return nil, errConnectionChanged
+		}
+		if err := restoreManagedConnection(); err != nil {
+			return nil, err
+		}
+		if hostsNeedsRestore(hostsText()) {
+			return nil, errConnectionChanged
+		}
+		return []string{"已核对并撤销本次连接设置。"}, nil
+	}
 	var steps []string
 
 	if hostsNeedsRestore(hostsText()) {

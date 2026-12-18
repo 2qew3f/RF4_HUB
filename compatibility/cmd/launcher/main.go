@@ -195,8 +195,9 @@ func main() {
 		return
 	}
 	a.panelURL = "http://" + normalizeLocal(ln.Addr().String())
-	go func() { _ = http.Serve(ln, mux) }()
-	go a.runUpdateChecks()
+	go func() { _ = http.Serve(ln, a.panelHandler(mux)) }()
+	// Hub is the only version manager, including standalone supervision.
+	// No independent update timer or outbound check here.
 	if !*noBrowser {
 		openBrowser(a.panelURL)
 	}
@@ -215,7 +216,7 @@ func main() {
 		updateTrayIcon(a)
 	})
 	if !*noAutostart {
-		if err := hostsRestore(hostsFilePath()); err != nil {
+		if err := a.restoreStandaloneHosts(); err != nil {
 			a.log.Warn("清理上次 hosts 遗留状态失败: " + err.Error())
 		}
 	}
@@ -243,7 +244,7 @@ func main() {
 		defer a.sup.Close()
 		a.cancel()
 		if !a.externalManaged && a.cfg.Launcher.HostsSwitch {
-			if err := hostsRestore(hostsFilePath()); err != nil {
+			if err := a.restoreStandaloneHosts(); err != nil {
 				a.log.Error("hosts 还原失败: " + err.Error())
 			} else {
 				a.log.Info("hosts 已还原为官方解析")
@@ -253,6 +254,13 @@ func main() {
 }
 
 // startAllAfterMigration 执行迁移完成后的自动启动流程，不持有 migrateMu。
+func (a *app) restoreStandaloneHosts() error {
+	if a.hubManaged {
+		return nil
+	}
+	return hostsRestore(hostsFilePath())
+}
+
 func (a *app) startAllAfterMigration() {
 	if err := a.sup.StartAll(); err != nil {
 		a.setRunError(err.Error())
@@ -260,7 +268,7 @@ func (a *app) startAllAfterMigration() {
 		return
 	}
 	a.setRunError("")
-	if a.cfg.Launcher.HostsSwitch {
+	if !a.hubManaged && a.cfg.Launcher.HostsSwitch {
 		if err := hostsSetLocal(hostsFilePath(), a.cfg.LoginDomains()); err != nil {
 			a.log.Warn("hosts 自动切换失败（请以管理员身份运行 launcher）: " + err.Error())
 		} else {
@@ -446,11 +454,33 @@ var (
 	mItemQuit    *systray.MenuItem
 )
 
+func (a *app) panelHandler(next http.Handler) http.Handler {
+	if !a.hubManaged {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The authenticated admin application remains independent of panel controls.
+		if !strings.HasPrefix(r.URL.Path, "/admin/") && r.Method != http.MethodGet && r.Method != http.MethodHead {
+			if r.Method != http.MethodPost || r.Header.Get("X-RF4-Hub") != "1" || (r.URL.Path != "/api/start" && r.URL.Path != "/api/admin/retry") {
+				http.Error(w, "请在 RF4 Hub 中操作", http.StatusForbidden)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func (a *app) onTrayReady() {
 	systray.SetIcon(iconColor(3))
 	if a.hubManaged {
 		systray.SetTitle("RF4 Hub")
 		systray.SetTooltip("RF4 Hub 本地服务")
+		systray.AddMenuItem("请在 RF4 Hub 管理服务", "打开 RF4 Hub 查看状态或停止开服").Disable()
+		a.trayMu.Lock()
+		a.trayReady = true
+		applyTrayLocked(a.trayColor, a.trayTip)
+		a.trayMu.Unlock()
+		return
 	} else {
 		systray.SetTitle("RF4 local server")
 		systray.SetTooltip("RF4 本地服务控制中心")
@@ -590,7 +620,9 @@ func (a *app) handleStatus(w http.ResponseWriter, _ *http.Request) {
 		"game_path":       gamePath,
 		"game_region":     gameRegion,
 		"hosts":           hostsMode(hostsFilePath()),
-		"current_version": buildinfo.Version,
+		"current_version": serverVersion(procs),
+		"version_owner":   "RF4 Hub",
+		"hub_managed":     a.hubManaged,
 		"update":          update,
 		"update_status":   a.updateHealthSnapshot(),
 		// ports 是「端口 → 占用进程」的现场快照。单独成字段而不塞进 last_error，
@@ -998,6 +1030,30 @@ func (a *app) handleAdminRetry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// An assistant build number is never a server release.
+func serverVersion(procs []supervisor.ProcInfo) string {
+	version, commit := "", ""
+	seen := map[string]bool{}
+	for _, p := range procs {
+		if p.Name != "gameserver" && p.Name != "gateway" && p.Name != "admin" {
+			continue
+		}
+		if seen[p.Name] || p.State != supervisor.StateRunning || p.RunningBuild == nil || p.RunningBuild.Version == "" {
+			return "unknown"
+		}
+		seen[p.Name] = true
+		b := p.RunningBuild
+		if version != "" && (version != b.Version || commit != b.Commit) {
+			return "mixed"
+		}
+		version, commit = b.Version, b.Commit
+	}
+	if len(seen) != 3 {
+		return "unknown"
+	}
+	return version
 }
 
 func launcherBuild() map[string]string {

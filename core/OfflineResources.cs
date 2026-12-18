@@ -49,6 +49,13 @@ public sealed partial class Vault
 
     private static void InitializeResources(string source, Work work)
     {
+        InitializeIdentity(source, Combine(source, "bin", "join-config-key.exe"), work);
+        InitializeConfiguration(source);
+    }
+
+    private static void InitializeIdentity(string source, string signer, Work work)
+    {
+        Directory.CreateDirectory(Combine(source,"bin"));
         var certs = Combine(source, "certs");
         Directory.CreateDirectory(certs);
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -65,7 +72,7 @@ public sealed partial class Vault
         File.WriteAllText(Combine(certs, "server.key"), key.ExportECPrivateKeyPem());
         File.WriteAllText(Combine(certs, "server.crt"), cert.ExportCertificatePem());
 
-        var start = new ProcessStartInfo(Combine(source, "bin", "join-config-key.exe"))
+        var start = new ProcessStartInfo(signer)
         {
             WorkingDirectory = source, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true
         };
@@ -86,6 +93,10 @@ public sealed partial class Vault
             config_url = JoinEndpoint, config_key = publicKey, cert = "server.crt", region = "CN", account = "player"
         });
 
+    }
+
+    private static void InitializeConfiguration(string source)
+    {
         static string Secret() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
         var yaml = File.ReadAllText(Combine(source, "config.example.yaml"))
             .Replace("replace-with-shared-random-secret", Secret())

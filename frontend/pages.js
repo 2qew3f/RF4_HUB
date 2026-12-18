@@ -13,16 +13,23 @@ Object.assign(actions, {
       true
     ),
   returnGame: id => post('returnGame', { id }),
-  stop: id => {
+  stop: async id => {
     const w = world(id)
     if (live.worldId !== id) return toast(tr('此环境已关闭'))
     const game = live.active.includes('rf4_x64')
+    let impact = ''
+    if (live.lan) {
+      let state
+      try { state = await post('roomStatus', {id}) } catch {}
+      impact = note((state?.known ? state.online + tr(' 人在线。') : tr('在线人数暂时未知。')) +
+        tr('停服会断开所有玩家。只想自己离开，请直接退出游戏。'), 'warning')
+    }
     ask(
-      tr('关闭环境 · ') + w.name,
-      (game
+      tr(live.lan ? '停止开服 · ' : '关闭环境 · ') + w.name,
+      impact + (game
         ? note(tr('请先在游戏内保存进度。Hub 会请求游戏正常退出，等待退出确认后才会停止服务。'), 'warning')
         : '') + hint(tr('关闭此环境的登录窗口、Hub 服务和本地资源，释放共享资源。Hub 将保持打开。')),
-      tr('关闭环境'),
+      tr(live.lan ? '停止开服' : '关闭环境'),
       () => run('stop', { id }, () => toast(w.name + tr(' 已关闭'))),
       true
     )
@@ -30,6 +37,7 @@ Object.assign(actions, {
   admin: id => post('admin', { id }),
   modAdmin: id => post('modAdmin', { id }),
   focus: id => post('focus', { id }),
+  retryAdmin: id => run('retryAdmin', {id}, () => actions.controller(id)),
   controller: id =>
     run('controller', { id }, info => {
       const w = world(id)
@@ -48,7 +56,9 @@ Object.assign(actions, {
             labels[p.name] +
               '　' +
               tag(states[p.state], p.state === 'running' ? 'good' : p.state === 'failed' ? 'bad' : 'warm'),
-            (p.pid > 0 ? 'PID ' + p.pid + '　·　' : '') +
+            (p.state === 'running' ? esc(p.version || tr('版本未识别')) + (p.commit ? ' · ' + esc(p.commit) : '') + '　' : '') +
+              (p.changed ? tr('已安装新文件，重启后生效') + '　' : '') +
+              (p.pid > 0 ? 'PID ' + p.pid + '　·　' : '') +
               tr('运行 ') +
               (p.seconds >= 60 ? Math.floor(p.seconds / 60) + tr(' 分钟') : p.seconds + tr(' 秒')) +
               tr('　·　重启 ') +
@@ -67,6 +77,9 @@ Object.assign(actions, {
           '/3</strong>' +
           plain(tr('刷新状态'), 'controller', id, 'refresh') +
           '</div>' +
+          group(line(tr('已安装服务端'), esc(info.installed || tr('版本未识别'))) +
+            line(tr('监督助手构建'), esc(info.assistant || tr('版本未识别')))) +
+          (info.mixed ? note(tr('运行组件版本不一致。请保存后停服并修复。'), 'warning') : '') +
           (details || hint(tr('控制中心正在读取服务列表。'))) +
           (info.mods ? panel(tr('服务端 MOD') + '　' + tag(info.mods.enabled + ' / ' + info.mods.total,'neutral'),
             (info.mods.restartRequired ? tr('重启服务后生效') : tr('已启用') + ' ' + info.mods.enabled) +
@@ -88,11 +101,11 @@ Object.assign(actions, {
           ) +
           (info.hasError ? note(tr('控制中心报告了异常，请查看服务端日志。'), 'warning') : ''),
         stopButton(w) +
-          button(tr('控制中心'), 'focus', id, '', 'external') +
+          (db.preferences.advanced ? button(tr('控制中心'), 'focus', id, '', 'external') : '') +
           (info.adminReady && info.pathMatches && info.regionMatches
             ? hot(tr('打开管理后台'), 'admin', id, 'server')
             : info.pathMatches && info.regionMatches
-              ? hot(tr('启动服务'), 'start', id, 'play')
+              ? hot(tr('重连管理后台'), 'retryAdmin', id, 'refresh')
               : '')
       )
     }),

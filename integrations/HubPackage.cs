@@ -7,7 +7,7 @@ namespace Rf4Hub;
 public sealed class HubPackage
 {
     internal const long MaxZip = 256L << 20;
-    public static string Name(string version) => $"RF4-Hub-v{version}-win-x64.zip";
+    public static string Name(string version) => $"RF4-Hub-Desktop-v{version}-win-x64.zip";
     public string Version { get; }
     public string Folder { get; }
     public string Root { get; }
@@ -33,6 +33,52 @@ public sealed class HubPackage
     }
     internal static bool Allowed(string path) => Regex.IsMatch(path,
         @"\A(?:LICENSE|RF4Hub\.exe|README\.md|web/[a-z0-9/_-]+\.(?:svg|webp|js|html|css)|catalog/[a-z0-9/_.-]+\.json|catalog/themes/[a-z0-9-]+\.rf4theme|docs/(?:unified-entry|migration-from-ofcl)\.md|notices/[\w.-]+\.(?:txt|md)|compatibility/(?:bin/(?:launcher|join|join-config-key)\.exe|docs/(?:README|join-exe|release|packaging|architecture|upgrade)\.md|README\.md|LICENSE|rf4hub-compatibility\.json|快速开始\.txt|发布说明\.md))\z");
+
+    // The old updater verifies the entire executable and probes it before committing.
+    // Keep embedded helpers out of both the user library and the old update journal.
+    public static void OpenEmbedded(Stream stream)
+    {
+        var id = Convert.ToHexStringLower(SHA256.HashData(stream));
+        stream.Position = 0;
+        var root = Combine(AppContext.BaseDirectory, ".rf4-components", id);
+        Disk.NoLinks(root);
+        using var archive = new ZipArchive(stream,ZipArchiveMode.Read);
+        var names = new HashSet<string>(CI);
+        long size = 0;
+        foreach (var entry in archive.Entries)
+        {
+            var name = entry.FullName;
+            Require((name.StartsWith("compatibility/",StringComparison.Ordinal) || name.StartsWith("docs/",StringComparison.Ordinal))
+                && Allowed(name) && names.Add(name) && entry.Length is >0 && entry.Length <= (192L<<20)-size &&
+                (entry.ExternalAttributes & (int)FileAttributes.ReparsePoint)==0 &&
+                ((entry.ExternalAttributes>>16)&0xf000)!=0xa000, "内置组件清单不正确。");
+            size += entry.Length;
+        }
+        Require(new[]{"launcher","join","join-config-key"}.All(x=>names.Contains($"compatibility/bin/{x}.exe")),
+            "内置组件不完整。");
+        var temp = root+"-"+NewId();
+        bool install = !Directory.Exists(root);
+        try
+        {
+            if (install) Disk.Space(AppContext.BaseDirectory,size);
+            foreach (var entry in archive.Entries)
+            {
+                var path = Disk.Child(install?temp:root,entry.FullName);
+                Disk.NoLinks(path);
+                if (install)
+                {
+                    Directory.CreateDirectory(GetDirectoryName(path)!);
+                    entry.ExtractToFile(path);
+                }
+                using var original = entry.Open();
+                Require(new FileInfo(path).Length == entry.Length &&
+                    Disk.Sha(path)==Convert.ToHexStringLower(SHA256.HashData(original)), "内置组件校验失败，请重新安装 Hub。");
+            }
+            if (install) Directory.Move(temp,root);
+            UnifiedEntry.ComponentRoot = root;
+        }
+        finally { if (Directory.Exists(temp)) Disk.Remove(GetDirectoryName(temp)!,temp); }
+    }
 
     private string Item(string path, string? section=null)
     {

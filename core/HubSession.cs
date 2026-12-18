@@ -201,6 +201,11 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
                 return vault.Change(id, await Resolved(), work);
             case "undo":
                 return vault.Undo(id, work);
+            case "roomLogin": case "roomStatus": case "roomCreate": case "roomInvite": case "roomRevoke": case "roomPlay":
+                return await vault.Room(id,action,Text("user"),Text("password"),Text("endpoint"),work);
+            case "retryAdmin":
+                await vault.RetryAdmin(id,work.Token);
+                break;
             case "joinLan":
                 vault.JoinLan(Text("invitation"));
                 break;

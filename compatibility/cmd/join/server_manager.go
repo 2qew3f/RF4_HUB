@@ -371,6 +371,10 @@ func (m *serverManager) probe() {
 	defer m.mu.Unlock()
 	m.ready, m.reason = false, ""
 	atomic.StoreInt32(&m.readyFlag, 0)
+	if managedJoin() {
+		m.reason = "请在 RF4 Hub 管理本地服务。"
+		return
+	}
 
 	exists := map[string]bool{}
 	var missing []string

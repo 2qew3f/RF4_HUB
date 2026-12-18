@@ -198,15 +198,24 @@ func newJoinGatewayHTTPClient(cfg config, timeout time.Duration) (*http.Client, 
 }
 
 func requestJoinLogin(cfg config, account, password string) (joinLoginResponse, error) {
+	return requestLoginProof(cfg, account, password, "")
+}
+
+func requestLoginProof(cfg config, account, password, ticket string) (joinLoginResponse, error) {
 	account = strings.TrimSpace(account)
-	if account == "" || password == "" {
+	if account == "" || (password == "") == (ticket == "") {
 		return joinLoginResponse{}, fmt.Errorf("请填写账号和密码")
 	}
 	client, err := newJoinGatewayHTTPClient(cfg, 12*time.Second)
 	if err != nil {
 		return joinLoginResponse{}, err
 	}
-	form := url.Values{"login": {account}, "password": {passwordSHA1(password)}}
+	form := url.Values{"login": {account}}
+	if ticket != "" {
+		form.Set("room_ticket", ticket)
+	} else {
+		form.Set("password", passwordSHA1(password))
+	}
 	endpoint := "https://" + net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)) + joinLoginPath
 	req, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
@@ -225,6 +234,9 @@ func requestJoinLogin(cfg config, account, password string) (joinLoginResponse, 
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		if ticket != "" && resp.StatusCode == http.StatusUnauthorized {
+			return joinLoginResponse{}, fmt.Errorf("邀请已使用、过期或已撤销，请房主重新邀请")
+		}
 		message := joinLoginError(resp.StatusCode)
 		var body struct {
 			Code  string `json:"code"`
@@ -380,7 +392,7 @@ func installLoginCertificate(cfg *config, certPEM []byte, hash string) error {
 		return fmt.Errorf("保存服务器证书失败: %w", err)
 	}
 	cfg.Cert, cfg.certPEM, cfg.certFromLocal = path, certPEM, false
-	if !certInStore(certSHA1(cert)) {
+	if !managedJoin() && !certInStore(certSHA1(cert)) {
 		if err := ensureCert(path); err != nil {
 			return err
 		}
@@ -389,7 +401,10 @@ func installLoginCertificate(cfg *config, certPEM []byte, hash string) error {
 }
 
 func loginToGateway(cfg config, account, password string) (config, launcherSession, string, error) {
-	resp, err := requestJoinLogin(cfg, account, password)
+	return loginWithTicket(cfg, account, password, "")
+}
+func loginWithTicket(cfg config, account, password, ticket string) (config, launcherSession, string, error) {
+	resp, err := requestLoginProof(cfg, account, password, ticket)
 	if err != nil {
 		return cfg, launcherSession{}, "", err
 	}

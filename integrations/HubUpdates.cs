@@ -37,7 +37,7 @@ public sealed partial class HubUpdates(string profile, string current)
                 Parse(release.GetProperty("tag_name").GetString()) is not { } latest)
                 return Result("unavailable");
             if (latest <= installed) return Result(latest == installed ? "current" : "ahead", latest.ToString());
-            var zip = $"RF4-Hub-v{latest}-win-x64.zip";
+            var zip = HubPackage.Name(latest.ToString());
             var files = release.GetProperty("assets").EnumerateArray().Where(a =>
                 a.GetProperty("name").GetString() == zip && a.GetProperty("state").GetString() == "uploaded").ToArray();
             long size = files.Length == 1 ? files[0].GetProperty("size").GetInt64() : 0;

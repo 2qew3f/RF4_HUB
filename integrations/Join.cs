@@ -9,7 +9,7 @@ public sealed partial class Vault
 
     // Only the desktop login program runs. Each world supplies its own
     // configuration, never an executable from an older server archive.
-    internal void BindLogin(World w, string server)
+    internal void BindLogin(World w, string server, bool managedIdentity = false)
     {
         var package = State.Package(w.Setup.ServerId);
         var index = Index("packages", package.Id);
@@ -33,15 +33,21 @@ public sealed partial class Vault
         node["server"] = JoinAddress;
         node["config_url"] = JoinEndpoint;
         node["cert"] = Combine(WorldPath(w.Id), "server", "certs", "server.crt");
+        if (managedIdentity) {
+            var room = RoomRoot(w.Id);
+            var identity = Disk.Read<JsonObject>(Combine(room, "bin", "join.json"), 131072);
+            node["config_key"] = identity["config_key"]!.GetValue<string>();
+            node["cert"] = Combine(room, "certs", "server.crt");
+        }
         Disk.Write(path, node);
     }
 
-    internal ProcessStartInfo LoginCommand(World w)
+    internal ProcessStartInfo LoginCommand(World w, string account = "", string ticket = "", string target = "")
     {
         var root = WorldPath(w.Id);
         var server = Combine(root, "server");
         var bin = Combine(server, "bin");
-        BindLogin(w, server);
+        BindLogin(w, server, Directory.Exists(RoomRoot(w.Id)));
         var start = new ProcessStartInfo(UnifiedEntry.LoginPath) { WorkingDirectory = bin, UseShellExecute = false };
         start.ArgumentList.Add("--server");
         start.ArgumentList.Add(JoinAddress);
@@ -49,9 +55,17 @@ public sealed partial class Vault
         start.ArgumentList.Add(w.Setup.Region);
         LocalEnvironment(start, w);
         UnifiedEntry.Apply(start, w, root);
+        start.Environment["RF4_HUB_CONTINUE"]="1";
+        if (account != "" && ticket != "" && target != "")
+        {
+            start.Environment["RF4_HUB_GUEST"] = account;
+            start.Environment["RF4_HUB_TICKET"] = ticket;
+            start.Environment["RF4_HUB_TARGET"] = target;
+        }
         if (State.Preferences.LocalResourcesOnly) start.Environment["RF4_HUB_LOCAL_ONLY"] = "1";
         return start;
     }
+
     private static void LocalEnvironment(ProcessStartInfo start, World w)
     {
         foreach (var key in start.Environment.Keys.Where(k => k.StartsWith("RF4_", StringComparison.OrdinalIgnoreCase)).ToArray())
@@ -60,7 +74,7 @@ public sealed partial class Vault
             start.Environment["RF4_OFCM_PRIVATE_SERVER_ONLY"] = "1";
     }
 
-    public LiveState Login(string id, Work work, bool alreadyChecked = false)
+    public LiveState Login(string id, Work work, bool alreadyChecked = false, string account = "", string ticket = "")
     {
         var w = State.World(id);
         Standalone.RequireLaunch(State.Base(w.Setup.BaseId), Combine(WorldPath(id), "client"));
@@ -76,7 +90,10 @@ public sealed partial class Vault
         if (!alreadyChecked)
             ActivateAssets(w, work);
         UnifiedEntry.CheckLogin();
-        var start = LoginCommand(w);
+        Require(ticket == "" || live.Lan, "房间已关闭，请重新开房。");
+        if (w.Setup.HasClient && State.Package(w.Setup.ServerId).Kind=="enhanced")
+            Configuration.BindClientIdentity(WorldPath(id));
+        var start = LoginCommand(w, account, ticket, JoinAddress);
         work.Report("RF4 Hub 正在打开登录窗口");
         using var process = Process.Start(start) ?? throw new HubError("无法打开 RF4 Hub 登录窗口。");
         if (process.WaitForExit(400))

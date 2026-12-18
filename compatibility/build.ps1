@@ -11,7 +11,7 @@ $ErrorActionPreference = "Stop"
 Push-Location -LiteralPath $PSScriptRoot
 try {
 
-$version = Get-Date -Format "yyyyMMddHHmmss"
+$version = if ($env:RF4_BUILD_ID) { $env:RF4_BUILD_ID } else { "local" }
 $buildTs = (Get-Date).ToUniversalTime().ToString("yyyyMMddHHmmss")
 $sourceDir = $PSScriptRoot -replace '\\', '/'
 $commit = 'unknown'

@@ -55,7 +55,13 @@
     go('home', '')
     expect(main.querySelector('.hero .hot').dataset.action === 'scan', 'Legacy records need a rescan')
     expect(main.querySelector('.hero [data-action=confirmHost]') && main.querySelector('.hero [data-action=joinLan]') &&
-      main.querySelector('.hero [data-action=switchRoot][data-value=existing]'), 'Guest and old library on empty home')
+      main.querySelector('.hero [data-action=recoverProgress]'), 'Guest and recovery on empty home')
+    actions.recoverProgress()
+    expect(dlg.querySelector('[data-action=switchRoot][data-value=existing]') && dlg.querySelector('[data-action=existing]'), 'Library and old saves remain reachable')
+    dlg.close()
+    actions.joinLan()
+    expect($('lanInvite').maxLength >= 180, 'Room tickets fit in the invitation field')
+    dlg.close()
     const scan = {
       version,
       verdict: 'package',
@@ -365,9 +371,33 @@
     expect(!main.querySelector('.carousel') && main.querySelector('.hero [data-action=stop]').dataset.value === ok.id,
       'The live environment keeps its stop action')
     expect(!main.querySelector('[data-action=invitations]'), 'No invitation for local play')
-    live = { ...live, lan: true }
+    live = { ...live, lan: true, active:['gateway','admin','gameserver'] }
     draw()
     expect(main.querySelector('[data-action=invitations]')?.dataset.value === ok.id, 'Ready host can invite guests')
+    const beforeRoom = post
+    try {
+      let signedIn = false
+      const calls = []
+      post = async (kind,fields) => {
+        calls.push(kind)
+        if (kind==='roomLogin') signedIn=true
+        if (kind==='roomInvite') return {invitation:'private-ticket'}
+        if (kind==='roomRevoke') return {revoked:true}
+        if (kind==='copyFeedback') return true
+        return signedIn ? {accounts:['friend'],routes:['192.168.1.20:443|key'],known:false} : {login:true}
+      }
+      await actions.invitations(ok.id)
+      expect($('roomPassword')?.type==='password','Room requires local administrator')
+      await actions.roomSignIn(ok.id)
+      expect(dlg.textContent.includes('人数暂时未知') && $('roomPlayer').value==='friend','Room never guesses zero')
+      await actions.roomInvite(ok.id)
+      expect(!dlg.innerHTML.includes('private-ticket') && dlg.querySelector('[data-action=copyRoom]'),'No ticket in markup')
+      await actions.copyRoom()
+      await actions.invitations(ok.id)
+      await actions.roomRevoke(ok.id)
+      expect(calls.includes('roomRevoke') && dlg.querySelector('[data-action=roomPlay]'),'Revoke and play from room')
+      dlg.close()
+    } finally {post=beforeRoom}
     db.preferences = classic
     model.controls[2] = { status: 'idle', primary: 'start' }
     live = original.live

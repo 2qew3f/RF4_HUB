@@ -10,7 +10,7 @@ public sealed partial class Vault
     // this commit is based on the same RF4SS main commit and provides the
     // shared HTTPS extension chain used by the Hub gateway.
     internal const string SimulatorPin = "62a530a1bf501bcffa2d6548355bb0808169d868";
-    internal const string FrameworkPin = "1149e4e45f20fe9d9e17f7df49b0916c526ec568";
+    internal const string FrameworkPin = "5d88bbbc3f7ca0c4d5423ce388f7e483c4546056";
     internal static string EnhancedBuild => EnhancedSourceVersion + "+" + SimulatorPin[..7];
     public async Task<Package> BuildEnhanced(string sourceId, string? goExe, Work work, BuildRevision? revision = null)
     {

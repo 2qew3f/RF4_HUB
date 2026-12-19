@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <SamplesDir>../artifacts/ofcm-samples/1149e4e45f20fe9d9e17f7df49b0916c526ec568</SamplesDir>
+    <SamplesDir>../artifacts/ofcm-samples/5d88bbbc3f7ca0c4d5423ce388f7e483c4546056</SamplesDir>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="YamlDotNet" Version="18.1.1" />

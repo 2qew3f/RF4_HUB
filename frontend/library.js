@@ -1045,8 +1045,8 @@ function buildSupport(id, after = () => library('framework'), back = actions.clo
   popup(
     tr('准备服务端 MOD 增强版'),
     group(
-      line(tr('上游模拟器'), '5cdae93') +
-        line('OFCM', '82389e5') +
+      line(tr('上游模拟器'), (model.ofcm.simulatorPin || '').slice(0, 7)) +
+        line('OFCM', (model.ofcm.frameworkPin || '').slice(0, 7)) +
         line(tr('自动准备'), 'Git · Go 1.27.3 x64')
     ) +
       note(

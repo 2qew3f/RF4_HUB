@@ -4,8 +4,8 @@
 param([string]$Archive)
 $ErrorActionPreference='Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$pin = '82389e5b5248c7a5b8c7a4e35cae099238defd4f'
-$expected = '8fe69f6680f547202da65f630a97f776dbf71179909c77ad47af2b76ac050b4b'
+$pin = '1149e4e45f20fe9d9e17f7df49b0916c526ec568'
+$expected = '51896bd9a63bd53cb0ce9808cdac1004e34419b86442d95ddb4ba67b56f8116e'
 $root = Join-Path $repo "artifacts/ofcm-samples/$pin"
 # Keep MSBuild paths short even inside a nested checkout. Only the cache needs the full pin.
 $stage = Join-Path $repo ('artifacts/s/' + [guid]::NewGuid().ToString('N').Substring(0,12))

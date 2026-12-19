@@ -488,6 +488,13 @@ internal sealed partial class Offline
 
     public void Run()
     {
+        const string gameVersion = "4.0.25034";
+        var compatible = new CompatibilityRange(">=1 <2", gameVersion,
+            ["request-hooks", "session-events"]);
+        Expect(compatible.Matches(Vault.Rf4ssHostApi, gameVersion, Vault.Rf4ssCapabilities),
+            "compatible OFCM range is accepted");
+        Expect(!compatible.Matches("2", gameVersion, Vault.Rf4ssCapabilities),
+            "incompatible RF4SS Host API is rejected");
         var supervisorRoot = Combine(temp, "supervisor");
         var oldLauncher = Combine(supervisorRoot, "server", "bin", "launcher.exe");
         Directory.CreateDirectory(GetDirectoryName(oldLauncher)!);

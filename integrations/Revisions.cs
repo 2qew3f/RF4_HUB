@@ -2,8 +2,32 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 namespace Rf4Hub;
 
+public sealed record CompatibilityRange(string Rf4ssHostApi, string GameVersion, string[] Capabilities)
+{
+    public bool Matches(string hostApi, string gameVersion, IReadOnlySet<string> hostCapabilities)
+    {
+        if (GameVersion != gameVersion || !int.TryParse(hostApi, out var actual))
+            return false;
+        var tokens = Rf4ssHostApi.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (tokens.Length == 0)
+            return false;
+        foreach (var token in tokens)
+        {
+            var op = token.StartsWith(">=") || token.StartsWith("<=") ? token[..2] :
+                token[0] is '>' or '<' or '=' ? token[..1] : "=";
+            if (!int.TryParse(token[op.Length..], out var expected))
+                return false;
+            if (op == ">=" && actual < expected || op == ">" && actual <= expected ||
+                op == "<=" && actual > expected || op == "<" && actual >= expected ||
+                op == "=" && actual != expected)
+                return false;
+        }
+        return Capabilities.All(hostCapabilities.Contains);
+    }
+}
+
 public sealed record BuildRevision(string Commit, string Date, string Title, string Stock, string Simulator,
-    string Game, string Api, string Go, OfcmRelease? Release = null)
+    string Game, string Api, string Go, OfcmRelease? Release = null, CompatibilityRange? Compatibility = null)
 {
     public string ServerVersion => Stock + "+" + Simulator[..7];
 }
@@ -11,6 +35,11 @@ public sealed record BuildRevision(string Commit, string Date, string Title, str
 public sealed partial class Vault
 {
     private const string OfcmRepo = "https://api.github.com/repos/OpenFisherCommunity/OFCM/";
+    internal const string Rf4ssHostApi = "1";
+    internal static readonly IReadOnlySet<string> Rf4ssCapabilities = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "build-info", "request-hooks", "session-events", "server-events", "shared-tunnel-rpc", "room-invite-v1"
+    };
     internal static readonly BuildRevision Fallback = SourceBaseline();
     private static BuildRevision SourceBaseline()
     {
@@ -25,29 +54,51 @@ public sealed partial class Vault
     internal static bool HashId(string? value) => value is { Length: 40 } && Regex.IsMatch(value, "^[0-9a-f]{40}$");
     internal static bool Supported(BuildRevision r) => HashId(r.Commit) && HashId(r.Simulator) && r.Game == GameVersion &&
         (r.Release == null || r.Release.Matches(r.Commit)) &&
-        SupportedApi(r.Api) && r.Go == "1.27.3" && Regex.IsMatch(r.Stock, @"\Av[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}\z");
+        SupportedApi(r.Api) && r.Go == "1.27.3" && Regex.IsMatch(r.Stock, @"\Av[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}\z") &&
+        (r.Compatibility == null || r.Compatibility.Matches(Rf4ssHostApi, r.Game, Rf4ssCapabilities));
 
-    internal static BuildRevision InspectRevision(string commit, string date, string title, JsonElement data, string api)
+    internal static BuildRevision InspectRevision(string commit, string date, string title, JsonElement data, string api,
+        JsonElement? compatibility = null)
     {
         var match = Regex.Match(api, """const\s+string\s+CurrentVersion\s*=\s*"([0-9.]+)" """.TrimEnd());
-        return InspectLock(commit,date,title,data,match.Groups[1].Value);
+        return InspectLock(commit,date,title,data,match.Groups[1].Value, compatibility);
     }
-    private static BuildRevision InspectLock(string commit, string date, string title, JsonElement data, string api)
+    private static BuildRevision InspectLock(string commit, string date, string title, JsonElement data, string api,
+        JsonElement? compatibility = null)
     {
         string Field(string name) => data.GetProperty(name).GetString() ?? "";
         Require(Field("repository") == "https://github.com/OpenFisherCommunity/rf4_server_simulator" &&
             Field("patch") == "patches/core.patch" && Field("files") == "files", "不支持此增强版本的上游布局。");
+        CompatibilityRange? range = null;
+        if (compatibility is { } manifest && manifest.ValueKind != JsonValueKind.Undefined)
+        {
+            string Required(string name) => manifest.GetProperty("requires").GetProperty(name).GetString() ?? "";
+            var capabilities = manifest.TryGetProperty("capabilities", out var list) && list.ValueKind == JsonValueKind.Array
+                ? list.EnumerateArray().Select(x => x.GetString() ?? "").ToArray() : [];
+            Require(manifest.GetProperty("schema").GetInt32() == 1 && manifest.GetProperty("component").GetString() == "ofcm" &&
+                manifest.GetProperty("apiVersion").GetString() == api &&
+                manifest.GetProperty("gameVersion").GetString() == Field("gameClientVersion") &&
+                Required("gameVersion") == Field("gameClientVersion") && capabilities.Length > 0 &&
+                capabilities.All(x => x.Length > 0), "OFCM 兼容性清单无效。");
+            range = new CompatibilityRange(Required("rf4ssHostApi"), Field("gameClientVersion"), capabilities);
+        }
         var revision = new BuildRevision(commit, date, title, Field("stableRelease"), Field("commit"),
-            Field("gameClientVersion"), api, Field("goVersion"));
+            Field("gameClientVersion"), api, Field("goVersion"), Compatibility: range);
         Require(Supported(revision), "增强版本与当前游戏、接口或编译工具不匹配。");
         return revision;
     }
     internal static void ValidateSource(string dir, BuildRevision r)
     {
+        var compatibilityPath = Combine(dir, "server/overlay/compatibility.json");
+        var compatibility = File.Exists(compatibilityPath) ? Disk.Read<JsonElement>(compatibilityPath, 65536) : (JsonElement?)null;
         var actual = InspectRevision(r.Commit, r.Date, r.Title,
             Disk.Read<JsonElement>(Combine(dir, "server/overlay/upstream.lock.json"), 65536),
-            File.ReadAllText(Combine(dir, "client/src/Rf4.Ofcm.Api/OfcmApi.cs")));
-        Require(actual == r, "源码与预览版本不符，请重新检查。");
+            File.ReadAllText(Combine(dir, "client/src/Rf4.Ofcm.Api/OfcmApi.cs")), compatibility);
+        // Pre-manifest baselines are allowed to validate a newer source tree.
+        // Once a revision was discovered with a manifest, compare the full
+        // compatibility range as part of the source identity.
+        Require(actual == r || (r.Compatibility == null && actual with { Compatibility = null } == r),
+            "源码与预览版本不符，请重新检查。");
     }
     // Older Hub builds cached a moving simulator/API against immutable source and release commits.
     // Correct only known source fields, preserving discovery dates, digests and withdrawn releases.
@@ -126,8 +177,10 @@ public sealed partial class Vault
                     var json=await Read("contents/server/overlay/upstream.lock.json?ref="+sha);
                     if (json=="") continue;
                     var api=await Read("contents/client/src/Rf4.Ofcm.Api/OfcmApi.cs?ref="+sha);
+                    var compatibility=await Read("contents/server/overlay/compatibility.json?ref="+sha);
                     using var data=JsonDocument.Parse(json);
-                    next=InspectRevision(sha,date,title,data.RootElement,api) with {Release=release};
+                    using var compatDoc=compatibility == "" ? null : JsonDocument.Parse(compatibility);
+                    next=InspectRevision(sha,date,title,data.RootElement,api,compatDoc?.RootElement) with {Release=release};
                 }
             }
             catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or HubError) { continue; }

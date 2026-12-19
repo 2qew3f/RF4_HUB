@@ -93,9 +93,9 @@ Hub 使用 Windows Forms + WebView2，本机核心使用 .NET 10。页面、插�
 
 ## 上游与启动交接
 
-社区正式版按发布记录、游戏适配版本、文件长度及 SHA-256 收录。首次使用的离线参考位于 [stable.json](../catalog/servers/stable.json)。下载中断保留 .part，若上游拒绝 Range 则重新获取。新版本可并存，现有环境继续引用原有摘要。
+社区正式版按发布记录、游戏适配版本、文件长度及 SHA-256 收录。首次使用的离线参考位于 [stable.json](../catalog/servers/stable.json)。下载中断保留 .part，若上游拒绝 Range 则重新获取。新版本可并存，现有环境继续引用原有摘要。RF4SS 包中的 `rf4ss-compatibility.json` 负责声明 Host API、游戏版本和能力集，缺少该文件的旧包按 legacy 兼容路径处理。
 
-[版本清单](../integrations/Revisions.cs) 优先读取 [OFCM 发布包](../integrations/OfcmRelease.cs)，按上游锁文件检查服务端、游戏、Go 与接口版本。正式版按版本号降序排列，之后是滚动预览和用户查询的源码提交。首次预览把 `latest` 解析到具体提交，两端可以共用一个提交或单独锁定。更新清单保留旧记录，已下架的预览版依靠已安装组件或校验通过的本机缓存。
+[版本清单](../integrations/Revisions.cs) 优先读取 [OFCM 发布包](../integrations/OfcmRelease.cs)，按 OFCM `compatibility.json` 协商 RF4SS Host API、游戏版本和能力集，再用上游锁文件检查源码构建所需的服务端、Go 与接口版本。正式版按版本号降序排列，之后是滚动预览和用户查询的源码提交。首次预览把 `latest` 解析到具体提交，两端可以共用一个提交或单独锁定。更新清单保留旧记录，已下架的预览版依靠已安装组件或校验通过的本机缓存。精确 SHA 只作为源码复现、审计和回滚信息。
 
 [装配预检](../core/ModContract.cs) 只读取清单和声明式内容。库中保存双端所需能力以及水域、可投放鱼种和物品的数量。重开时按启用包重新建立内容归属索引。包内短名以作者包 ID 划分命名空间，地图引用其他包的鱼种还需直接依赖和公开的鱼种键。投放规则由目标环境的服务端保存和执行。
 

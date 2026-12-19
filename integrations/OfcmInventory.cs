@@ -25,13 +25,22 @@ internal sealed class OfcmInventory
     private sealed record Framework(int Schema, string BepInExVersion, string UnityVersion, string Interop,
         string[]? RequiredInterop, string[]? Features);
     private sealed record Entry(string Path, string Sha256, long? Bytes, string? Component);
-    internal sealed record Compatibility(int Schema, string OfcmCommit, string SimulatorCommit, string Stock)
+    internal sealed record Compatibility(int Schema, string OfcmCommit, string SimulatorCommit, string Stock,
+        string? OfcmApi = null, string? Rf4ssHostApi = null, string[]? Capabilities = null)
     {
-        internal void Validate(BuildRevision? selected)
+        internal void Validate(BuildRevision? selected, string? gameVersion = null, string? api = null)
         {
             Require(Schema == 1 && Vault.HashId(OfcmCommit) && Vault.HashId(SimulatorCommit) &&
                 Stock != null && System.Text.RegularExpressions.Regex.IsMatch(Stock, @"\Av[0-9]+\.[0-9]+\.[0-9]+\z"),
                 "OFCM 兼容清单不完整。");
+            if (Rf4ssHostApi != null)
+            {
+                Require(gameVersion != null && Capabilities is { Length: > 0 } &&
+                    (OfcmApi == null || OfcmApi == api) &&
+                    new CompatibilityRange(Rf4ssHostApi, gameVersion, Capabilities)
+                        .Matches(Vault.Rf4ssHostApi, gameVersion, Vault.Rf4ssCapabilities),
+                    "OFCM 与 RF4SS Host API 不兼容。");
+            }
             Require(selected == null || (selected.Commit == OfcmCommit && selected.Simulator == SimulatorCommit &&
                 selected.Stock == Stock), "OFCM 和服务端来源与本次选择不一致，已保留原搭配。");
         }
@@ -80,7 +89,7 @@ internal sealed class OfcmInventory
         Require((CI.Equals(data.Target, "Client") || CI.Equals(data.Target, "Staging")) &&
             data.Platform == "win-x64", "需要 Windows x64 的 OFCM 客户端运行库。");
         Lock = data.Compatibility;
-        Lock?.Validate(null);
+        Lock?.Validate(null, data.GameVersion, data.ApiVersion);
         Api = data.ApiVersion;
         Require(Vault.SupportedApi(Api) && data.GameVersion == gameVersion,
             $"需要匹配的游戏和框架版本（RF4 {gameVersion} / OFCM {Vault.OfcmVersion}, {Vault.WaterApi}）");

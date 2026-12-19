@@ -555,6 +555,7 @@ internal sealed partial class Offline
                 v.State.Worlds.Add(local);
                 v.FavoriteTestFolder = Combine(temp,"private");
                 CheckFavorites(v, local);
+                CheckServiceStatus(v, local).GetAwaiter().GetResult();
                 var login = v.LoginCommand(local);
                 Expect(login.FileName == guest.FileName && login.WorkingDirectory == Combine(v.WorldPath(local.Id), "server", "bin") &&
                     login.Environment["RF4_HUB_WORLD_ROOT"] == v.WorldPath(local.Id), "one desktop login with isolated world configuration");

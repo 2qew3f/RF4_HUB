@@ -42,8 +42,13 @@ Object.assign(actions, {
     run('controller', { id }, info => {
       const w = world(id)
       const labels = { gameserver: tr('游戏服务'), gateway: tr('登录网关'), admin: tr('管理后台') }
+      const revision = value => value ? esc(value.slice(0, 8)) : ''
+      const serverBuild = p => p ? esc(p.version || tr('版本未识别')) + (p.commit ? ' · ' + revision(p.commit) : '') : tr('版本未识别')
+      const overlayBuild = (commit, api) => [api && 'API ' + esc(api), revision(commit)].filter(Boolean).join(' · ')
+      const room = live.lan && live.worldId === id && info.pathMatches && info.regionMatches
+      const adminRunning = info.services.some(p => p.name === 'admin' && ['starting','running','backoff'].includes(p.state))
       const states = {
-        running: tr('运行中'),
+        running: tr('等待服务就绪'),
         starting: tr('启动中'),
         failed: tr('启动失败'),
         backoff: tr('等待重启'),
@@ -55,8 +60,9 @@ Object.assign(actions, {
           panel(
             labels[p.name] +
               '　' +
-              tag(states[p.state], p.state === 'running' ? 'good' : p.state === 'failed' ? 'bad' : 'warm'),
-            (p.state === 'running' ? esc(p.version || tr('版本未识别')) + (p.commit ? ' · ' + esc(p.commit) : '') + '　' : '') +
+              tag(p.ready ? tr('已就绪') : states[p.state], p.ready ? 'good' : p.state === 'failed' ? 'bad' : 'warm'),
+            (p.state === 'running' && !info.running ? 'RF4SS ' + serverBuild(p) +
+              (p.overlayCommit ? ' · OFCM ' + overlayBuild(p.overlayCommit, p.overlayApi) : '') + '　' : '') +
               (p.changed ? tr('已安装新文件，重启后生效') + '　' : '') +
               (p.pid > 0 ? 'PID ' + p.pid + '　·　' : '') +
               tr('运行 ') +
@@ -73,12 +79,14 @@ Object.assign(actions, {
         tr('服务状态 · ') + w.name,
         '<div class="row"><strong>' +
           tr('本机服务 · ') +
-          info.services.filter(p => p.state === 'running').length +
-          '/3</strong>' +
+          info.services.filter(p => p.ready).length +
+          '/3 ' + tr('已就绪') + '</strong>' +
           plain(tr('刷新状态'), 'controller', id, 'refresh') +
           '</div>' +
-          group(line(tr('已安装服务端'), esc(info.installed || tr('版本未识别'))) +
-            line(tr('监督助手构建'), esc(info.assistant || tr('版本未识别')))) +
+          group(line(tr('已安装服务端'), 'RF4SS ' + esc(info.installed || tr('版本未识别'))) +
+            line(tr('运行中的服务端'), info.mixed ? tag(tr('组件版本不一致'), 'bad') : 'RF4SS ' + serverBuild(info.running)) +
+            (info.installedOverlay || info.installedApi ? line(tr('已安装的 OFCM'), overlayBuild(info.installedOverlay, info.installedApi)) : '') +
+            (info.running?.overlayCommit ? line(tr('运行中的 OFCM'), overlayBuild(info.running.overlayCommit, info.running.overlayApi)) : '')) +
           (info.mixed ? note(tr('运行组件版本不一致。请保存后停服并修复。'), 'warning') : '') +
           (details || hint(tr('控制中心正在读取服务列表。'))) +
           (info.mods ? panel(tr('服务端 MOD') + '　' + tag(info.mods.enabled + ' / ' + info.mods.total,'neutral'),
@@ -86,7 +94,7 @@ Object.assign(actions, {
             (info.mods.warnings ? ' · ' + tr('警告') + ' ' + info.mods.warnings : ''),
             button(tr('MOD 后台'),'modAdmin',id,'','external')) : '') +
           detailBox(
-            tr('连接信息'),
+            tr('连接与构建信息'),
             group(
               line(
                 tr('客户端'),
@@ -96,7 +104,9 @@ Object.assign(actions, {
                   tr('启动路径'),
                   info.pathMatches ? tag(tr('与当前环境一致')) : tag(tr('指向其他目录'), 'bad')
                 ) +
-                line(tr('区域'), info.regionMatches ? esc(w.setup.region) : tag(tr('区域不符'), 'bad'))
+                line(tr('区域'), info.regionMatches ? esc(w.setup.region) : tag(tr('区域不符'), 'bad')) +
+                line('RF4 Hub', esc(model.version || tr('版本未识别'))) +
+                line(tr('监督助手构建'), [esc(info.assistantVersion || ''), revision(info.assistant)].filter(Boolean).join(' · ') || tr('版本未识别'))
             )
           ) +
           (info.hasError ? note(tr('控制中心报告了异常，请查看服务端日志。'), 'warning') : ''),
@@ -104,9 +114,10 @@ Object.assign(actions, {
           (db.preferences.advanced ? button(tr('控制中心'), 'focus', id, '', 'external') : '') +
           (info.adminReady && info.pathMatches && info.regionMatches
             ? hot(tr('打开管理后台'), 'admin', id, 'server')
-            : info.pathMatches && info.regionMatches
+            : !adminRunning && info.pathMatches && info.regionMatches
               ? hot(tr('重连管理后台'), 'retryAdmin', id, 'refresh')
-              : '')
+              : '') +
+          (room && info.ready ? hot(tr('管理房间'), 'invitations', id, 'play') : '')
       )
     }),
   focusLogin: id => post('focusLogin', { id }),

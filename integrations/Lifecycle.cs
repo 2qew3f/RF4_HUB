@@ -61,11 +61,13 @@ public sealed partial class Vault
                 catch (HubError) when (attempt < 5) { work.Token.WaitHandle.WaitOne(400); continue; }
                 Require(info.PathMatches && info.RegionMatches, "控制中心指向其他客户端，已停止启动。");
                 Require(!info.Mixed, "运行中的服务组件版本不一致，请停止服务并修复。");
-                if (state.Ready && info.AdminReady && info.Services.Length == 3 &&
-                    info.Services.All(x => x.State == "running" && Processes().Any(p => p.Id == x.Pid &&
-                        CI.Equals(p.Path, Combine(WorldPath(id), "server", "bin", x.Name + ".exe")))) &&
-                    ServicesReady(info,work.Token).GetAwaiter().GetResult())
-                    return openLogin && state.Status != "game" ? Login(id, work, offset.HasValue) : state;
+                if (state.Ready && info.Ready)
+                {
+                    var processes = Processes().ToArray();
+                    if (info.Services.All(x => processes.Any(p => p.Id == x.Pid &&
+                        CI.Equals(p.Path, Combine(WorldPath(id), "server", "bin", x.Name + ".exe")))))
+                        return openLogin && state.Status != "game" ? Login(id, work, offset.HasValue) : state;
+                }
 
                 if (!requested && info.Services.Length == 3 && !state.Active.Contains("seed"))
                 {

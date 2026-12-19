@@ -406,6 +406,39 @@
     live = { ...live, lan: true, active:['gateway','admin','gameserver'] }
     draw()
     expect(main.querySelector('[data-action=invitations]')?.dataset.value === ok.id, 'Ready host can invite guests')
+    const realRun = run
+    try {
+      const services = ['gameserver','gateway','admin'].map((name,i) => ({
+        name, pid:120+i, restarts:0, seconds:90, state:'running', ready:true,
+        version:'0.1.13', commit:'1234567890abcdef', overlayCommit:'fedcba0987654321', overlayApi:'0.9.0'
+      }))
+      const info = {services, running:services[0], ready:true, pathMatches:true, regionMatches:true,
+        adminReady:true, installed:'v0.1.13+1234567', assistantVersion:'0.1.6', assistant:'7654321',
+        installedOverlay:'fedcba0987654321', installedApi:'0.9.0'}
+      model.controls[ok.id] = { status:'ready', primary:'login', current:true, panel:true }
+      for (const w of db.worlds) model.controls[w.id] ??= { status:'ready', primary:'login', current:true, panel:true }
+      run = (action, args, done) => {
+        expect(action==='controller' && args.id===ok.id,'Status targets the live world')
+        done(info)
+      }
+      actions.controller(ok.id)
+      expect(dlg.textContent.includes('3/3') && dlg.textContent.includes('RF4SS 0.1.13') &&
+        !dlg.textContent.includes('RF4SS 0.1.6') && dlg.textContent.includes('fedcba09') &&
+        dlg.querySelector('[data-action=invitations]') && dlg.querySelector('[data-action=admin]'),
+        'Ready room shows actual services and direct room controls')
+      if (window.captureServiceCheck) {
+        window.serviceCheckReady = true
+        await new Promise(resolve => { window.continueServiceCheck = resolve })
+      }
+      dlg.close()
+      Object.assign(info, {running:null, mixed:true, ready:false, adminReady:false})
+      services[2].ready = false
+      actions.controller(ok.id)
+      expect(dlg.textContent.includes('2/3') && dlg.textContent.includes('组件版本不一致') &&
+        !dlg.querySelector('[data-action=invitations],[data-action=admin],[data-action=retryAdmin]'),
+        'Pending admin and mixed services do not advertise room or restart actions')
+      dlg.close()
+    } finally { run = realRun }
     const beforeRoom = post
     try {
       let signedIn = false
@@ -419,7 +452,8 @@
         return signedIn ? {accounts:['friend'],routes:['192.168.1.20:443|key'],known:false} : {login:true}
       }
       await actions.invitations(ok.id)
-      expect($('roomPassword')?.type==='password','Room requires local administrator')
+      expect($('roomPassword')?.type==='password' && dlg.querySelector('[data-action=controller]'),
+        'Room requires local administrator and can return to service status')
       await actions.roomSignIn(ok.id)
       expect(dlg.textContent.includes('人数暂时未知') && $('roomPlayer').value==='friend','Room never guesses zero')
       expect($('guestPassword').type==='password' && !$('guestPassword').value, 'Room password stays optional')

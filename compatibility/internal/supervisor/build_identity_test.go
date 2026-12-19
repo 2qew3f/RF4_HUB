@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -40,7 +41,7 @@ func hostOf(t *testing.T, srv *httptest.Server) string {
 
 func TestFetchBuildParsesSelfReportedIdentity(t *testing.T) {
 	srv := newMetricsServer(t, metricsBody("20260101090000-test", "20260101010000", "abc1234", "/repo/.agents/worktrees/feature-x"))
-	bi := fetchBuild(hostOf(t, srv))
+	bi := fetchBuild(hostOf(t, srv), "gameserver", 42)
 	if bi == nil {
 		t.Fatal("fetchBuild returned nil, want identity")
 	}
@@ -55,11 +56,99 @@ func TestFetchBuildParsesSelfReportedIdentity(t *testing.T) {
 	}
 }
 
+func TestBuildEndpointRequiresTheSupervisedProcess(t *testing.T) {
+	const good = `{"process":"gateway","pid":42,"version":"0.1.13","commit":"abc1234","overlay_commit":"def9876","overlay_api":"0.9.0"}`
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{"current", 200, good},
+		{"wrong process", 200, strings.Replace(good, "gateway", "admin", 1)},
+		{"wrong PID", 200, strings.Replace(good, "42", "43", 1)},
+		{"missing version", 200, strings.Replace(good, "0.1.13", "", 1)},
+		{"malformed", 200, good + "{}"},
+		{"oversize", 200, good + strings.Repeat(" ", 4096)},
+		{"unavailable", 503, good},
+		{"redirect", 302, good},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var fallback atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/buildinfo" {
+					fallback.Add(1)
+					_, _ = w.Write([]byte(metricsBody("obsolete", "0", "old", "")))
+					return
+				}
+				w.Header().Set("Location", "/metrics")
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+			b := fetchBuild(hostOf(t, server), "gateway", 42)
+			if tc.name == "current" {
+				if b == nil || b.Version != "0.1.13" || b.Commit != "abc1234" || b.OverlayCommit != "def9876" || b.OverlayAPI != "0.9.0" {
+					t.Fatalf("expected separate server and overlay identities, got %+v", b)
+				}
+			} else if b != nil {
+				t.Fatalf("unexpected build %+v", b)
+			}
+			if fallback.Load() != 0 {
+				t.Fatal("invalid build response must not trigger metrics or redirects")
+			}
+		})
+	}
+}
+
+func TestLateBuildDoesNotReviveStoppedOrReplacedProcess(t *testing.T) {
+	for _, action := range []string{"stop", "replace"} {
+		t.Run(action, func(t *testing.T) {
+			started, release := make(chan struct{}), make(chan struct{})
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				close(started)
+				<-release
+				_, _ = w.Write([]byte(`{"process":"admin","pid":42,"version":"old"}`))
+			}))
+			defer server.Close()
+			s := New(t.TempDir(), "config.yaml", "")
+			p := s.procs["admin"]
+			p.spec.ObsPort = hostOf(t, server)
+			p.cmd, p.pid, p.state = &exec.Cmd{}, 42, StateRunning
+			done := make(chan struct{})
+			go func() { defer close(done); s.readBuild(p) }()
+			select {
+			case <-started:
+			case <-time.After(3 * time.Second):
+				close(release)
+				t.Fatal("build request did not start")
+			}
+			if action == "stop" {
+				if err := s.StopOne("admin"); err != nil {
+					close(release)
+					t.Fatal(err)
+				}
+			} else {
+				s.mu.Lock()
+				p.cmd = &exec.Cmd{} // Even the PID may have been reused.
+				s.clearBuild(p)
+				p.build = &BuildInfo{Version: "new"}
+				s.mu.Unlock()
+			}
+			close(release)
+			<-done
+			got := s.Status()[2].RunningBuild
+			if action == "stop" && got != nil || action == "replace" && (got == nil || got.Version != "new") {
+				t.Fatalf("late response after %s: %+v", action, got)
+			}
+		})
+	}
+}
+
 // 老构建的 /metrics 没有这条指标，必须返回 nil —— 而不是
 // 一个 Version 为空的 BuildInfo（那会被面板当成“版本正常”）。
 func TestFetchBuildWithoutMetricIsUnknown(t *testing.T) {
 	srv := newMetricsServer(t, "# no build info here\nrf4_uptime_seconds 12\n")
-	if bi := fetchBuild(hostOf(t, srv)); bi != nil {
+	if bi := fetchBuild(hostOf(t, srv), "gameserver", 42); bi != nil {
 		t.Fatalf("got %+v, want nil", bi)
 	}
 }
@@ -69,14 +158,14 @@ func TestFetchBuildNon200IsUnknown(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer srv.Close()
-	if bi := fetchBuild(hostOf(t, srv)); bi != nil {
+	if bi := fetchBuild(hostOf(t, srv), "gameserver", 42); bi != nil {
 		t.Fatalf("got %+v, want nil", bi)
 	}
 }
 
 func TestFetchBuildUnreachableIsUnknown(t *testing.T) {
 	// 127.0.0.1:1 正常关闭，连接会被拒绝。
-	if bi := fetchBuild("127.0.0.1:1"); bi != nil {
+	if bi := fetchBuild("127.0.0.1:1", "gameserver", 42); bi != nil {
 		t.Fatalf("got %+v, want nil", bi)
 	}
 }
@@ -209,10 +298,8 @@ func TestStatusHidesRunningBuildUnlessRunning(t *testing.T) {
 	s := New(t.TempDir(), "config.yaml", "")
 	p := s.procs["gameserver"]
 	s.mu.Lock()
-	p.buildMu.Lock()
 	p.build = &BuildInfo{Version: "v-old", BuildTS: "t", Commit: "c", Source: "s"}
 	p.buildRead = time.Now()
-	p.buildMu.Unlock()
 	p.state = StateRunning
 	s.mu.Unlock()
 
@@ -252,8 +339,6 @@ func TestReadBuildSkipsNonRunningProcess(t *testing.T) {
 	if got := atomic.LoadInt32(&hits); got != 0 {
 		t.Fatalf("readBuild fetched %d times for a stopped process, want 0", got)
 	}
-	p.buildMu.Lock()
-	defer p.buildMu.Unlock()
 	if p.build != nil {
 		t.Fatalf("stopped process got build %+v, want nil", p.build)
 	}
@@ -263,15 +348,11 @@ func TestReadBuildSkipsNonRunningProcess(t *testing.T) {
 func TestStopOneClearsRunningBuild(t *testing.T) {
 	s := New(t.TempDir(), "config.yaml", "")
 	p := s.procs["gameserver"]
-	p.buildMu.Lock()
 	p.build = &BuildInfo{Version: "v-old"}
 	p.buildRead = time.Now()
-	p.buildMu.Unlock()
 
 	s.StopOne("gameserver")
 
-	p.buildMu.Lock()
-	defer p.buildMu.Unlock()
 	if p.build != nil {
 		t.Fatalf("StopOne left stale build %+v, want nil", p.build)
 	}

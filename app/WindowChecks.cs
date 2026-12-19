@@ -76,8 +76,14 @@ internal sealed partial class HubForm
                 await Capture("language-" + lang);
             }
             using var fixture = new StreamReader(typeof(HubForm).Assembly.GetManifestResourceStream("GuidedSetup.js")!);
-            await Js("window.guidedResult=null;" + await fixture.ReadToEndAsync() +
+            await Js("window.guidedResult=null;window.captureServiceCheck=true;" + await fixture.ReadToEndAsync() +
                 ".then(x=>window.guidedResult=x, e=>window.guidedResult=String(e))");
+            await Until("window.serviceCheckReady || window.guidedResult !== null");
+            if (await Js("!!window.serviceCheckReady") == "true")
+            {
+                await Capture("room-services");
+                await Js("window.continueServiceCheck()");
+            }
             await Until("window.guidedResult !== null");
             var result = await Js("window.guidedResult");
             if (result != "\"ok\"")

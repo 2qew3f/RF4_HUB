@@ -18,8 +18,16 @@ public sealed partial class Vault
         var metadata = typeof(Vault).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>();
         string Read(string key) => metadata.Single(a => a.Key == key).Value ?? "";
         var commit = Read("OfcmCommit");
+        var simulator = Read("SimulatorCommit");
+        var api = Read("OfcmApi");
+        using var input = typeof(Vault).Assembly.GetManifestResourceStream("OfcmBaseline.contracts.json")
+            ?? throw new HubError(Contracts.Error);
+        using var snapshot = JsonDocument.Parse(input, new JsonDocumentOptions { AllowDuplicateProperties = false, MaxDepth = 12 });
+        var contracts = snapshot.RootElement;
         var source = new BuildRevision(commit, "", commit[..8], EnhancedSourceVersion,
-            Read("SimulatorCommit"), GameVersion, Read("OfcmApi"), "1.27.3");
+            simulator, GameVersion, api, "1.27.3",
+            Compatibility: Contracts.Requirements(contracts.GetProperty("ofcm"), GameVersion, api),
+            Host: Contracts.Host(contracts.GetProperty("rf4ss"), simulator));
         Require(Supported(source), "内置增强版的源码版本信息无效。");
         return source;
     }
@@ -86,8 +94,10 @@ public sealed partial class Vault
     private static BuildRevision RepairBaseline(BuildRevision r)
     {
         if (r.Compatibility != null) return r;
-        var baseline = r.Commit == FrameworkPin ? Fallback : r.Commit == PreviewBaseline.Commit ? PreviewBaseline : null;
-        return baseline == null ? r : r with { Simulator = baseline.Simulator, Api = baseline.Api };
+        if (r.Commit == FrameworkPin && r.Release == null)
+            return Fallback with { Date = r.Date, Title = r.Title };
+        return r.Commit == PreviewBaseline.Commit
+            ? r with { Simulator = PreviewBaseline.Simulator, Api = PreviewBaseline.Api } : r;
     }
     public IEnumerable<BuildRevision> Builds() => (State.OfcmChecked == null ? new[] { PreviewBaseline } : Array.Empty<BuildRevision>())
         .Concat(State.Revisions.Where(Supported).Select(RepairBaseline)).Append(Fallback)

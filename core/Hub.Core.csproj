@@ -7,6 +7,7 @@
     <AssemblyMetadata Include="OfcmCommit" Value="$(OfcmCommit)" />
     <AssemblyMetadata Include="SimulatorCommit" Value="$(SimulatorCommit)" />
     <AssemblyMetadata Include="OfcmApi" Value="$(OfcmApi)" />
+    <EmbeddedResource Include="../integrations/OfcmBaseline.contracts.json" LogicalName="OfcmBaseline.contracts.json" />
     <PackageReference Include="YamlDotNet" Version="18.1.1" />
     <!-- A clean development checkout can omit samples. A prepared or packaged build needs all four. -->
     <EmbeddedResource Condition="'$(RequireBundledSamples)' == 'true' Or Exists('$(SamplesDir)/OFCM-license.txt')"

@@ -193,7 +193,7 @@ internal sealed partial class Offline
         Expect(preview.Api == Vault.OfcmVersion && source.Api == Vault.WaterApi && preview.Simulator != source.Simulator,
             "a historic preview does not inherit the current source lock or API");
         v.State.Revisions.AddRange([archived with { Simulator = source.Simulator, Api = source.Api },
-            source with { Simulator = preview.Simulator, Api = preview.Api }]);
+            source with { Simulator = preview.Simulator, Api = preview.Api, Host = null, Compatibility = null }]);
         Expect(v.Builds().Single(r => r.Commit == preview.Commit) == archived &&
             v.Builds().Single(r => r.Commit == source.Commit) == source,
             "repair stale version pairs without reviving withdrawn releases");
@@ -249,9 +249,10 @@ internal sealed partial class Offline
             "managed certificate path");
         File.WriteAllText(loader,activeSettings.Replace("ServerCertificateSha256 = ","ServerCertificateSha256 = invalid"));
         Fails(()=>Configuration.BindClientIdentity(pinWorld),"never replace unknown certificate pin");
-        var pin = Vault.Fallback;
+        var pin = Vault.Fallback with { Compatibility = null, Host = null };
         var identity = new OfcmInventory.Compatibility(1,pin.Commit,pin.Simulator,pin.Stock);
         identity.Validate(pin);
+        Fails(()=>identity.Validate(Vault.Fallback),"a legacy manifest cannot waive the embedded host contract");
         Fails(()=>identity.Validate(pin with { Simulator = new string('f',40) }),"same tag, wrong upstream");
         using var feed=new ReleaseFeed();
         using var metadata=new HttpClient(feed);

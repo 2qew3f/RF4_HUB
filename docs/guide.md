@@ -124,9 +124,9 @@ Hub 优先用已安装的匹配版本，再检查完整缓存、资料库组件�
 
 首次使用「最新兼容版本」时，点「检查并继续」读取 GitHub 版本目录。预览列出实际下载量，确认后才获取组件。「仅使用本地资源」始终不联网。
 
-**客户端**的 OFCM 发布包自带 BepInEx。还需要与游戏版本匹配的互操作组件。可在预览中选择已有增强客户端或它的 `BepInEx/interop` 目录。无需提供 `global-metadata.dat` 或单独下载 BepInEx。SDK 供开发者使用。
+**客户端**的 OFCM 发布包自带 BepInEx。还需要与游戏版本匹配的互操作组件。可在预览中选择已有增强客户端、`BepInEx/interop` 目录或受信任的独立 `OFCM-Interop-win-x64-4.0.25034.zip`。Hub 只安装清单中的 13 个 DLL，包不包含 `global-metadata.dat`、`GameAssembly.dll` 或游戏资源，也无需玩家另装 BepInEx。SDK 供开发者使用。
 
-也可以在资料库或 Hub 旁放置 `components/interop-4.0.25034/` 或含互操作文件的 `components/client-4.0.25034-0.9.0.zip`（旧版为 `components/client-4.0.25034-0.8.0.zip`），让 Hub 自动识别。
+也可以在资料库或 Hub 旁放置 `components/interop-4.0.25034/`、`components/interop-4.0.25034.zip` 或含互操作文件的 `components/client-4.0.25034-0.9.0.zip`（旧版为 `components/client-4.0.25034-0.8.0.zip`），让 Hub 自动识别。独立包必须有 `ofcm-interop.json`，并通过逐文件 SHA-256 和程序集名称检查。
 
 **服务端**：新版发布包含四个已验证的预编译服务程序。Hub 会准备匹配的纯净服务端资源，校验兼容清单和文件摘要后直接安装，不要求 Go 或 Git。旧版或开发提交才会回退到应用补丁、测试和本机编译。上游只保留最近的预览版，已下架版本如缺少本地组件和缓存，请重新选版本。
 

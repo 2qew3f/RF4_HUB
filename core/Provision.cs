@@ -24,6 +24,9 @@ public sealed partial class Vault
         yield return Combine(AppContext.BaseDirectory, "components", GetFileName(water));
         yield return OfflineClient;
         yield return Combine(AppContext.BaseDirectory, "components", GetFileName(OfflineClient));
+        var interop = Combine(Root, "components", "interop-" + GameVersion + ".zip");
+        yield return interop;
+        yield return Combine(AppContext.BaseDirectory, "components", GetFileName(interop));
         foreach (var entry in State.Externals.Where(x => x.Check.Version == GameVersion))
             yield return entry.Check.Directory;
         foreach (var b in State.Bases.Where(x => x.Version == GameVersion && x.Healthy).OrderByDescending(x => x.Id == game))
@@ -79,14 +82,15 @@ public sealed partial class Vault
             try
             {
                 var local = Disk.Input(path);
-                if (build && InteropOnly(local))
+                if (build && (InteropOnly(local) || InteropBundle.IsArchive(local)))
                 {
                     if (water && !playerOnly)
                     {
                         if (!manual) continue;
                         throw new HubError(NeedScene);
                     }
-                    OfcmInventory.CheckReferences(local, bare:true, playerOnly:playerOnly, water:water);
+                    if (InteropOnly(local))
+                        OfcmInventory.CheckReferences(local, bare:true, playerOnly:playerOnly, water:water);
                     return local;
                 }
                 if (!manual && !MatchesClient(local, false, build)) continue;

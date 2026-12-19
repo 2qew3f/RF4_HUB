@@ -297,7 +297,7 @@ const translations = {
   "Hub 已更新": {"en":"Hub updated","fr":"Hub mis à jour","ru":"Hub обновлён"},
   "更新失败，已恢复旧版。": {"en":"Update failed. Previous version restored.","fr":"Échec de la mise à jour. Version précédente restaurée.","ru":"Обновление не удалось. Предыдущая версия восстановлена."},
   "找不到匹配的增强版本，请重新选择。": {"en":"This build is unavailable. Select another version.","fr":"Cette version est indisponible. Choisissez-en une autre.","ru":"Эта сборка недоступна. Выберите другую версию."},
-  "也可选择游戏对应的 BepInEx/interop 目录，Hub 将下载并校验运行库。": {"en":"You can also select BepInEx/interop for this game version. Hub will download and verify the runtime.","fr":"Vous pouvez aussi choisir le dossier BepInEx/interop de cette version du jeu. Hub téléchargera et vérifiera le moteur d’exécution.","ru":"Можно выбрать папку BepInEx/interop для этой версии игры. Hub скачает и проверит среду выполнения."},
+  "也可选择游戏对应的 BepInEx/interop 目录或独立 interop ZIP，Hub 将校验并安装运行库。": {"en":"You can also select the matching BepInEx/interop folder or a standalone interop ZIP. Hub will verify and install it.","fr":"Vous pouvez aussi choisir le dossier BepInEx/interop correspondant ou un ZIP interop autonome. Hub le vérifiera et l’installera.","ru":"Можно выбрать папку BepInEx/interop или отдельный interop ZIP. Hub проверит и установит его."},
   "最新兼容版本": {"en":"Latest compatible","fr":"Dernière compatible","ru":"Последняя совместимая"},
   "客户端增强版本": {"en":"Client revision","fr":"Révision du client","ru":"Сборка клиента"},
   "服务端增强版本": {"en":"Server revision","fr":"Révision du serveur","ru":"Сборка сервера"},

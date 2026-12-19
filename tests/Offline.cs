@@ -498,6 +498,7 @@ internal sealed partial class Offline
     public void Run()
     {
         CheckCompatibility();
+        CheckInteropBundle();
         CheckPrebuilt();
         var supervisorRoot = Combine(temp, "supervisor");
         var oldLauncher = Combine(supervisorRoot, "server", "bin", "launcher.exe");

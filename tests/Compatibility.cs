@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.IO.Compression;
 using Rf4Hub;
 using static Scenarios;
 using static System.IO.Path;
@@ -19,5 +20,34 @@ internal sealed partial class Offline
             Expect((range with { Rf4ssHostApi=valid }).Matches(host), "exact and bounded Host API requirements");
         Expect(range == range with { Capabilities=["session-events","request-hooks"] } &&
             !(range with { Capabilities=["request-hooks","request-hooks"] }).Valid, "capability set equality and duplicate rejection");
+    }
+
+    private void CheckInteropBundle()
+    {
+        var source = Combine(temp, "bad-interop");
+        Directory.CreateDirectory(source);
+        File.WriteAllText(Combine(source, InteropBundle.Manifest), "{\"schema\":1,\"component\":\"ofcm-interop\",\"target\":\"Interop\",\"platform\":\"win-x64\",\"gameVersion\":\"4.0.25034\",\"unityVersion\":\"2022.3.62f3\",\"bepInExVersion\":\"6.0.0-be.793+dbc82f0\",\"requiredInterop\":[\"UnityEngine.CoreModule.dll\"],\"files\":[]}");
+        var zip = Combine(temp, "bad-interop.zip");
+        ZipFile.CreateFromDirectory(source, zip);
+        Fails(() => InteropBundle.Extract(zip, Combine(temp, "bad-stage"), new(), "4.0.25034"),
+            "rejects an incomplete standalone interop archive");
+        var actual = Environment.GetEnvironmentVariable("RF4HUB_INTEROP_ZIP");
+        if (!string.IsNullOrWhiteSpace(actual) && File.Exists(actual))
+        {
+            using var v = new Vault(Combine(temp, "interop-real"));
+            var root = InteropBundle.Extract(actual, Combine(v.Root, "staging"), new(), "4.0.25034");
+            Expect(Directory.GetFiles(root, "*.dll").Length == 13 &&
+                !Directory.EnumerateFiles(v.Root, "global-metadata.dat", SearchOption.AllDirectories).Any() &&
+                !Directory.EnumerateFiles(v.Root, "GameAssembly.dll", SearchOption.AllDirectories).Any(),
+                "standalone interop package installs only the allow-listed assemblies");
+
+            var tamperedRoot = Combine(temp, "interop-tampered");
+            ZipFile.ExtractToDirectory(actual, tamperedRoot);
+            File.WriteAllText(Combine(tamperedRoot, "unexpected.txt"), "must be rejected");
+            var tampered = Combine(temp, "interop-tampered.zip");
+            ZipFile.CreateFromDirectory(tamperedRoot, tampered);
+            Fails(() => InteropBundle.Extract(tampered, Combine(temp, "tampered-stage"), new(), "4.0.25034"),
+                "rejects files outside the standalone interop manifest");
+        }
     }
 }

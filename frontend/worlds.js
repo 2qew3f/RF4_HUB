@@ -545,7 +545,7 @@ function installRows(steps = []) {
       : '') +
     (steps.some(x => x.stock && !x.stock.local) ? button(tr('使用本地 ZIP'), 'draftServer', '', '', 'folder') : '') +
     (choose
-      ? hint(tr('也可选择游戏对应的 BepInEx/interop 目录，Hub 将下载并校验运行库。')) + '<div class="actions">' +
+      ? hint(tr('也可选择游戏对应的 BepInEx/interop 目录或独立 interop ZIP，Hub 将校验并安装运行库。')) + '<div class="actions">' +
         plain(tr('指定本地 ZIP'), 'componentPath', 'zip') +
         plain(tr('指定已有目录'), 'componentPath', 'folder') +
         '</div>'

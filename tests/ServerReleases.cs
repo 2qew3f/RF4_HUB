@@ -10,9 +10,20 @@ internal sealed partial class Offline
     {
         public string Json = "";
         public Dictionary<long, string> Files = [];
+        public Dictionary<string, string> Downloads = new(StringComparer.Ordinal);
+        public List<string> Requested = [];
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             var url = request.RequestUri!;
+            if (Downloads.TryGetValue(url.AbsoluteUri, out var path))
+            {
+                Expect(url.Scheme == "https" && url.Host == "github.com" &&
+                    url.AbsolutePath.StartsWith("/OpenFisherCommunity/OFCM/releases/download/", StringComparison.Ordinal) &&
+                    request.Method == HttpMethod.Get && request.Headers.Range == null,
+                    "only the selected release may supply an uncached component");
+                Requested.Add(GetFileName(path));
+                return Task.FromResult(new HttpResponseMessage { Content = new StreamContent(File.OpenRead(path)) });
+            }
             Expect(url.Host == "api.github.com", "server requests stay on the release API");
             HttpContent content = url.AbsolutePath.EndsWith("/releases", StringComparison.Ordinal)
                 ? new StringContent(Json) : new StreamContent(File.OpenRead(Files[long.Parse(url.Segments[^1])]));

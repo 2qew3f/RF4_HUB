@@ -212,7 +212,7 @@ function buildManager() {
       tag('API '+selected.api,'neutral')+'</div>'+
       hint('RF4 '+esc(selected.game)+' · '+tr('服务端')+' '+esc(selected.stock))+
       (selected.release ? '' : hint(esc(selected.title))) +
-      line(tr('客户端')+(selected.release?' · '+bytes(selected.release.client.bytes):''),action(true))+
+      line(tr('客户端')+(selected.release?' · '+bytes(selected.release.client.bytes+(selected.release.interop?.bytes||0)):''),action(true))+
       line(tr('服务端')+(selected.release?.server?' · '+bytes(selected.release.server.bytes):selected.release?' · '+tr('补丁')+' '+bytes(selected.release.overlay.bytes):''),action(false))+
       hint(tr(selected.release?'客户端直接安装发布包，服务端优先使用预编译增强包。缺少预编译包时才按所选版本构建。':'复用本地运行库，重新编译客户端插件。'))+
       (selected.release?.server ? hint(tr('直接安装已编译的服务端，无需构建工具。')) : hint(tr('首次构建需要几分钟，源码与构建依赖的下载量另计。')))+
@@ -241,18 +241,27 @@ actions.prepareRevision=(side,requested)=>{
   const client=side==='client'
   const existing=findPack(client?'framework':'enhanced',r.game).find(p=>matchesDistribution(p,r))
   if(existing) return actions.packageInfo(existing.id)
+  const install = client ? r.release : r.release?.server
+  const review = path => run('reviewClient',{revision,path},step=>{
+    const network=step.bytes>0
+    const offline=network && db.preferences.localResourcesOnly
+    actions.installReviewedClient=()=>run('buildClient',{revision,network},p=>actions.packageInfo(p.id))
+    popup(tr('安装客户端'),installRows([step])+
+      (offline ? note(tr('已启用仅使用本地资源。请导入本地包，或在设置中关闭此选项。'),'warning') : ''),
+      cancel()+(offline?'':hot(tr(network?'联网获取并确认':'安装发布包'),'installReviewedClient')))
+  })
   actions.startRevision=async kind=>{
     const path=kind?await pick(kind):''
     if(kind&&!path) return
+    if(client && install) return review(path)
     return run(client?'buildClient':'buildServer',{revision,path},p=>actions.packageInfo(p.id))
   }
-  const install = client ? r.release : r.release?.server
+  if(client && install && (r.release.interop || model.localClient)) return review('')
   popup(client ? tr(install?'安装客户端':'构建客户端') : tr(install?'安装服务端':'构建服务端'),
     group(line('RF4',esc(r.game))+line('OFCM',esc(releaseName(r)))+
       line(tr('服务端'),esc(r.stock)) + hint(esc(r.title))) +
-    (client ? hint(tr(install ? '安装官方客户端包，复用本机 interop。' : '复用本地运行库，重新编译客户端插件。')) +
-      (!model.localClient && !r.release?.interop ? hint(tr('也可选择游戏对应的 BepInEx/interop 目录或独立 interop ZIP，Hub 将校验并安装运行库。')) :
-       !model.localClient && r.release?.interop ? hint(tr('确认创建或应用时，Hub 会自动准备所需组件。')) : '') :
+    (client ? hint(tr(install ? '此版本需要本地客户端组件。' : '复用本地运行库，重新编译客户端插件。')) +
+      (!model.localClient ? hint(tr('也可选择游戏对应的 BepInEx/interop 目录或独立 interop ZIP，Hub 将校验并安装运行库。')) : '') :
       install ? hint(tr('直接安装已编译的服务端，无需构建工具。')) : note(tr('首次构建需要几分钟，源码与构建依赖的下载量另计。'),'warning')),
     cancel()+(client&&!model.localClient && !r.release?.interop ?
       button(tr('指定本地 ZIP'),'startRevision','zip')+hot(tr('指定已有目录'),'startRevision','folder') :

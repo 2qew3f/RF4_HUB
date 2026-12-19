@@ -1,7 +1,9 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.IO.Compression;
 using Rf4Hub;
 using static Scenarios;
+using static Rf4Hub.Guard;
 using static System.IO.Path;
 
 internal sealed partial class Offline
@@ -24,6 +26,7 @@ internal sealed partial class Offline
 
     private void CheckInteropBundle()
     {
+        const string game = Vault.GameVersion;
         var source = Combine(temp, "bad-interop");
         Directory.CreateDirectory(source);
         File.WriteAllText(Combine(source, InteropBundle.Manifest), "{\"schema\":1,\"component\":\"ofcm-interop\",\"target\":\"Interop\",\"platform\":\"win-x64\",\"gameVersion\":\"4.0.25034\",\"unityVersion\":\"2022.3.62f3\",\"bepInExVersion\":\"6.0.0-be.793+dbc82f0\",\"requiredInterop\":[\"UnityEngine.CoreModule.dll\"],\"files\":[]}");
@@ -36,7 +39,7 @@ internal sealed partial class Offline
         {
             using var v = new Vault(Combine(temp, "interop-real"));
             var root = InteropBundle.Extract(actual, Combine(v.Root, "staging"), new(), "4.0.25034");
-            Expect(Directory.GetFiles(root, "*.dll").Length == 13 &&
+            Expect(Directory.GetFiles(root, "*.dll").Length == 57 && InteropBundle.Runtime.Length == 57 &&
                 !Directory.EnumerateFiles(v.Root, "global-metadata.dat", SearchOption.AllDirectories).Any() &&
                 !Directory.EnumerateFiles(v.Root, "GameAssembly.dll", SearchOption.AllDirectories).Any(),
                 "standalone interop package installs only the allow-listed assemblies");
@@ -48,6 +51,49 @@ internal sealed partial class Offline
             ZipFile.CreateFromDirectory(tamperedRoot, tampered);
             Fails(() => InteropBundle.Extract(tampered, Combine(temp, "tampered-stage"), new(), "4.0.25034"),
                 "rejects files outside the standalone interop manifest");
+            var original = JsonNode.Parse(File.ReadAllText(Combine(tamperedRoot, InteropBundle.Manifest)))!;
+            void Reject(string label, Action<ZipArchive, JsonNode> change)
+            {
+                var copy = Combine(temp, NewId() + ".zip");
+                File.Copy(actual, copy);
+                using (var archive = ZipFile.Open(copy, ZipArchiveMode.Update))
+                {
+                    var json = original.DeepClone();
+                    change(archive, json);
+                    archive.GetEntry(InteropBundle.Manifest)!.Delete();
+                    using var writer = new StreamWriter(archive.CreateEntry(InteropBundle.Manifest).Open());
+                    writer.Write(json.ToJsonString());
+                }
+                Fails(() => InteropBundle.Extract(copy, Combine(temp, NewId()), new(), game, true), label);
+            }
+            static void Replace(ZipArchive archive, JsonNode json, string path, string body)
+            {
+                var entry = json["files"]!.AsArray().Single(f => (string?)f!["path"] == path)!;
+                var bytes = System.Text.Encoding.UTF8.GetBytes(body);
+                entry["sha256"] = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+                entry["bytes"] = bytes.Length;
+                archive.GetEntry(path)?.Delete();
+                using var stream = archive.CreateEntry(path).Open();
+                stream.Write(bytes);
+            }
+            Reject("client rejects a different license even with a matching manifest", (z, j) => Replace(z, j, "LICENSE", "changed"));
+            Reject("client checks PE identities of transitive dependencies", (z, j) =>
+                Replace(z, j, "BepInEx/interop/UnityEngine.JSONSerializeModule.dll", "not a DLL"));
+            Reject("a manifest cannot authorize an additional DLL", (z, j) =>
+            {
+                j["requiredInterop"]!.AsArray().Add("Other.dll");
+                j["files"]!.AsArray().Add(new JsonObject { ["path"]="BepInEx/interop/Other.dll", ["component"]="interop" });
+                Replace(z, j, "BepInEx/interop/Other.dll", "not allowed");
+            });
+            Reject("null assembly name is rejected cleanly", (_, j) => j["requiredInterop"]![0] = null);
+            Reject("reject a missing transitive assembly", (z, _) => z.GetEntry("BepInEx/interop/UnityEngine.JSONSerializeModule.dll")!.Delete());
+            Reject("reject duplicate ZIP entries", (z, _) => z.CreateEntry("LICENSE"));
+            var wrapper = Combine(temp, "wrapped.zip");
+            ZipFile.CreateFromDirectory(GetDirectoryName(GetDirectoryName(root)!)!, wrapper, CompressionLevel.Fastest, true);
+            InteropBundle.Preview(wrapper, game, true);
+            using (var archive = ZipFile.Open(wrapper, ZipArchiveMode.Update))
+                archive.CreateEntry("outside.txt");
+            Fails(() => InteropBundle.Preview(wrapper, game, true), "reject an extra sibling outside the archive wrapper");
         }
     }
 }

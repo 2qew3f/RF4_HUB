@@ -9,7 +9,7 @@ internal sealed partial class Offline
     // Replay an actual GitHub release listing and its original assets without
     // granting permission to download tools, launch a game or touch a real library.
     internal static async Task CheckDistribution(string scratch, string assets, string stockZip,
-        string? interop, string? coreListing)
+        string? interop, string? coreListing, string? game)
     {
         var root = GetFullPath(scratch);
         Require(GetFileName(root).StartsWith("hub-check-") && !Path.Exists(root), "需要全新的隔离测试库。");
@@ -38,8 +38,19 @@ internal sealed partial class Offline
             Require(new FileInfo(source).Length == file.Bytes && Disk.Sha(source) == file.Sha256, name);
             File.Copy(source, Combine(root, "downloads", file.Sha256 + ".zip"));
         }
-        Cache(release.Server!, OfcmRelease.ServerBinary);
-        if (interop != null) Cache(release.Client, OfcmRelease.Player);
+        var automatic = interop == "auto";
+        if (automatic)
+        {
+            Require(release.Interop != null, "需要带有 interop 的预览版。");
+            foreach (var name in new[] { OfcmRelease.Player, OfcmRelease.InteropName, OfcmRelease.ServerBinary })
+                feed.Downloads.Add($"https://github.com/OpenFisherCommunity/OFCM/releases/download/{release.Tag}/{name}", Asset(name));
+        }
+        else
+        {
+            Cache(release.Server!, OfcmRelease.ServerBinary);
+            if (interop != null) Cache(release.Client, OfcmRelease.Player);
+        }
+        if (coreListing == "-") coreListing = null;
         if (coreListing != null)
         {
             Listing(coreListing, "rf4ss-compatibility.json");
@@ -48,20 +59,57 @@ internal sealed partial class Offline
         var stock = v.ImportServer(GetFullPath(stockZip), local);
         if (coreListing != null) Expect(stock.Host?.Resources == r.Host!.Resources && stock.Host != null,
             "published RF4SS contract and embedded Core inventory match the selected resources");
-        var plain = Prepare(v) with { ServerId=stock.Id, FrameworkId="" };
+        Setup plain;
+        if (game == null)
+        {
+            plain = Prepare(v) with { ServerId=stock.Id, FrameworkId="" };
+            v.State.Packages.RemoveAll(p => p.Id != stock.Id);
+            v.Commit();
+        }
+        else
+        {
+            var scan = v.Scan(GetFullPath(game), false, null, local);
+            Require(scan.Verdict == "package" && scan.LinkableBytes > 0, "需要纯净的独立版测试副本。");
+            var imported = v.ImportBase(scan, local, true);
+            plain = new(imported.Id, stock.Id, "", "CN", "info", []);
+        }
+        var world = v.Create("Distribution", 0, plain, local);
+        Expect(!v.HasLocalClient(), "clean library has no discoverable client runtime");
         var request = plain with { ServerId=Vault.ServerIntent, ServerRevision="latest", StockTag=stock.Version,
             FrameworkId=interop == null ? "" : Vault.ClientIntent, ClientRevision=interop == null ? "" : "latest" };
-        var plan = await v.PreviewInstall(request, null, interop == null ? null : GetFullPath(interop), local);
+        if (automatic && v.BundledMods().Any())
+            request = request with { Mods=[new(Vault.ModIntent+"community.ofcm.remote-shop"), new(Vault.ModIntent+"community.ofcm.skip-intro")] };
+        var plan = await v.PreviewInstall(request, world.Id, interop == null || automatic ? null : GetFullPath(interop), local);
         Require(plan.Blocks.Count == 0, string.Join(" / ", plan.Blocks));
-        Expect(!plan.RequiresNetwork && plan.Steps!.All(s => !s.BuildOnline && s.Key != "tool"),
-            "offline plan uses only cached distributions and verified local inputs");
-        var resolved = await v.Provision(plan, null, local);
+        Expect(plan.Steps!.All(s => !s.BuildOnline && s.Key != "tool") && feed.Requested.Count == 0,
+            "planning requires no downloads, source checkout or compilers");
+        if (automatic)
+        {
+            var expected = release.Client.Bytes + release.Interop!.Bytes + release.Server!.Bytes;
+            var clientOnly = await v.PreviewInstall(plain with { FrameworkId=Vault.ClientIntent, ClientRevision="latest" },
+                world.Id, null, local);
+            var serverOnly = await v.PreviewInstall(request with { FrameworkId="", ClientRevision="", Mods=[] },
+                world.Id, null, local);
+            Expect(plan.RequiresNetwork && plan.Steps!.Sum(s => s.Bytes) == expected &&
+                clientOnly.Blocks.Count == 0 && clientOnly.Steps!.Single().Bytes == expected - release.Server.Bytes &&
+                serverOnly.Blocks.Count == 0 && serverOnly.Steps!.Sum(s => s.Bytes) == release.Server.Bytes,
+                $"clean installs charge exactly the selected assets ({expected} bytes for both sides)");
+            Fails(() => v.Provision(plan, world.Id, local).GetAwaiter().GetResult(),
+                "declining the network confirmation leaves the clean installation untouched");
+            Expect(feed.Requested.Count == 0 && v.State.Packages.All(p => p.Kind == "server"),
+                "no implicit client runtime or build tools");
+        }
+        else Expect(!plan.RequiresNetwork, "offline plan uses verified local inputs");
+        var resolved = await v.Provision(plan, world.Id, automatic ? new Work() : local);
+        if (automatic) Expect(feed.Requested.Count == 3 &&
+            feed.Requested.ToHashSet().SetEquals([OfcmRelease.Player, OfcmRelease.InteropName, OfcmRelease.ServerBinary]) &&
+            resolved.ClientRevision == r.Commit && resolved.ServerRevision == r.Commit,
+            "exactly three published archives, no local picker and no compiler");
         var server = v.State.Package(resolved.ServerId);
         Expect(server.Pair?.ResourceTag == stock.Version && server.Pair.Simulator == r.Simulator &&
             server.Pair.Overlay == r.Commit && server.Host == r.Host && server.ServerApi == r.Api,
             "installed identity belongs to the published processes, independent of the resource donor");
         Console.WriteLine($"RF4SS resources {stock.Version} / compiled {r.Simulator} / OFCM {r.Commit} / API {r.Api}");
-        var world = v.Create("Distribution", 0, plain, local);
         v.Change(world.Id, resolved, local);
         v.CheckWorld(world.Id, local, true);
         var folder = v.WorldPath(world.Id);
@@ -72,6 +120,11 @@ internal sealed partial class Offline
         if (interop != null)
         {
             var cfg = File.ReadAllText(Combine(folder, "client", "BepInEx", "config", "BepInEx.cfg"));
+            var installed = Combine(folder, "client", "BepInEx", "interop");
+            if (release.Interop != null)
+                Expect(Directory.GetFiles(installed, "*.dll").Select(GetFileName).ToHashSet().SetEquals(InteropBundle.Runtime) &&
+                    v.State.Package(resolved.FrameworkId).ClientArchive == release.Client.Sha256,
+                    "all reviewed assemblies and the original player archive receipt");
             Expect(cfg.Contains("UpdateInteropAssemblies = false") &&
                 File.Exists(Combine(folder, "client", "BepInEx", "interop", "Assembly-CSharp.dll")) &&
                 File.Exists(Combine(folder, "client", "BepInEx", "core", "BepInEx.Unity.IL2CPP.dll")) &&
@@ -80,7 +133,8 @@ internal sealed partial class Offline
         }
         v.Change(world.Id, plain, local);
         v.CheckWorld(world.Id, local, true);
-        Expect(!File.Exists(receipt) && !File.Exists(Combine(folder, "server", OfcmRelease.Contract)) &&
+        Expect(!File.Exists(Combine(folder, "client", "winhttp.dll")) && !File.Exists(receipt) &&
+            !File.Exists(Combine(folder, "server", OfcmRelease.Contract)) &&
             (!File.Exists(identity) || Disk.Read<JsonElement>(identity).GetProperty("version").GetString() == stock.Version),
             "return to the original service removes overlay identities");
         v.Reload();

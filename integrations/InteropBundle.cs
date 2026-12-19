@@ -1,15 +1,22 @@
 using System.IO.Compression;
-using System.Text.RegularExpressions;
 
 namespace Rf4Hub;
 
-// Standalone interop archives contain only the allow-listed managed assemblies
-// needed by OFCM. They never grant permission to copy game binaries or metadata.
+// Only Hub's reviewed runtime inventory can authorize an assembly. A manifest
+// inside a player's ZIP describes its contents, it cannot extend this list.
 internal static class InteropBundle
 {
     internal const string Manifest = "ofcm-interop.json";
-    private const string InteropRoot = "BepInEx/interop";
-    private static readonly Regex FileName = new(@"\A[A-Za-z0-9_.-]+\.dll\z", RegexOptions.CultureInvariant);
+    private const string InteropRoot = "BepInEx/interop/";
+    private const string License = "def23f6a4c4f05a86a948d532dbb118bf3c3c4cd38b531fd91783ed963961222";
+    private const string Invalid = "独立 interop 包不完整或已损坏，请重新下载。";
+    internal static readonly string[] Runtime = ReadRuntime();
+    private static string[] ReadRuntime()
+    {
+        using var input = typeof(InteropBundle).Assembly.GetManifestResourceStream("InteropRuntime.json")
+            ?? throw new HubError(Invalid);
+        return JsonSerializer.Deserialize<string[]>(input) ?? throw new HubError(Invalid);
+    }
 
     internal static bool IsArchive(string path)
     {
@@ -17,9 +24,7 @@ internal static class InteropBundle
         try
         {
             using var zip = ZipFile.OpenRead(path);
-            var names = zip.Entries.Select(e => e.FullName.Replace('\\', '/')).ToArray();
-            return names.Contains(Manifest, StringComparer.OrdinalIgnoreCase) ||
-                names.Count(x => x.EndsWith("/" + Manifest, StringComparison.OrdinalIgnoreCase)) == 1;
+            return zip.Entries.Any(e => CI.Equals(GetFileName(e.FullName.Replace('\\', '/')), Manifest));
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
         {
@@ -27,65 +32,79 @@ internal static class InteropBundle
         }
     }
 
-    internal static string Extract(string archive, string stage, Work work, string game)
+    private sealed record Entry(string Path, long Bytes, string Sha256, string Component);
+    private sealed record Inventory(string Prefix, bool Complete, Entry[] Files);
+
+    // Check the entire archive before extracting anything, including siblings
+    // outside a single optional wrapper directory. During planning read only JSON.
+    private static Inventory Inspect(string archive, string game, bool complete)
     {
-        var extract = Disk.Child(stage, "interop");
-        Archives.Unpack(archive, extract, work, max:256L << 20, maxEntries:64);
-        var root = Archives.FindRoot(extract, Manifest);
-        Validate(root, game, work);
-        return Disk.Child(root, InteropRoot);
+        try
+        {
+            using var zip = ZipFile.OpenRead(archive);
+            Archives.CheckEntries(zip, archive, max:256L << 20, maxEntries:64);
+            var manifest = zip.Entries.Single(e => e.Name == Manifest);
+            var prefix = manifest.FullName[..^Manifest.Length];
+            Require((prefix == "" || prefix.EndsWith('/') && prefix.Count(c => c == '/') == 1 && !prefix.Contains('\\')) &&
+                manifest.Length is > 0 and <= 65536, Invalid);
+            using var input = manifest.Open();
+            var bytes = new byte[manifest.Length];
+            input.ReadExactly(bytes);
+            Require(input.ReadByte() == -1, Invalid);
+            using var doc = Contracts.Parse(bytes);
+            var json = doc.RootElement;
+            Require(json.GetProperty("schema").GetInt32() == 1 &&
+                json.GetProperty("component").GetString() == "ofcm-interop" &&
+                json.GetProperty("target").GetString() == "Interop" &&
+                json.GetProperty("platform").GetString() == "win-x64" &&
+                json.GetProperty("gameVersion").GetString() == game &&
+                json.GetProperty("unityVersion").GetString() == "2022.3.62f3" &&
+                json.GetProperty("bepInExVersion").GetString() == "6.0.0-be.793+dbc82f0",
+                "独立 interop 包与当前游戏或 BepInEx 版本不匹配。");
+            var required = json.GetProperty("requiredInterop").EnumerateArray().Select(x => x.GetString()).ToArray();
+            bool Matches(string[] names) => names.Length == required.Length &&
+                names.ToHashSet(StringComparer.Ordinal).SetEquals(required!);
+            var full = Matches(Runtime);
+            Require(full || !complete && Matches(OfcmInventory.WaterInterop.Select(x => x + ".dll").ToArray()), Invalid);
+            var files = json.GetProperty("files").Deserialize<Entry[]>(Disk.Json);
+            Require(files != null && files.Length == required.Length + 1, Invalid);
+            var remaining = required.Select(name => InteropRoot + name).Append("LICENSE").ToHashSet(StringComparer.Ordinal);
+            var entries = zip.Entries.ToDictionary(e => e.FullName, StringComparer.Ordinal);
+            Require(entries.Count == files.Length + 1, Invalid);
+            foreach (var file in files)
+            {
+                Require(file is { Component:"interop", Bytes: > 0 and <= 128L << 20 } && remaining.Remove(file.Path) &&
+                    entries.TryGetValue(prefix + file.Path, out var entry) && file.Bytes == entry.Length &&
+                    ServerResources.Digest(file.Sha256) && (file.Path != "LICENSE" || file.Sha256 == License), Invalid);
+            }
+            Require(remaining.Count == 0 && entries.Values.All(e =>
+                (e.ExternalAttributes >> 16 & 0xF000) is 0 or 0x8000 &&
+                (e.ExternalAttributes & (int)FileAttributes.Directory) == 0), Invalid);
+            return new(prefix, full, files);
+        }
+        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or
+            FormatException or InvalidDataException or ArgumentException or EndOfStreamException)
+        {
+            throw new HubError(Invalid);
+        }
     }
 
-    internal static void Validate(string root, string game, Work work)
+    internal static void Preview(string archive, string game, bool complete) => Inspect(archive, game, complete);
+
+    internal static string Extract(string archive, string stage, Work work, string game, bool complete = false)
     {
-        var path = Disk.Child(root, Manifest);
-        Disk.NoLinks(path);
-        Require(File.Exists(path), "独立 interop 包缺少兼容清单。");
-        using var doc = Contracts.Parse(File.ReadAllBytes(path));
-        var json = doc.RootElement;
-        Require(json.GetProperty("schema").GetInt32() == 1 &&
-            json.GetProperty("component").GetString() == "ofcm-interop" &&
-            json.GetProperty("target").GetString() == "Interop" &&
-            json.GetProperty("platform").GetString() == "win-x64" &&
-            json.GetProperty("gameVersion").GetString() == game &&
-            json.GetProperty("unityVersion").GetString() == "2022.3.62f3" &&
-            json.GetProperty("bepInExVersion").GetString() == "6.0.0-be.793+dbc82f0",
-            "独立 interop 包与当前游戏或 BepInEx 版本不匹配。");
-        var required = json.GetProperty("requiredInterop").EnumerateArray().Select(x => x.GetString()!).ToArray();
-        Require(required.Length is > 0 and <= 64 && required.All(x => FileName.IsMatch(x)) &&
-            required.Distinct(StringComparer.OrdinalIgnoreCase).Count() == required.Length,
-            "独立 interop 包的程序集清单无效。");
-        var files = json.GetProperty("files");
-        Require(files.ValueKind == System.Text.Json.JsonValueKind.Array && files.GetArrayLength() == required.Length + 1,
-            "独立 interop 包的文件清单无效。");
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var item in files.EnumerateArray())
+        using var locked = File.OpenRead(Disk.Input(archive));
+        var inventory = Inspect(archive, game, complete);
+        var extract = Disk.Child(stage, "interop");
+        Archives.Unpack(archive, extract, work, max:256L << 20, maxEntries:64);
+        var root = inventory.Prefix == "" ? extract : Disk.Child(extract, inventory.Prefix.TrimEnd('/'));
+        foreach (var file in inventory.Files)
         {
-            var rel = item.GetProperty("path").GetString()!.Replace('\\', '/');
-            Require(seen.Add(rel) && (rel is "LICENSE" || rel.StartsWith(InteropRoot + "/", StringComparison.Ordinal)),
-                "独立 interop 包包含未允许的路径。");
-            if (rel == "LICENSE") continue;
-            var name = rel[(InteropRoot.Length + 1)..];
-            Require(required.Any(x => StringComparer.OrdinalIgnoreCase.Equals(x, name)) && FileName.IsMatch(name),
-                "独立 interop 包包含未声明的程序集。");
-            var file = Disk.Child(root, rel);
-            Disk.NoLinks(file);
-            Require(File.Exists(file) && new FileInfo(file).Length == item.GetProperty("bytes").GetInt64() &&
-                ServerResources.Digest(item.GetProperty("sha256").GetString()) &&
-                Disk.Sha(file) == item.GetProperty("sha256").GetString(), Contracts.Error);
+            var record = Disk.Transfer(Disk.Child(root, file.Path), null, file.Path, work, "核对发布摘要");
+            Require(record.Bytes == file.Bytes && record.Sha256 == file.Sha256, Invalid);
         }
-        foreach (var name in required)
-            Require(seen.Contains(InteropRoot + "/" + name), "独立 interop 包缺少 " + name);
-        var allowed = seen.Append(Manifest).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var actual = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
-            .Select(file => Disk.Rel(root, file).Replace('\\', '/'))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        Require(actual.SetEquals(allowed), "独立 interop 包包含清单外的文件。");
-        var interop = Disk.Child(root, InteropRoot);
-        Require(Directory.Exists(interop), "独立 interop 包缺少 BepInEx/interop。");
-        OfcmInventory.CheckReferences(interop, bare:true, playerOnly:false, water:true);
-        Require(!Directory.EnumerateFiles(root, "global-metadata.dat", SearchOption.AllDirectories).Any() &&
-            !Directory.EnumerateFiles(root, "GameAssembly.dll", SearchOption.AllDirectories).Any() &&
-            !Directory.Exists(Disk.Child(root, "rf4_x64_Data")), "独立 interop 包不能包含游戏文件。");
+        var interop = Disk.Child(root, InteropRoot.TrimEnd('/'));
+        OfcmInventory.CheckReferences(interop, bare:true, water:true, complete:inventory.Complete);
+        return interop;
     }
 }

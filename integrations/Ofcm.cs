@@ -14,7 +14,7 @@ public sealed partial class Vault
     internal static bool SupportedApi(string? value) => value is OfcmVersion or WaterApi;
     private string AllowedApis(Setup s) => State.Package(s.ServerId).ServerApi == WaterApi
         ? OfcmVersion + "," + WaterApi : OfcmVersion;
-    private const string GameVersion = "4.0.25034";
+    internal const string GameVersion = "4.0.25034";
     internal static string ApiVersion(string library)
     {
         // Read the assembly constant without loading or executing any plug-in.

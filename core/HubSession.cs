@@ -8,6 +8,7 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
     private ServerSource? serverCheck;
     private FirstPlayPlan? firstPlay;
     private (Vault Vault,string Id,ChangeSet Plan)? preview;
+    private InstallStep? clientPreview;
     private (Vault Vault, TransferRequest Request, string Stamp)? transferPreview;
     public object Model(bool withThemes = true)
     {
@@ -161,7 +162,19 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
                 return vault.ImportMod(Chosen(Text("path")), work);
             case "revisions":
                 return await vault.Discover(work, a.GetProperty("page").GetInt32(), sources:Flag("sources"));
+            case "reviewClient":
+                clientPreview = null;
+                return clientPreview = vault.ReviewClient(Text("revision"), optional("path"), work);
             case "buildClient":
+                if (Text("revision") == "") throw new HubError("请重新预览。");
+                if (vault.Builds().Any(r => r.Commit == Text("revision") && r.Release != null))
+                {
+                    if (clientPreview is not {} client || client.Revision?.Commit != Text("revision"))
+                        throw new HubError("请重新预览。");
+                    var installed = await vault.InstallClient(client, Flag("network") && client.Bytes > 0 ? work : work.LocalOnly());
+                    clientPreview = null;
+                    return installed;
+                }
                 return await vault.BuildClient(Text("revision"), optional("path"), work);
             case "buildServer":
                 return await vault.PrepareServer(Text("revision"),work);

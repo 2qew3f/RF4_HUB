@@ -77,21 +77,23 @@ internal static class Archives
 public sealed partial class Vault
 {
     private Package Collect(string source, Stage stage, string kind, string version, string label, string gameVersion,
-        string origin, Work work, ModInfo? mod = null, Func<string, bool>? skip = null, string? serverApi = null)
+        string origin, Work work, ModInfo? mod = null, Func<string, bool>? skip = null, string? serverApi = null,
+        HostContract? host = null, ServerPair? pair = null)
     {
         string path = Combine(stage.Path, "record");
         var records = Disk.CopyTree(source, Combine(path, "files"), work, "核对并收录组件", skip);
         Require(records.Count > 0, "组件内容为空。");
-        return FinishPackage(path, records, kind, version, label, gameVersion, origin, work, mod, serverApi);
+        return FinishPackage(path, records, kind, version, label, gameVersion, origin, work, mod, serverApi, host:host, pair:pair);
     }
     private Package FinishPackage(string path, List<FileRecord> files, string kind, string version,
-        string label, string gameVersion, string origin, Work work, ModInfo? mod = null, string? serverApi = null, string[]? clientFeatures = null)
+        string label, string gameVersion, string origin, Work work, ModInfo? mod = null, string? serverApi = null, string[]? clientFeatures = null,
+        HostContract? host = null, ServerPair? pair = null, string? clientArchive = null)
     {
         var digest = Disk.Digest(files);
         if (State.Packages.Find(x => x.Kind == kind && x.Digest == digest &&
-            (kind is not ("framework" or "enhanced") || x.Source == origin)) is { } old)
+            (kind is not ("framework" or "enhanced") || x.Source == origin && x.ClientArchive == clientArchive)) is { } old)
             return old;
-        var pkg = new Package(NewId(), kind, version, label, digest, files.Sum(x => x.Bytes), Now(), gameVersion, mod, origin, serverApi, clientFeatures);
+        var pkg = new Package(NewId(), kind, version, label, digest, files.Sum(x => x.Bytes), Now(), gameVersion, mod, origin, serverApi, clientFeatures, host, pair, clientArchive);
         Disk.Write(Combine(path, "index.json"), files);
         work.Token.ThrowIfCancellationRequested();
         Directory.Move(path, Location("packages", pkg.Id));
@@ -141,7 +143,9 @@ public sealed partial class Vault
             "server_data/static.sqlite3","config.yaml"})
             Require(File.Exists(Disk.Child(source, name)), "服务端缺少 " + name);
         var identity = Combine(source,"rf4ss-build.json");
-        Require(rel.CoreCommit == null || File.Exists(identity), "服务构建信息与已验证的发布记录不一致。");
+        HostContract? host = null;
+        var sidecar = Combine(source, "rf4ss-compatibility.json");
+        Require((rel.CoreCommit == null && rel.Host == null && !File.Exists(sidecar)) || File.Exists(identity), "服务构建信息与已验证的发布记录不一致。");
         if (File.Exists(identity))
         {
             var info = Disk.Read<JsonElement>(identity, 16384);
@@ -151,8 +155,15 @@ public sealed partial class Vault
                 info.GetProperty("commit").GetString() is {Length: >=7 and <=40} commit && commit.All(char.IsAsciiHexDigit) &&
                 (rel.CoreCommit == null || commit == rel.CoreCommit),
                 "服务构建信息与已验证的发布记录不一致。");
+            host = VerifyHost(info, rel, source, work);
+            if (File.Exists(sidecar))
+            {
+                var other = Contracts.ReleaseHost(Disk.Read<JsonElement>(sidecar, 65536), rel);
+                Require(host == other, Contracts.Error);
+            }
+            else Require(rel.Manifest == null && host == null, Contracts.Error);
         }
         return Collect(source, stage, "server", rel.Tag, "社区原版", rel.GameVersion, "OpenFisherCommunity", work,
-            skip: f => CI.Equals(GetFileName(f), "data") || CI.Equals(GetFileName(f), "logs"));
+            skip: f => CI.Equals(GetFileName(f), "data") || CI.Equals(GetFileName(f), "logs"), host:host);
     }
 }

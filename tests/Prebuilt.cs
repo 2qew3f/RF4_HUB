@@ -1,0 +1,140 @@
+using System.IO.Compression;
+using System.Text;
+using System.Text.Json;
+using Rf4Hub;
+using static Scenarios;
+using static System.IO.Path;
+using static Rf4Hub.Guard;
+
+internal sealed partial class Offline
+{
+    private void CheckPrebuilt()
+    {
+        using var feed = new ServerListing();
+        using var http = new HttpClient(feed);
+        using var v = new Vault(Combine(temp, "negotiated")) { RevisionFeed=http };
+        var local = new Work(internet:false);
+        const string game = "4.0.25034", tag = "preview-20261218T103000Z-aaaaaaa";
+        var simulator = new string('b',40);
+        var commit = new string('c',40);
+        var setup = Prepare(v);
+        var stock = Add(v, "server", ("bin/launcher.exe","launcher"),("config.yaml","launcher: {}\n"),
+            (ServerResources.Database, "fixture"), (ServerResources.Catalog, "{}"));
+        string Hash(string text) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+        var resources = new ServerResources(Hash("fixture"), Hash("{}"));
+        var host = new HostContract("1",game,new string('a',40),["request-hooks","another-hook"],resources);
+        var installed = stock with { Version=tag, Host=host, Source="core:"+new string('d',64) };
+        v.State.Packages[v.State.Packages.IndexOf(stock)] = installed;
+        var files = Vault.BinaryFiles.ToDictionary(x=>x, Hash);
+        var manifest = Combine(temp, "published.json");
+        string Manifest(string api = Vault.WaterApi) => JsonSerializer.Serialize(new {
+            schema=1,component="ofcm",gameVersion=game,apiVersion=api,platform="win-x64",commit,
+            stock="v0.1.13",goVersion="1.28.0", requires=new { rf4ssHostApi=">=1 <2", gameVersion=game },
+            capabilities=new[] { "request-hooks" }, files, upstream=new {
+                schema=1,component="rf4ss",gameVersion=game,hostApi="1",commit=simulator,
+                version="v0.1.13+bbbbbbb",capabilities=new[]{"request-hooks","future"},
+                resources=new Dictionary<string,string> {
+                    [ServerResources.Database]=resources.Static, [ServerResources.Catalog]=resources.Parts } }
+        });
+        File.WriteAllText(manifest, Manifest());
+        feed.Files[14] = manifest;
+        var zip = Combine(temp, "binary.zip");
+        void Pack(string? extra=null, string? changed=null)
+        {
+            using var stream = File.Create(zip);
+            using var archive = new ZipArchive(stream,ZipArchiveMode.Create);
+            void Write(string path,string text)
+            {
+                using var writer = new StreamWriter(archive.CreateEntry(path).Open());
+                writer.Write(text);
+            }
+            foreach (var name in Vault.BinaryFiles) Write(name, name == changed ? "modified" : name);
+            Write(OfcmRelease.Contract, Manifest() + (changed == OfcmRelease.Contract ? " " : ""));
+            if (extra != null) Write(extra, "extra");
+        }
+        Pack();
+        string Listing(bool partial=false)
+        {
+            object Asset(string name, long id, string path) => new {
+                name, id, size=new FileInfo(path).Length, state="uploaded", digest="sha256:"+Disk.Sha(path) };
+            List<object> assets = [Asset(OfcmRelease.Player,11,zip), Asset(OfcmRelease.Patch,12,zip),
+                Asset(OfcmRelease.ServerBinary,13,zip)];
+            if (!partial) assets.Add(Asset(OfcmRelease.Contract,14,manifest));
+            return JsonSerializer.Serialize(new[] { new {tag_name="preview-"+commit[..12],draft=false,prerelease=true,
+                target_commitish=commit,published_at="2026-12-19T13:00:00Z",assets } });
+        }
+        int Discover() => v.Discover(new()).GetAwaiter().GetResult();
+        File.WriteAllText(manifest,Manifest("2.0.0"));
+        feed.Json=Listing();
+        Expect(Discover()==0,"unknown OFCM API does not hide other usable releases or become a source build");
+        File.WriteAllText(manifest,Manifest());
+        feed.Json=Listing();
+        Expect(Discover()==1,"find published binaries from asset metadata only");
+        var r = v.Builds().Single(x=>x.Commit==commit);
+        Expect(r.Simulator==simulator && r.Host!.Commit!=host.Commit && v.ResourceTags(r).Contains(tag),
+            "use the compiled upstream identity with compatible resources from another commit");
+        var old = r with { Compatibility=null, Host=null };
+        v.State.Revisions.Remove(r);
+        v.State.Revisions.Add(old);
+        Expect(Discover()==1 && v.Builds().Single(x=>x.Commit==commit).Host==r.Host,
+            "recover an old Hub catalog without keeping its stale upstream lock");
+        feed.Json=Listing(partial:true);
+        Fails(()=>Discover(),"a partial release cannot silently select a source build");
+        feed.Json=Listing().Replace(Disk.Sha(zip),new string('f',64));
+        Fails(()=>Discover(),"a known release cannot replace the binary after discovery");
+        Expect(v.Builds().Single(x=>x.Commit==commit)==r,"failed refresh preserves the cached release");
+        var draft = setup with { FrameworkId="", ServerId=Vault.ServerIntent, ServerRevision="latest", StockTag=tag };
+        ChangeSet Plan() => v.PreviewInstall(draft,null,null,local).GetAwaiter().GetResult();
+        void Apply(ChangeSet plan) => v.Provision(plan,null,local).GetAwaiter().GetResult();
+        string Cache() => Combine(v.Root, "downloads", Disk.Sha(zip)+".zip");
+        Expect(Plan().RequiresNetwork && Plan().Steps!.All(x=>x.Key!="tool" && !x.BuildOnline),
+            "first plan charges only for the binary and never requests compilers");
+        var initial = v.State.Packages.Count;
+        File.Copy(zip, Cache(),true);
+        var plan = Plan();
+        Expect(plan.Blocks.Count==0 && !plan.RequiresNetwork && plan.Steps!.Last().Revision==r,
+            "preview locks an offline precompiled pair");
+        var badResources = installed with { Host=host with { Resources=resources with { Parts=Hash("different") } } };
+        v.State.Packages[v.State.Packages.IndexOf(installed)] = badResources;
+        Fails(()=>Apply(plan),"resource choice rechecked after preview");
+        v.State.Packages[v.State.Packages.IndexOf(badResources)] = installed;
+        using (var stream=File.OpenWrite(Cache())) stream.WriteByte(0);
+        Fails(()=>Apply(plan),"damaged binary cache cannot turn an offline preview into a download");
+        File.Copy(zip, Cache(),true);
+        string originalZip = Cache();
+        foreach (var (unexpected, changed) in new[] { ("other.exe",""), ("",OfcmRelease.Contract), ("","bin/seed.exe") })
+        {
+            Pack(unexpected=="" ? null : unexpected,changed);
+            File.Copy(zip,Cache(),true);
+            var altered = r with { Release=r.Release! with { Server=new(13,new FileInfo(zip).Length,Disk.Sha(zip)) } };
+            v.State.Revisions[v.State.Revisions.IndexOf(r)] = altered;
+            Fails(()=>Apply(plan),"changed revision invalidates the confirmation");
+            Fails(()=>Apply(Plan()),"reject extra entries, inner manifest drift and modified files");
+            v.State.Revisions[v.State.Revisions.IndexOf(altered)] = r;
+        }
+        Expect(v.State.Packages.Count==initial && File.Exists(originalZip),"invalid bundles install nothing and preserve the good cache");
+        Apply(plan);
+        v.Reload();
+        var ready = v.Built("enhanced",r,tag);
+        Expect(ready?.Pair?.ResourceDigest==installed.Digest && ready.Host==r.Host && !Plan().RequiresNetwork &&
+            Plan().Steps!.Single().PackageId==ready.Id, "verified binaries survive reload without rebuilding");
+        File.Copy(originalZip, zip, true);
+        var original = v.State.Revisions.Single(x=>x.Commit==commit);
+        var stable = original with { Release=original.Release! with { Tag="v0.9.0", Preview=false,
+            Server=original.Release.Server! with { Id=113 } } };
+        var previewRow = JsonSerializer.Deserialize<JsonElement>(Listing())[0].GetRawText();
+        string stableRow = previewRow.Replace(original.Release!.Tag,stable.Release!.Tag)
+            .Replace("\"prerelease\":true","\"prerelease\":false")
+            .Replace("\"id\":13,","\"id\":113,");
+        feed.Json = "[" + previewRow + "," + stableRow + "]";
+        Expect(Discover()==2 && v.Builds().Single(x=>x.Commit==commit).Release==stable.Release &&
+            v.State.Revisions.Count(x=>x.Commit==commit)==2,"stable promotion can share the OFCM commit without erasing preview receipts");
+        feed.Json = "[" + stableRow.Replace("\"id\":113,","\"id\":114,") + "]";
+        Fails(()=>Discover(),"same-tag artifact replacement remains forbidden after promotion");
+        var legacy = new OfcmInventory.Compatibility(1,commit,simulator,r.Stock);
+        Fails(()=>legacy.Validate(r,game,r.Api),"a legacy client cannot bypass the new range check");
+        var client = legacy with { SimulatorCommit=host.Commit, OfcmApi=r.Api, Rf4ssHostApi=">=1 <2", Capabilities=["request-hooks"] };
+        client.Validate(r,game,r.Api);
+        Fails(()=>(client with { Capabilities=["different"] }).Validate(r,game,r.Api),"client and server must publish the same requirements");
+    }
+}

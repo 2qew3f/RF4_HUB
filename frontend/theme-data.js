@@ -100,6 +100,7 @@ function themeState(page,selected,preview=false) {
     builds:(data.ofcm?.builds||[]).map(r=>({commit:r.commit,stock:r.stock,date:r.date.slice(0,10),game:r.game,
       channel:!r.release?'source':r.release.preview?'preview':'stable',tag:text(r.release?.tag),api:text(r.api),
       clientBytes:r.release?.client.bytes||0,overlayBytes:r.release?.overlay.bytes||0,archived:!!r.release?.archived,
+      serverBytes:r.release?.server?.bytes||0,resourceTags:(r.resourceTags||[r.stock]).map(tag=>text(tag)),
       clientAvailable:r.clientAvailable!==false,serverAvailable:r.serverAvailable!==false})),
     services:[...new Set([...source.packages.filter(x=>x.kind==='server').map(x=>x.version),...source.releases.map(x=>x.tag)])],
     components:source.packages.filter(p=>['server','enhanced','framework'].includes(p.kind))

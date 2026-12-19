@@ -86,7 +86,8 @@ public sealed partial class Vault
         }
         source = Archives.FindRoot(source, "BepInEx/core", "ofcm-package.json");
         var inventory=OfcmInventory.Open(source,GameVersion);
-        inventory?.Lock?.Validate(selected);
+        Require(selected?.Compatibility == null || inventory?.Lock != null, "OFCM 兼容清单不完整。");
+        inventory?.Lock?.Validate(selected, GameVersion, inventory.Api);
         if (origin == "local" && inventory?.Lock is {} declared) origin = "local+" + declared.OfcmCommit;
         var releaseApi = selected?.Api;
         string folder = Combine(stage.Path, "record"), output = Combine(folder, "files");
@@ -160,7 +161,8 @@ public sealed partial class Vault
             @"^\s*target_assembly\s*=\s*BepInEx[\\/]core[\\/]BepInEx\.Unity\.IL2CPP\.dll\s*$", RegexOptions.IgnoreCase)),
             "框架入口与 BepInEx IL2CPP 不一致。");
         return FinishPackage(folder, list, "framework", actual, "OFCM 客户端", GameVersion, origin, work,
-            clientFeatures: actual == WaterApi ? inventory?.Features : null);
+            clientFeatures: actual == WaterApi ? inventory?.Features : null,
+            clientArchive: selected?.Release?.Server != null ? selected.Release.Client.Sha256 : null);
     }
 
     public Package ImportMod(string path, Work work, CommunityMod? expected = null) =>

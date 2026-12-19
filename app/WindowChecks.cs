@@ -271,12 +271,26 @@ internal sealed partial class HubForm
                 await Until("!job && !!spaceSnapshot");
             if (key == "framework" && vault.State.Packages.Count == 0)
             {
+                // A new library must not offer a download of a retired bootstrap preview.
+                // Populate the view only, without a GitHub request or a real installation.
+                await Until("document.querySelector('[data-action=refreshBuilds]') && !document.querySelector('[data-action=prepareRevision]')");
+                await Js("""
+                    window.oldOfcmView = model.ofcm
+                    const sample = model.ofcm.builds.find(x => x.release)
+                    model.ofcm = {...model.ofcm, needsCatalog:false, builds:[{
+                      ...sample, release:{...sample.release,server:{bytes:3456789}},clientAvailable:true,serverAvailable:true
+                    }]}
+                    draw()
+                    """);
+                await Until("!!document.querySelector('[data-action=prepareRevision][data-value=server]') && !main.innerText.includes('首次构建需要几分钟')");
                 foreach (var side in new[] { "client", "server" })
                 {
                     await Click("prepareRevision",side);
                     await Until("dlg.open && dlg.querySelector('[data-action=startRevision]')");
                     await Click("close");
                 }
+                await Capture("lib-prebuilt");
+                await Js("model.ofcm = window.oldOfcmView; delete window.oldOfcmView; draw()");
             }
             await Capture("lib-" + key);
         }

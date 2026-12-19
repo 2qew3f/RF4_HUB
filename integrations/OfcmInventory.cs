@@ -33,16 +33,19 @@ internal sealed class OfcmInventory
             Require(Schema == 1 && Vault.HashId(OfcmCommit) && Vault.HashId(SimulatorCommit) &&
                 Stock != null && System.Text.RegularExpressions.Regex.IsMatch(Stock, @"\Av[0-9]+\.[0-9]+\.[0-9]+\z"),
                 "OFCM 兼容清单不完整。");
-            if (Rf4ssHostApi != null)
+            if (Rf4ssHostApi == null && OfcmApi == null && Capabilities == null)
             {
-                Require(gameVersion != null && Capabilities is { Length: > 0 } &&
-                    (OfcmApi == null || OfcmApi == api) &&
-                    new CompatibilityRange(Rf4ssHostApi, gameVersion, Capabilities)
-                        .Matches(Vault.Rf4ssHostApi, gameVersion, Vault.Rf4ssCapabilities),
-                    "OFCM 与 RF4SS Host API 不兼容。");
+                Require(selected == null || (selected.Compatibility == null && selected.Commit == OfcmCommit &&
+                    selected.Simulator == SimulatorCommit && selected.Stock == Stock),
+                    "OFCM 和服务端来源与本次选择不一致，已保留原搭配。");
+                return;
             }
-            Require(selected == null || (selected.Commit == OfcmCommit && selected.Simulator == SimulatorCommit &&
-                selected.Stock == Stock), "OFCM 和服务端来源与本次选择不一致，已保留原搭配。");
+            Require(gameVersion != null && api != null && OfcmApi == api && Rf4ssHostApi != null && Capabilities != null,
+                "OFCM 兼容清单不完整。");
+            var range = new CompatibilityRange(Rf4ssHostApi, gameVersion, Capabilities);
+            Require(range.Valid && (selected == null || (selected.Commit == OfcmCommit && selected.Api == api &&
+                selected.Game == gameVersion && range == selected.Compatibility && range.Matches(selected.Host))),
+                "OFCM 与 RF4SS Host API 不兼容。");
         }
     }
     internal Compatibility? Lock { get; }

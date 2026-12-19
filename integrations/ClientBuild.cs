@@ -78,9 +78,14 @@ public sealed partial class Vault
             Require(File.Exists(Combine(player,"ofcm-package.json")), "OFCM 包缺少文件清单。");
             if (File.Exists(source))
             {
-                var unpack=Combine(stage.Path,"local");
-                Archives.Unpack(source,unpack,work);
-                source=Archives.FindRoot(unpack,"BepInEx/core");
+                if (InteropBundle.IsArchive(source))
+                    source = InteropBundle.Extract(source, stage.Path, work, GameVersion);
+                else
+                {
+                    var unpack=Combine(stage.Path,"local");
+                    Archives.Unpack(source,unpack,work);
+                    source=Archives.FindRoot(unpack,"BepInEx/core");
+                }
             }
             var local=InteropOnly(source) ? source : Combine(Archives.FindRoot(source,"BepInEx/core"),"BepInEx/interop");
             Disk.NoLinks(local);
@@ -95,6 +100,7 @@ public sealed partial class Vault
             OfcmInventory.CheckReferences(target, bare:true, playerOnly:true, water:revision.Api == WaterApi);
             return PrepareFramework(player,work,revision.Commit,null,revision);
         }
+        if (InteropBundle.IsArchive(source)) source = InteropBundle.Extract(source, stage.Path, work, GameVersion);
         if (InteropOnly(source)) source = await Bootstrap(source, stage, work);
         var folder = await ClientSources(stage, revision, work);
         return PrepareFramework(source, work, revision.Commit, folder);

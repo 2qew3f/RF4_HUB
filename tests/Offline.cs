@@ -497,18 +497,9 @@ internal sealed partial class Offline
 
     public void Run()
     {
-        const string gameVersion = "4.0.25034";
-        var compatible = new CompatibilityRange(">=1 <2", gameVersion,
-            ["request-hooks", "session-events"]);
-        Expect(compatible.Matches(Vault.Rf4ssHostApi, gameVersion, Vault.Rf4ssCapabilities),
-            "compatible OFCM range is accepted");
-        Expect(!compatible.Matches("2", gameVersion, Vault.Rf4ssCapabilities),
-            "incompatible RF4SS Host API is rejected");
-        foreach (var bad in new[] { "", "01", ">=1<2", "=>1", ">=2 <2", "1 2", "1000000" })
-            Expect(!new CompatibilityRange(bad, gameVersion, ["request-hooks"]).Matches("1", gameVersion, Vault.Rf4ssCapabilities),
-                "malformed Host API range is rejected");
-        Expect(!new CompatibilityRange(">=1 <2", "4.0.1", ["request-hooks"]).Matches("1", gameVersion, Vault.Rf4ssCapabilities),
-            "cross-game Host contract is rejected");
+        CheckCompatibility();
+        CheckInteropBundle();
+        CheckPrebuilt();
         var supervisorRoot = Combine(temp, "supervisor");
         var oldLauncher = Combine(supervisorRoot, "server", "bin", "launcher.exe");
         Directory.CreateDirectory(GetDirectoryName(oldLauncher)!);

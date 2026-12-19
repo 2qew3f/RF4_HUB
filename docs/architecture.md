@@ -128,7 +128,11 @@ Hub 使用 Windows Forms + WebView2，本机核心使用 .NET 10。页面、插�
 
 新建和修改共用 Setup 草稿。@stock:、@enhanced、@client、@mod: 仅在预览中表达意图。PreviewInstall 结合已安装组件、离线来源和发布元数据生成步骤。创建、应用、排队前，Bridge 复核预览对应的库、环境和选择，Provision 准备缺项，将意图替换为真实包 ID，再按实际清单执行 CheckPlan。失败时保留已校验的组件，重试先刷新计划。环境文件仍由 Create 或 Change 分阶段写入。
 
-BuildTools.cs 固定工具包版本、长度和 SHA-256。优先使用标准安装目录中的 Git，缺少时获取 MinGit。默认获取私有 Go，解压到构建临时目录。中文（中国大陆）系统未设置 GOPROXY 时优先用 goproxy.cn，回退 proxy.golang.org，沿用上游 go.sum 校验。离线客户端包仅存于用户自己的资料库 components 目录。
+[兼容契约](../integrations/Compatibility.cs) 从 RF4SS 的发布清单和 Core 内嵌身份读取游戏、Host API、能力集与两份静态资源摘要。OFCM 的发布清单记录编译时实际使用的上游提交和要求范围。Hub 在发现版本时核对附件身份，确认时复核选择，安装时比对内外清单、六个文件和资源摘要。旧纯净包仅限声明的基准版本，仍须逐项验资源。缺失或损坏的新清单不能降级为源码构建。
+
+[预编译安装](../integrations/Prebuilt.cs) 在暂存区复用已验证的纯净资源，替换四个进程并记录运行身份和资源来源。切换时一并交换身份文件，保留证书、配置和存档。缓存完整时不需要网络、Git 或 Go。SHA 用于识别和复现已选组合，日常升级按范围和能力匹配。旧版和明确选择的源码仍可使用构建路径。
+
+仅在构建路径上，BuildTools.cs 固定工具包版本、长度和 SHA-256。优先使用标准安装目录中的 Git，缺少时获取 MinGit。默认获取私有 Go，解压到构建临时目录。中文（中国大陆）系统未设置 GOPROXY 时优先用 goproxy.cn，回退 proxy.golang.org，沿用上游 go.sum 校验。离线客户端包仅存于用户自己的资料库 components 目录。
 
 ## 环境启停
 

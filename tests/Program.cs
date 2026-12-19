@@ -2,6 +2,13 @@ using Rf4Hub;
 using static System.IO.Path;
 using static Rf4Hub.Guard;
 
+if (args is ["distribution-check", var scratchRoot, var assets, var stockZip, .. var optional])
+{
+    await Offline.CheckDistribution(scratchRoot, assets, stockZip,
+        optional.ElementAtOrDefault(0), optional.ElementAtOrDefault(1));
+    return;
+}
+
 if (args is ["baseline-check", var baselineSource])
 {
     Vault.ValidateSource(GetFullPath(baselineSource), Vault.Fallback);

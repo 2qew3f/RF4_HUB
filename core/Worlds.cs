@@ -242,10 +242,20 @@ public sealed partial class Vault
         if (proposed.HasClient || w.Setup.HasClient) paths.Add("client/Mods/OFCM");
         if (serverChanged)
         {
-            // The pinned overlay changes binaries only. Keep the world's
+            // Switch process binaries and their provenance together. Keep the world's
             // accounts, certificates, progress and launcher preferences.
             var temp = Combine(stage.Path, "service");
             DeployPackage(State.Package(proposed.ServerId), temp, work);
+            // The swap journal also removes receipts that only exist on the outgoing side.
+            foreach (var name in new[] { "rf4ss-build.json", "rf4ss-core.json", "rf4ss-compatibility.json",
+                OfcmRelease.Contract, "ofcm-install.json", "LICENSE-OFCM", "LICENSE-RF4SS" })
+            {
+                var path = "server/" + name;
+                var input = Combine(temp, name);
+                if (File.Exists(input)) MoveItem(input, Disk.Child(next, path));
+                else if (!File.Exists(Disk.Child(root, path))) continue;
+                paths.Add(path);
+            }
             foreach (var entry in Index("packages", proposed.ServerId).Where(x =>
                 !Archives.ServerLogin(x.Path) && x.Path.StartsWith("bin/", StringComparison.OrdinalIgnoreCase) && x.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)))
             {

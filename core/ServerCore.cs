@@ -14,7 +14,7 @@ public sealed partial class Vault
 
     // The outer release digest is checked before unpacking. Reject future layouts,
     // unexpected executables and deployment identities before starting any helper.
-    internal static void VerifyCore(string source, ServerRelease release, Work work)
+    internal static HostContract? VerifyCore(string source, ServerRelease release, Work work)
     {
         const string error = "服务构建信息与已验证的发布记录不一致。";
         var paths = Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories)
@@ -40,11 +40,20 @@ public sealed partial class Vault
             build.GetProperty("game").GetString() == release.GameVersion && build.GetProperty("channel").GetString() == channel &&
             build.GetProperty("version").GetString() == release.Tag && build.GetProperty("commit").GetString() == release.CoreCommit &&
             versions.GetProperty("schema").GetInt32() == 1 && versions.GetProperty(channel).GetProperty("version").GetString() == release.Tag, error);
-        if (build.TryGetProperty("host_api", out var hostApi))
+        return VerifyHost(build, release, source, work);
+    }
+
+    private static HostContract? VerifyHost(JsonElement build, ServerRelease release, string source, Work work)
+    {
+        if (!build.TryGetProperty("host_api", out _))
         {
-            Require(hostApi.ValueKind == JsonValueKind.String && hostApi.GetString() == Vault.Rf4ssHostApi &&
-                build.TryGetProperty("capabilities", out var capabilities) && capabilities.ValueKind == JsonValueKind.Array &&
-                capabilities.EnumerateArray().Select(x => x.GetString() ?? "").All(Vault.Rf4ssCapabilities.Contains), error);
+            Require(release.Host == null && release.Manifest == null &&
+                !build.TryGetProperty("capabilities", out _) && !build.TryGetProperty("resources", out _), Contracts.Error);
+            return null;
         }
+        var host = Contracts.ReleaseHost(build, release, embedded:true);
+        Require(release.Host == null || release.Host == host, Contracts.Error);
+        host.Resources!.Verify(source, work);
+        return host;
     }
 }

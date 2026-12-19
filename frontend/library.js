@@ -185,11 +185,11 @@ function buildSource(version) {
 }
 let buildPage = 1, sourcePage = 0, selectedBuild = ''
 function buildManager() {
-  const revisions = model.ofcm.builds || []
-  const selected = revisions.find(r=>r.commit===selectedBuild) || revisions[0]
+  const revisions = (model.ofcm.builds || []).filter(r=>!model.ofcm.needsCatalog || !r.release || r.clientReady || r.serverReady)
+  const selected = revisions.find(r=>r.commit===selectedBuild) || revisions.find(r=>r.release) || (!model.ofcm.needsCatalog || sourcePage ? revisions[0] : null)
   const local = [...findPack('framework'), ...findPack('enhanced')]
   const available = revisions.map(r => {
-    const ready = local.filter(p=>p.source===r.commit)
+    const ready = local.filter(p=>matchesDistribution(p,r))
     const active = r === selected
     return '<button class="releaseChoice" aria-pressed="'+active+'" data-action="selectBuild" data-value="'+esc(r.commit)+'">'+
       '<span>'+tag(releaseKind(r),r.release?.archived?'warm':r.release?'good':'neutral') +
@@ -197,10 +197,10 @@ function buildManager() {
       '<small>'+esc(r.date?.slice(0,10) || r.stock)+(ready.length?' · '+tr('已就绪')+' '+new Set(ready.map(p=>p.kind)).size+'/2':'')+'</small></button>'
   }).join('')
   const action = client => {
-    const p = local.find(p=>p.kind===(client?'framework':'enhanced') && p.source===selected.commit)
+    const p = local.find(p=>p.kind===(client?'framework':'enhanced') && matchesDistribution(p,selected))
     if (p) return button(tr('已就绪')+' · '+tr('详情'),'packageInfo',p.id)
     if (selected[client?'clientAvailable':'serverAvailable']===false) return tag(tr('已下架'),'warm')
-    return button(tr(client ? selected.release ? '安装客户端' : '构建客户端' : '构建服务端'),
+    return button(tr(client ? selected.release ? '安装客户端' : '构建客户端' : selected.release?.server ? '安装服务端' : '构建服务端'),
       'prepareRevision',client?'client':'server',client?'hot':'',client?'download':'server')
   }
   return bar(tr('增强版本'),plain(tr('探索社区 MOD'),'browseMods','','mods')+button(tr('检查增强版本'),'refreshBuilds','1','','refresh')) +
@@ -213,11 +213,11 @@ function buildManager() {
       hint('RF4 '+esc(selected.game)+' · '+tr('服务端')+' '+esc(selected.stock))+
       (selected.release ? '' : hint(esc(selected.title))) +
       line(tr('客户端')+(selected.release?' · '+bytes(selected.release.client.bytes):''),action(true))+
-      line(tr('服务端')+(selected.release?' · '+tr('补丁')+' '+bytes(selected.release.overlay.bytes):''),action(false))+
+      line(tr('服务端')+(selected.release?.server?' · '+bytes(selected.release.server.bytes):selected.release?' · '+tr('补丁')+' '+bytes(selected.release.overlay.bytes):''),action(false))+
       hint(tr(selected.release?'客户端直接安装发布包，服务端优先使用预编译增强包。缺少预编译包时才按所选版本构建。':'复用本地运行库，重新编译客户端插件。'))+
-      hint(tr('首次构建需要几分钟，源码与构建依赖的下载量另计。'))+
+      (selected.release?.server ? hint(tr('直接安装已编译的服务端，无需构建工具。')) : hint(tr('首次构建需要几分钟，源码与构建依赖的下载量另计。')))+
       detailBox(tr('版本信息'),line('OFCM',esc(selected.commit))+line(tr('服务端'),esc(selected.simulator)))+
-      '</div></section>' : '') +
+      '</div></section>' : hint(tr('先从 GitHub 查看可用版本。确认搭配后才会下载组件。')) + plain(tr('查找源码版本'),'refreshBuilds','sources')) +
     (local.length ? bar(tr('本地组件')) : '')
 }
 function localBuilds(kind) {
@@ -239,19 +239,19 @@ actions.prepareRevision=(side,requested)=>{
   const r=model.ofcm.builds.find(x=>x.commit===revision)
   if (!r || r[side+'Available']===false) return false
   const client=side==='client'
-  const existing=findPack(client?'framework':'enhanced',r.game).find(p=>p.source===revision)
+  const existing=findPack(client?'framework':'enhanced',r.game).find(p=>matchesDistribution(p,r))
   if(existing) return actions.packageInfo(existing.id)
   actions.startRevision=async kind=>{
     const path=kind?await pick(kind):''
     if(kind&&!path) return
     return run(client?'buildClient':'buildServer',{revision,path},p=>actions.packageInfo(p.id))
   }
-  const install = client && r.release
-  popup(client ? tr(install?'安装客户端':'构建客户端') : tr('构建服务端'),
+  const install = client ? r.release : r.release?.server
+  popup(client ? tr(install?'安装客户端':'构建客户端') : tr(install?'安装服务端':'构建服务端'),
     group(line('RF4',esc(r.game))+line('OFCM',esc(releaseName(r)))+
       line(tr('服务端'),esc(r.stock)) + hint(esc(r.title))) +
-    (client ? hint(tr(install ? '安装官方客户端包，复用本机 interop。' : '复用本地运行库，重新编译客户端插件。')) + (!model.localClient ? hint(tr('也可选择游戏对应的 BepInEx/interop 目录，Hub 将下载并校验运行库。')) : '') :
-      note(tr('有预编译增强包时直接安装。只有旧版或开发提交才获取源码、运行测试并编译。'),'warning')),
+    (client ? hint(tr(install ? '安装官方客户端包，复用本机 interop。' : '复用本地运行库，重新编译客户端插件。')) + (!model.localClient ? hint(tr('也可选择游戏对应的 BepInEx/interop 目录或独立 interop ZIP，Hub 将校验并安装运行库。')) : '') :
+      install ? hint(tr('直接安装已编译的服务端，无需构建工具。')) : note(tr('首次构建需要几分钟，源码与构建依赖的下载量另计。'),'warning')),
     cancel()+(client&&!model.localClient ?
       button(tr('指定本地 ZIP'),'startRevision','zip')+hot(tr('指定已有目录'),'startRevision','folder') :
       hot(tr(install?'安装发布包':'本地构建'),'startRevision')))

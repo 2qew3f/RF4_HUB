@@ -49,9 +49,17 @@ public sealed partial class Vault
             var legacy = "rf4_server_simulator-" + tag + "-windows-amd64.zip";
             var prefix = "RF4SS-Core-" + tag + "-game-";
             ServerRelease? full = null, core = null;
+            OfcmFile? manifest = null;
             foreach (var file in release.GetProperty("assets").EnumerateArray())
             {
                 var name = file.GetProperty("name").GetString() ?? "";
+                if (name == "rf4ss-compatibility.json")
+                {
+                    Require(manifest == null, Contracts.Error);
+                    manifest = OfcmRelease.ReadAsset(file);
+                    Require(manifest is { Bytes: <= 65536 }, Contracts.Error);
+                    continue;
+                }
                 bool isCore = name.StartsWith(prefix, StringComparison.Ordinal);
                 if (!isCore && name != legacy) continue;
                 var hash = file.TryGetProperty("digest", out var d) ? d.GetString() ?? "" : "";
@@ -91,7 +99,20 @@ public sealed partial class Vault
                 standalone ??= prior;
                 known.Remove(old);
             }
-            known.Add(core != null ? core with { Standalone = standalone } : full! with { GameVersion = version });
+            var candidate = core != null ? core with { Standalone = standalone } : full! with { GameVersion = version };
+            Require(old?.Manifest == null || old.Manifest == manifest, Contracts.Error);
+            if (manifest != null)
+            {
+                Require(manifest.Id != core?.AssetId && manifest.Id != full?.AssetId, Contracts.Error);
+                var host = old?.Manifest == manifest ? old.Host : null;
+                if (host == null)
+                {
+                    using var data = await Contracts.Download(ServerFeed, Api + "/", manifest, token.Token);
+                    host = Contracts.ReleaseHost(data.RootElement, candidate);
+                }
+                candidate = candidate with { Host=host, Manifest=manifest };
+            }
+            known.Add(candidate);
         }
         State.Releases.Clear();
         State.Releases.AddRange(known.OrderByDescending(x => Version.TryParse(x.Tag[1..], out var v) ? v : null)

@@ -40,5 +40,11 @@ public sealed partial class Vault
             build.GetProperty("game").GetString() == release.GameVersion && build.GetProperty("channel").GetString() == channel &&
             build.GetProperty("version").GetString() == release.Tag && build.GetProperty("commit").GetString() == release.CoreCommit &&
             versions.GetProperty("schema").GetInt32() == 1 && versions.GetProperty(channel).GetProperty("version").GetString() == release.Tag, error);
+        if (build.TryGetProperty("host_api", out var hostApi))
+        {
+            Require(hostApi.ValueKind == JsonValueKind.String && hostApi.GetString() == Vault.Rf4ssHostApi &&
+                build.TryGetProperty("capabilities", out var capabilities) && capabilities.ValueKind == JsonValueKind.Array &&
+                capabilities.EnumerateArray().Select(x => x.GetString() ?? "").All(Vault.Rf4ssCapabilities.Contains), error);
+        }
     }
 }

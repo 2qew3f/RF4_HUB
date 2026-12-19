@@ -28,8 +28,9 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
             {
                 api = Vault.Fallback.Api, supportedApis = new[] { Vault.OfcmVersion, Vault.WaterApi }, stock = Vault.EnhancedSourceVersion, buildSpace = Vault.BuildSpace,
                 simulatorPin = Vault.SimulatorPin, frameworkPin = Vault.FrameworkPin,
+                rf4ssHostApi = Vault.Rf4ssHostApi, rf4ssCapabilities = Vault.Rf4ssCapabilities.Order().ToArray(),
                 builds = vault.Builds().Select(r=>new {
-                    r.Commit,r.Date,r.Title,r.Stock,r.Simulator,r.Api,r.Game,r.Go,r.ServerVersion,r.Release,
+                    r.Commit,r.Date,r.Title,r.Stock,r.Simulator,r.Api,r.Game,r.Go,r.ServerVersion,r.Release,r.Compatibility,
                     clientAvailable=vault.CanPrepare(r,true), serverAvailable=vault.CanPrepare(r,false)
                 }).ToArray(),
                 compatibleBuilds = vault.Builds().Select(r => vault.Built("enhanced",r)?.Id).OfType<string>().ToArray()

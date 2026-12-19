@@ -166,12 +166,14 @@ internal sealed partial class Offline
                 new { state = "uploaded", name = OfcmRelease.Player, id = 10, size = 111, digest },
                 new { state = "uploaded", name = OfcmRelease.Patch, id = 11, size = 222, digest },
                 new { state = "uploaded", name = OfcmRelease.ServerBinary, id = 12, size = 333, digest },
-                new { state = "uploaded", name = OfcmRelease.Contract, id = 13, size = 444, digest }
+                new { state = "uploaded", name = OfcmRelease.Contract, id = 13, size = 444, digest },
+                new { state = "uploaded", name = "ofcm-interop-win-x64-4.0.25034.zip", id = 14, size = 555, digest }
             }
         });
         var digest = "sha256:" + release.Client.Sha256;
-        Expect(OfcmRelease.Parse(Listing(release.Tag, digest), out var sha)?.Server?.Id == 12 && sha == preview.Commit,
-            "read published player archive and overlay with SHA-256");
+        Expect(OfcmRelease.Parse(Listing(release.Tag, digest), out var sha)?.Server?.Id == 12 &&
+            OfcmRelease.Parse(Listing(release.Tag, digest), out _)?.Interop?.Id == 14 && sha == preview.Commit,
+            "read published player, overlay and interop archives with SHA-256");
         Expect(OfcmRelease.Parse(Listing(release.Tag, null), out _) == null &&
             OfcmRelease.Parse(Listing(release.Tag, digest, true), out _) == null &&
             OfcmRelease.Parse(Listing("preview-000000000000", digest), out _) == null,

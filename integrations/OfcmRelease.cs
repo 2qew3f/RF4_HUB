@@ -2,13 +2,14 @@ using System.Text.RegularExpressions;
 namespace Rf4Hub;
 
 public sealed record OfcmFile(long Id, long Bytes, string Sha256);
-public sealed record OfcmRelease(string Tag, bool Preview, OfcmFile Client, OfcmFile Overlay, bool Archived = false, OfcmFile? Server = null, OfcmFile? Manifest = null)
+public sealed record OfcmRelease(string Tag, bool Preview, OfcmFile Client, OfcmFile Overlay, bool Archived = false, OfcmFile? Server = null, OfcmFile? Manifest = null, OfcmFile? Interop = null)
 {
     internal const string Player = "OFCM-Client-win-x64.zip", Patch = "OFCM-ServerOverlay.zip", ServerBinary = "OFCM-Server-win-x64.zip", Contract = "ofcm-compatibility.json";
     internal static bool Valid(OfcmFile file) => file is { Id: > 0, Bytes: > 0 and <= 268435456 } && ServerResources.Digest(file.Sha256);
     internal bool Matches(string commit) => Valid(Client) && Valid(Overlay) &&
         ((Server == null && Manifest == null) || (Server != null && Valid(Server) && Manifest is { Bytes: <= 65536 } &&
             Valid(Manifest) && new[] { Client.Id, Overlay.Id, Server.Id, Manifest.Id }.Distinct().Count() == 4)) &&
+        (Interop == null || Valid(Interop) && !new[] { Client.Id, Overlay.Id, Server?.Id, Manifest?.Id }.Contains(Interop.Id)) &&
         (Preview ? Tag == "preview-" + commit[..12] : Tag is { Length: <= 32 } && Regex.IsMatch(Tag, @"\Av[0-9]+\.[0-9]+\.[0-9]+\z"));
 
     internal static OfcmFile? ReadAsset(JsonElement asset)
@@ -35,9 +36,10 @@ public sealed record OfcmRelease(string Tag, bool Preview, OfcmFile Client, Ofcm
         if (Asset(Player) is not {} client || Asset(Patch) is not {} overlay) return null;
         var server = Asset(ServerBinary);
         var manifest = Asset(Contract);
+        var interop = Asset("ofcm-interop-win-x64-4.0.25034.zip");
         if (assets.Any(a => a.GetProperty("name").GetString() is ServerBinary or Contract) &&
             (server == null || manifest == null)) return null;
-        var release = new OfcmRelease(tag,preview,client,overlay,Server:server,Manifest:manifest);
+        var release = new OfcmRelease(tag,preview,client,overlay,Server:server,Manifest:manifest,Interop:interop);
         return release.Matches(commit) ? release : null;
     }
 }
@@ -65,12 +67,13 @@ public sealed partial class Vault
         !release.Archived && (State.OfcmChecked != null || r.Commit != PreviewBaseline.Commit) ||
         Cached(client ? release.Client : release.Server ?? release.Overlay) || Built(client ? "framework" : "enhanced",r)!=null;
 
-    internal async Task<string> ReleaseZip(BuildRevision revision, bool client, Work work)
+    internal async Task<string> ReleaseZip(BuildRevision revision, bool client, Work work, bool interop = false)
     {
         Require(Supported(revision) && revision.Release != null,"找不到匹配的增强版本，请重新选择。");
         var release=revision.Release;
-        var file=client ? release.Client : release.Server ?? release.Overlay;
-        var name=client ? OfcmRelease.Player : release.Server != null ? OfcmRelease.ServerBinary : OfcmRelease.Patch;
+        var file=interop ? release.Interop : client ? release.Client : release.Server ?? release.Overlay;
+        Require(file != null, interop ? "此预览版没有匹配的 interop 组件。" : "找不到发布组件。");
+        var name=interop ? "ofcm-interop-win-x64-" + revision.Game + ".zip" : client ? OfcmRelease.Player : release.Server != null ? OfcmRelease.ServerBinary : OfcmRelease.Patch;
         var path=ReleasePath(file);
         var part=ChangeExtension(path,"part");
         Disk.NoLinks(part);
@@ -88,7 +91,7 @@ public sealed partial class Vault
             work.Token.ThrowIfCancellationRequested();
             try
             {
-                await Fetch(urls[attempt%2],part,meta,work, client ? "下载客户端增强包" : release.Server != null ? "下载预编译服务端" : "下载服务端补丁", RevisionFeed);
+                await Fetch(urls[attempt%2],part,meta,work, interop ? "下载客户端互操作组件" : client ? "下载客户端增强包" : release.Server != null ? "下载预编译服务端" : "下载服务端补丁", RevisionFeed);
                 if (new FileInfo(part).Length!=file.Bytes) throw new IOException("下载未完成，请重试。");
                 if (Disk.Transfer(part,null,name,work,"核对发布摘要").Sha256!=file.Sha256)
                 {

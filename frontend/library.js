@@ -250,9 +250,11 @@ actions.prepareRevision=(side,requested)=>{
   popup(client ? tr(install?'安装客户端':'构建客户端') : tr(install?'安装服务端':'构建服务端'),
     group(line('RF4',esc(r.game))+line('OFCM',esc(releaseName(r)))+
       line(tr('服务端'),esc(r.stock)) + hint(esc(r.title))) +
-    (client ? hint(tr(install ? '安装官方客户端包，复用本机 interop。' : '复用本地运行库，重新编译客户端插件。')) + (!model.localClient ? hint(tr('也可选择游戏对应的 BepInEx/interop 目录或独立 interop ZIP，Hub 将校验并安装运行库。')) : '') :
+    (client ? hint(tr(install ? '安装官方客户端包，复用本机 interop。' : '复用本地运行库，重新编译客户端插件。')) +
+      (!model.localClient && !r.release?.interop ? hint(tr('也可选择游戏对应的 BepInEx/interop 目录或独立 interop ZIP，Hub 将校验并安装运行库。')) :
+       !model.localClient && r.release?.interop ? hint(tr('确认创建或应用时，Hub 会自动准备所需组件。')) : '') :
       install ? hint(tr('直接安装已编译的服务端，无需构建工具。')) : note(tr('首次构建需要几分钟，源码与构建依赖的下载量另计。'),'warning')),
-    cancel()+(client&&!model.localClient ?
+    cancel()+(client&&!model.localClient && !r.release?.interop ?
       button(tr('指定本地 ZIP'),'startRevision','zip')+hot(tr('指定已有目录'),'startRevision','folder') :
       hot(tr(install?'安装发布包':'本地构建'),'startRevision')))
 }

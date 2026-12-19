@@ -65,6 +65,8 @@ public sealed partial class Vault
     {
         var revision = Revision(sha);
         if (Built("framework", revision) is {} cached) return cached;
+        if (string.IsNullOrWhiteSpace(source) && revision.Release?.Interop is not null)
+            source = await ReleaseZip(revision, true, work, interop:true);
         source = ClientSource(source, build:true, playerOnly:revision.Release!=null, water:revision.Api == WaterApi);
         Require(source.Length > 0, "客户端增强需要匹配的本机运行组件。可在这里指定已有增强客户端或离线包。");
         using var stage = new Stage(this);

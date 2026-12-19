@@ -226,12 +226,16 @@ public sealed partial class Vault
                 with { ClientFeatures = api == WaterApi ? client?.Release != null ? Client09 : inventory?.Features : null };
             if (client!=null && !CanPrepare(client,true)) failures.Add("此预览版已下架，请选择可用版本。");
             var asset=client?.Release?.Client;
+            var interop=client?.Release?.Interop;
+            var downloadBytes = asset is {} clientAsset && !VerifiedAsset(clientAsset,work) ? clientAsset.Bytes : 0;
+            if (interop is {} interopAsset && !VerifiedAsset(interopAsset,work)) downloadBytes += interopAsset.Bytes;
             steps.Add(new(ClientIntent, "客户端 · MOD 增强版 " + api,
-                available != null ? "已就绪" : path.Length == 0 ? "缺少本地组件" :
+                available != null ? "已就绪" : path.Length == 0 && asset == null ? "缺少本地组件" :
                 asset!=null ? "安装发布包" : wantsClient ? "下载源码并构建" : "复用本地组件",
-                available==null && asset!=null && !VerifiedAsset(asset,work) ? asset.Bytes : 0, path, Revision:client,
+                available==null && asset!=null ? downloadBytes : 0, path, Revision:client,
                 BuildOnline:available == null && wantsClient && asset == null));
-            if (available == null && path.Length == 0 && failures.Count==0)
+            if (available == null && path.Length == 0 && failures.Count==0 &&
+                client?.Release?.Interop == null)
                 failures.Add(string.IsNullOrWhiteSpace(source)
                     ? "客户端增强需要匹配的本机运行组件。可在这里指定已有增强客户端或离线包。"
                     : "所选客户端组件不完整或版本不匹配，请重新选择。");

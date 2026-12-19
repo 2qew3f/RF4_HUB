@@ -84,6 +84,17 @@ internal sealed partial class Offline
         Fails(()=>Discover(),"a known release cannot replace the binary after discovery");
         Expect(v.Builds().Single(x=>x.Commit==commit)==r,"failed refresh preserves the cached release");
         var draft = setup with { FrameworkId="", ServerId=Vault.ServerIntent, ServerRevision="latest", StockTag=tag };
+        var autoInterop = r with { Release = r.Release! with {
+            Interop = new OfcmFile(15, 555, r.Release.Client.Sha256) } };
+        var originalRevision = v.State.Revisions[v.State.Revisions.IndexOf(r)];
+        v.State.Revisions[v.State.Revisions.IndexOf(r)] = autoInterop;
+        var autoClient = setup with { FrameworkId = Vault.ClientIntent, ClientRevision = autoInterop.Commit };
+        var autoPlan = v.PreviewInstall(autoClient, null, null, local).GetAwaiter().GetResult();
+        Expect(autoPlan.Blocks.Count == 0 && autoPlan.Steps!.Single(x => x.Key == Vault.ClientIntent).Bytes ==
+            autoInterop.Release!.Client.Bytes + autoInterop.Release.Interop!.Bytes &&
+            autoPlan.Steps!.Single(x => x.Key == Vault.ClientIntent).Action == "安装发布包",
+            "published interop lets a clean client preview without a local component");
+        v.State.Revisions[v.State.Revisions.IndexOf(autoInterop)] = originalRevision;
         ChangeSet Plan() => v.PreviewInstall(draft,null,null,local).GetAwaiter().GetResult();
         void Apply(ChangeSet plan) => v.Provision(plan,null,local).GetAwaiter().GetResult();
         string Cache() => Combine(v.Root, "downloads", Disk.Sha(zip)+".zip");

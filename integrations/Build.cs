@@ -9,8 +9,8 @@ public sealed partial class Vault
     // Keep the simulator and OFCM source pins together.  The OFCM overlay at
     // this commit is based on the same RF4SS main commit and provides the
     // shared HTTPS extension chain used by the Hub gateway.
-    internal const string SimulatorPin = "c169a9520d1ecf653b721fa1c2fd54af59bd573e";
-    internal const string FrameworkPin = "e03db04f66c7a434159e08f2dd222badfc8ccdfc";
+    internal const string SimulatorPin = "ec6bf9c6f98b3035f2ff03e0584cdff3bbb60efa";
+    internal const string FrameworkPin = "ab2177102e457f113aa538f9b6b301d93032fc6f";
     internal static string EnhancedBuild => EnhancedSourceVersion + "+" + SimulatorPin[..7];
     public async Task<Package> BuildEnhanced(string sourceId, string? goExe, Work work, BuildRevision? revision = null)
     {

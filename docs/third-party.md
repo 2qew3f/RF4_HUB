@@ -10,7 +10,7 @@ Hub 随包提供 .NET SDK 中的 Microsoft.CodeAnalysis 和 Microsoft.CodeAnalys
 
 ## OFCM 示例
 
-本版随附的 Remote Shop、Map Teleport 和 Skip Intro 由 Hub 从 [OpenFisherCommunity/OFCM 固定提交](https://github.com/OpenFisherCommunity/OFCM/tree/e03db04f66c7a434159e08f2dd222badfc8ccdfc/client/samples) 编译，包含各自的清单、入口及内容文件，许可证见同目录 OFCM-license.txt。仅用于本地离线模拟器。
+本版随附的 Remote Shop、Map Teleport 和 Skip Intro 由 Hub 从 [OpenFisherCommunity/OFCM 固定提交](https://github.com/OpenFisherCommunity/OFCM/tree/ab2177102e457f113aa538f9b6b301d93032fc6f/client/samples) 编译，包含各自的清单、入口及内容文件，许可证见同目录 OFCM-license.txt。仅用于本地离线模拟器。
 
 Local Portrait 由 RF4 Hub 维护，使用同一版本的 OFCM 托管 API 构建。插件包仅含清单和自身的托管 DLL，不含游戏程序集、头像或 OFCM 运行库。
 

@@ -45,7 +45,7 @@ dotnet run --project tests -- bench $library dist/RF4-Hub/RF4Hub.exe
 在独立测试目录内，分别用完整运行库 ZIP 和同一游戏版本的互操作目录验证。测试库目录名须以 `hub-check-` 开头；第二条命令会查询上游版本。每条命令都验证重复构建能否复用本地结果。
 
 ~~~powershell
-dotnet run --project tests -- build-client-check 'D:\Hub QA\hub-check-zip' 'D:\Hub QA\client.zip' 1149e4e45f20fe9d9e17f7df49b0916c526ec568
+dotnet run --project tests -- build-client-check 'D:\Hub QA\hub-check-zip' 'D:\Hub QA\client.zip' 5d88bbbc3f7ca0c4d5423ce388f7e483c4546056
 dotnet run --project tests -- build-client-check 'D:\Hub QA\hub-check-interop' 'D:\Hub QA\BepInEx\interop' latest
 ~~~
 

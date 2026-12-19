@@ -5,7 +5,35 @@ using static Rf4Hub.Guard;
 if (args is ["distribution-check", var scratchRoot, var assets, var stockZip, .. var optional])
 {
     await Offline.CheckDistribution(scratchRoot, assets, stockZip,
-        optional.ElementAtOrDefault(0), optional.ElementAtOrDefault(1));
+        optional.ElementAtOrDefault(0), optional.ElementAtOrDefault(1), optional.ElementAtOrDefault(2));
+    return;
+}
+
+// Opt-in live smoke. No test handler, source checkout, user library or game directory.
+if (args is ["published-client-check", var publishedScratch])
+{
+    var scratch = GetFullPath(publishedScratch);
+    Require(GetFileName(scratch).StartsWith("hub-check-") && !Path.Exists(scratch), "需要全新的隔离测试库。");
+    using var v = new Vault(scratch);
+    var session = new HubSession(v, _ => throw new InvalidOperationException("unexpected picker"), "test", false, "");
+    var work = new Work();
+    await v.Discover(work);
+    var r = v.Builds().First(x => x.Release is { Archived:false, Interop:not null });
+    var argsReview = System.Text.Json.JsonSerializer.SerializeToElement(new { revision=r.Commit });
+    var review = (InstallStep)(await session.Execute("reviewClient", argsReview, new(internet:false)))!;
+    Require(review.Client is { PlayerBytes: > 0, InteropBytes: > 0, PublishedInterop:true } &&
+        review.Bytes == r.Release!.Client.Bytes + r.Release.Interop!.Bytes, "首次下载计划不符。");
+    Console.WriteLine($"Review {r.Release!.Tag}: {review.Bytes} bytes, no local input");
+    Scenarios.Fails(() => session.Execute("buildClient", argsReview, work).GetAwaiter().GetResult(),
+        "release manager requires the download confirmation");
+    var confirm = System.Text.Json.JsonSerializer.SerializeToElement(new { revision=r.Commit, network=true });
+    var pkg = (Package)(await session.Execute("buildClient", confirm, work))!;
+    v.Reload();
+    var local = new Work(internet:false);
+    Require(pkg.ClientArchive == r.Release.Client.Sha256 && pkg.Source == r.Commit &&
+        v.ReviewClient(r.Commit, null, local).Bytes == 0 && (await v.BuildClient(r.Commit, null, local)).Id == pkg.Id,
+        "安装收据或离线复用失败。");
+    Console.WriteLine($"Verified client {pkg.Version} · {pkg.Bytes} bytes · {pkg.Digest} · {v.PackagePath(pkg.Id)}");
     return;
 }
 

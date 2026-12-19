@@ -173,7 +173,7 @@ internal sealed class OfcmInventory
         "0Harmony", "Il2CppInterop.HarmonySupport", "BepInEx.Unity.IL2CPP"];
 
     internal static void CheckReferences(string source, bool bare = false, Dictionary<string,ZipArchiveEntry>? entries = null,
-        string prefix = "", bool playerOnly = false, bool water = false)
+        string prefix = "", bool playerOnly = false, bool water = false, bool complete = false)
     {
         List<string> invalid = [];
         void Inspect(string path, string assembly)
@@ -183,7 +183,18 @@ internal sealed class OfcmInventory
                 using var input = OpenReference(path);
                 using var pe = new PEReader(input, PEStreamOptions.PrefetchMetadata);
                 var meta = pe.GetMetadataReader();
-                if (meta.IsAssembly && CI.Equals(meta.GetString(meta.GetAssemblyDefinition().Name), assembly)) return;
+                if (meta.IsAssembly && CI.Equals(meta.GetString(meta.GetAssemblyDefinition().Name), assembly))
+                {
+                    if (complete && (bare || path.StartsWith("BepInEx/interop/", StringComparison.Ordinal)))
+                        foreach (var handle in meta.AssemblyReferences)
+                        {
+                            var reference = meta.GetString(meta.GetAssemblyReference(handle).Name);
+                            if (reference is not ("System.Runtime" or "Il2CppInterop.Common" or "Il2CppInterop.Runtime") &&
+                                !InteropBundle.Runtime.Contains(reference + ".dll", StringComparer.Ordinal))
+                                throw new HubError(Contracts.Error);
+                        }
+                    return;
+                }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or
                 BadImageFormatException or InvalidOperationException or ArgumentException or HubError) { }
@@ -195,6 +206,7 @@ internal sealed class OfcmInventory
             {
                 var file = Disk.Child(source, path);
                 Disk.NoLinks(file);
+                Require(new FileInfo(file) is { Exists:true, Length: > 0 and <= 128L << 20 }, "无效的程序集。");
                 return File.OpenRead(file);
             }
             Require(entries.TryGetValue(prefix + path, out var entry) && entry.Length is > 0 and <= 128L << 20,
@@ -204,7 +216,8 @@ internal sealed class OfcmInventory
             input.ReadExactly(bytes);
             return new MemoryStream(bytes, false);
         }
-        string[] needed = water ? WaterInterop : playerOnly ? ["UnityEngine.CoreModule","Il2Cppmscorlib"] : CompilerInterop;
+        string[] needed = complete ? InteropBundle.Runtime.Select(x => x[..^4]).ToArray() :
+            water ? WaterInterop : playerOnly ? ["UnityEngine.CoreModule","Il2Cppmscorlib"] : CompilerInterop;
         foreach (var name in needed.Append("Assembly-CSharp").Distinct(CI))
             Inspect((bare ? "" : "BepInEx/interop/") + name + ".dll", name);
         if (!bare && !playerOnly)
@@ -213,7 +226,8 @@ internal sealed class OfcmInventory
     }
 
     // Metadata only. No plug-in code runs during preview.
-    internal static OfcmInventory? Preview(string source, string gameVersion, bool compile = false, bool playerOnly = false, bool water = false)
+    internal static OfcmInventory? Preview(string source, string gameVersion, bool compile = false, bool playerOnly = false,
+        bool water = false, bool complete = false)
     {
         void Check(Func<string, bool> exists, OfcmInventory? inventory)
         {
@@ -231,7 +245,7 @@ internal sealed class OfcmInventory
         {
             var root = Archives.FindRoot(source, "BepInEx/core", InventoryName);
             var manifest = Open(root, gameVersion);
-            if (compile) CheckReferences(root, playerOnly:playerOnly, water:water);
+            if (compile) CheckReferences(root, playerOnly:playerOnly, water:water, complete:complete);
             Check(p => File.Exists(Disk.Child(root, p)), manifest);
             return manifest;
         }
@@ -258,7 +272,7 @@ internal sealed class OfcmInventory
             using var stream = entry.Open();
             inventory = Read(source, stream, entry.Length, gameVersion, Contains);
         }
-        if (compile) CheckReferences(source, false, entries, prefix, playerOnly, water);
+        if (compile) CheckReferences(source, false, entries, prefix, playerOnly, water, complete);
         Check(Contains, inventory);
         return inventory;
     }

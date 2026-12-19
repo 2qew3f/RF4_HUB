@@ -2,7 +2,8 @@ namespace Rf4Hub;
 
 public record InstallStep(string Key, string Label, string Action, long Bytes = 0, string Source = "",
     Vault.ModAsset? Asset = null, BuildRevision? Revision = null, string? PackageId = null, string? Digest = null,
-    ServerSource? Stock = null, bool BuildOnline = false, string? ResourceTag = null);
+    ServerSource? Stock = null, bool BuildOnline = false, string? ResourceTag = null, ClientTransfer? Client = null);
+public sealed record ClientTransfer(long PlayerBytes, long InteropBytes, bool PublishedInterop, string? LocalDigest);
 public sealed partial class Vault
 {
     private const string NeedScene = "从源码构建 OFCM 0.9 需要完整的场景运行库，请选择对应的发布包或完整本地目录。";
@@ -24,9 +25,11 @@ public sealed partial class Vault
         yield return Combine(AppContext.BaseDirectory, "components", GetFileName(water));
         yield return OfflineClient;
         yield return Combine(AppContext.BaseDirectory, "components", GetFileName(OfflineClient));
-        var interop = Combine(Root, "components", "interop-" + GameVersion + ".zip");
-        yield return interop;
-        yield return Combine(AppContext.BaseDirectory, "components", GetFileName(interop));
+        foreach (var file in new[] { OfcmRelease.InteropName, "interop-" + GameVersion + ".zip" })
+        {
+            yield return Combine(Root, "components", file);
+            yield return Combine(AppContext.BaseDirectory, "components", file);
+        }
         foreach (var entry in State.Externals.Where(x => x.Check.Version == GameVersion))
             yield return entry.Check.Directory;
         foreach (var b in State.Bases.Where(x => x.Version == GameVersion && x.Healthy).OrderByDescending(x => x.Id == game))
@@ -63,7 +66,7 @@ public sealed partial class Vault
         return SupportedApi(ApiVersion(new MemoryStream(bytes, false)));
     }
     private string ClientSource(string? selected, string? game = null, bool build = false, bool playerOnly = false,
-        Action<OfcmInventory?>? inspect = null, bool water = false)
+        Action<OfcmInventory?>? inspect = null, bool water = false, bool complete = false, OfcmFile? published = null)
     {
         bool manual = !string.IsNullOrWhiteSpace(selected);
         IEnumerable<string> candidates = manual ? [selected!] : (build ? State.Packages
@@ -90,11 +93,17 @@ public sealed partial class Vault
                         throw new HubError(NeedScene);
                     }
                     if (InteropOnly(local))
-                        OfcmInventory.CheckReferences(local, bare:true, playerOnly:playerOnly, water:water);
+                        OfcmInventory.CheckReferences(local, bare:true, playerOnly:playerOnly, water:water, complete:complete);
+                    else
+                    {
+                        InteropBundle.Preview(local, GameVersion, complete);
+                        if (!manual && published != null && (new FileInfo(local).Length != published.Bytes ||
+                            Disk.Sha(local) != published.Sha256)) continue;
+                    }
                     return local;
                 }
                 if (!manual && !MatchesClient(local, false, build)) continue;
-                var inventory = OfcmInventory.Preview(local, GameVersion, build, playerOnly, water);
+                var inventory = OfcmInventory.Preview(local, GameVersion, build, playerOnly, water, complete);
                 if (build && water && !playerOnly && (inventory?.Api != WaterApi || !inventory.Features.Contains("map.primary@1")))
                 {
                     if (!manual) continue;
@@ -191,6 +200,13 @@ public sealed partial class Vault
                     ? Built("enhanced", r, tag) != null && Built("framework", r) != null
                     : Built(kind, r, tag) != null));
             if (local != null) return local;
+            // Prefer a ready-to-install distribution on a fresh library. A legacy
+            // stable without runtime assemblies still works when explicitly selected.
+            if ((kind == "framework" || paired) && string.IsNullOrWhiteSpace(source) &&
+                Builds().FirstOrDefault(r => (!needsWater || r.Api == WaterApi) &&
+                    r.Release is { Archived:false, Interop:not null } && (!paired || r.Release.Server != null) &&
+                    (tag == null || ResourceTags(r).Contains(tag))) is {} complete)
+                return complete;
             if ((kind == "enhanced" || paired) && Builds().FirstOrDefault(r =>
                 (!needsWater || r.Api == WaterApi) && r.Release is { Archived:false, Server:not null } &&
                 (tag == null ? ResourceTags(r).Any() : ResourceTags(r).Contains(tag))) is {} direct)
@@ -209,7 +225,7 @@ public sealed partial class Vault
             OfcmInventory? inventory = null;
             try
             {
-                if (available == null)
+                if (available == null && client?.Release == null)
                     path = ClientSource(source, s.BaseId, wantsClient, client?.Release != null,
                         manifest => inventory = manifest, client?.Api == WaterApi);
             }
@@ -224,21 +240,24 @@ public sealed partial class Vault
                 failures.Add(NeedScene);
             virtuals[ClientIntent] = available ?? Stub(ClientIntent, "framework", "客户端 MOD 增强版", api, 192L << 20)
                 with { ClientFeatures = api == WaterApi ? client?.Release != null ? Client09 : inventory?.Features : null };
-            if (client!=null && !CanPrepare(client,true)) failures.Add("此预览版已下架，请选择可用版本。");
-            var asset=client?.Release?.Client;
-            var interop=client?.Release?.Interop;
-            var downloadBytes = asset is {} clientAsset && !VerifiedAsset(clientAsset,work) ? clientAsset.Bytes : 0;
-            if (interop is {} interopAsset && !VerifiedAsset(interopAsset,work)) downloadBytes += interopAsset.Bytes;
-            steps.Add(new(ClientIntent, "客户端 · MOD 增强版 " + api,
-                available != null ? "已就绪" : path.Length == 0 && asset == null ? "缺少本地组件" :
-                asset!=null ? "安装发布包" : wantsClient ? "下载源码并构建" : "复用本地组件",
-                available==null && asset!=null ? downloadBytes : 0, path, Revision:client,
-                BuildOnline:available == null && wantsClient && asset == null));
-            if (available == null && path.Length == 0 && failures.Count==0 &&
-                client?.Release?.Interop == null)
-                failures.Add(string.IsNullOrWhiteSpace(source)
-                    ? "客户端增强需要匹配的本机运行组件。可在这里指定已有增强客户端或离线包。"
-                    : "所选客户端组件不完整或版本不匹配，请重新选择。");
+            var label = "客户端 · MOD 增强版 " + api;
+            if (client?.Release != null)
+            {
+                try { steps.Add(ReviewClient(client, source, work, s.BaseId)); }
+                catch (HubError ex)
+                {
+                    failures.Add(ex.Message);
+                    steps.Add(new(ClientIntent, label, "缺少本地组件", Revision:client));
+                }
+            }
+            else
+            {
+                steps.Add(new(ClientIntent, label, available != null ? "已就绪" : path.Length == 0 ? "缺少本地组件" :
+                    wantsClient ? "下载源码并构建" : "复用本地组件", Source:path, Revision:client,
+                    BuildOnline:available == null && wantsClient));
+                if (available == null && path.Length == 0 && failures.Count == 0)
+                    failures.Add(MissingClient(source));
+            }
         }
         if (s.ServerId.StartsWith(StockIntent, StringComparison.Ordinal))
             Stock(s.ServerId[StockIntent.Length..]);
@@ -324,7 +343,8 @@ public sealed partial class Vault
             work.Report("准备 " + step.Label);
             Package item;
             if (key == ClientIntent)
-                item = step.Revision is {} client ? await BuildClient(client.Commit, step.Source,
+                item = step.Revision?.Release != null ? await InstallClient(step, work) :
+                    step.Revision is {} client ? await BuildClient(client.Commit, step.Source,
                     step.BuildOnline || step.Bytes > 0 ? work : work.LocalOnly()) :
                     InstalledClient(version) ?? ImportFramework(step.Source, work);
             else if (key == ServerIntent)

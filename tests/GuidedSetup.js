@@ -11,6 +11,8 @@
       db = { ...original.db, preferences: { ...original.db.preferences, language } }
       const message = nativeText('该 OFCM 包需要本地互操作组件。请补齐 ' + paths + ' 后选择完整的客户端目录。')
       expect(message.includes(paths) && !/[一-龥]/.test(message), 'Localized interop warning ' + language)
+      expect(!/[一-龥]/.test(tr('Hub 会自动准备 BepInEx 和匹配的运行组件。') +
+        nativeText('独立 interop 包不完整或已损坏，请重新下载。')), 'Localized runtime preparation ' + language)
     }
     db = original.db
     const version = '4.0.25034'
@@ -180,11 +182,42 @@
     const published = original.ofcm.builds.find(r => r.release)
     model.ofcm = {...model.ofcm,needsCatalog:false,compatibleBuilds:['enhanced'],builds:[
       {...published, clientAvailable:true, serverAvailable:true, resourceTags:[stock.version],
-        release:{...published.release, server:{bytes:3456789}}},
+        release:{...published.release, server:{bytes:3456789}, interop:{bytes:13830318}}},
       ...original.ofcm.builds.filter(r => !r.release)
     ]}
     db.ofcmChecked = '2026-12-19T00:00:00Z'
     const installed = db.packages
+    const autoStep = {key:'@client',label:'客户端 · MOD 增强版 0.9.0', action:'安装发布包',
+      bytes:112037747,client:{publishedInterop:true,playerBytes:98207429,interopBytes:13830318}}
+    const autoRows = installRows([autoStep])
+    expect(autoRows.includes(bytes(autoStep.bytes)) && autoRows.includes('自动准备 BepInEx') &&
+      !autoRows.includes('componentPath'), 'Published runtime shows total size without a required picker')
+    const missingRows = installRows([{key:'@client',label:'client',bytes:0,action:'缺少本地组件'}])
+    expect(missingRows.includes('componentPath') && !missingRows.includes('下载 0 B'),
+      'Legacy runtime retains offline input choices')
+    const beforeReview = {model, db, live, post}
+    try {
+      const calls = []
+      model = {...model, localClient:false}
+      post = async (action, args) => {
+        if (action === 'state') return {...model, db, current:live}
+        calls.push(action)
+        if (action === 'reviewClient' && args.revision === published.commit && !args.path) return autoStep
+        throw Error('Unexpected direct install command ' + action)
+      }
+      await actions.prepareRevision('client', published.commit)
+      expect(calls.join(',') === 'reviewClient' && dlg.textContent.includes(bytes(autoStep.bytes)) &&
+        dlg.querySelector('[data-action=installReviewedClient]') && !dlg.querySelector('[data-action=startRevision]'),
+        'Library reviews the exact automatic transfer before asking for network permission')
+      dlg.close()
+      db = {...db,preferences:{...db.preferences,localResourcesOnly:true}}
+      await actions.prepareRevision('client', published.commit)
+      expect(!dlg.querySelector('[data-action=installReviewedClient]') && dlg.textContent.includes('仅使用本地资源'),
+        'Local-only library never offers an unavailable network download')
+      dlg.close()
+    } finally {
+      model = beforeReview.model; db = beforeReview.db; live = beforeReview.live; post = beforeReview.post
+    }
     const localRows = installRows([{key:'@stock:v0.1.13', bytes:0, action:'从缓存安装', label:'stock', stock:{local:true}}])
     expect(localRows.includes('下载 0 B') && !localRows.includes('draftServer'), 'Verified local service shows zero download')
     const partialRows = installRows([{key:'@stock:v0.1.13', bytes:100, action:'尝试续传', label:'stock', stock:{local:false,received:23}}])
@@ -230,6 +263,8 @@
     )
     const release = model.ofcm.builds.find(x => x.release && !x.release.archived)
     expect($('pairedBuild')?.value === 'latest' && release, 'Offer a paired release')
+    expect(!needsLocalClient(draft.setup) && !dlg.textContent.includes('此版本需要本地客户端组件'),
+      'Automatic client setup does not ask players to prepare components')
     $('pairedBuild').value = release.commit
     $('pairedBuild').dispatchEvent(new Event('change'))
     actions.linkVersions('split')

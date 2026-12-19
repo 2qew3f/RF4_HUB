@@ -53,13 +53,15 @@ internal sealed partial class Offline
             if (extra != null) Write(extra, "extra");
         }
         Pack();
-        string Listing(bool partial=false)
+        string Listing(bool partial=false, bool interop=false)
         {
             object Asset(string name, long id, string path) => new {
                 name, id, size=new FileInfo(path).Length, state="uploaded", digest="sha256:"+Disk.Sha(path) };
             List<object> assets = [Asset(OfcmRelease.Player,11,zip), Asset(OfcmRelease.Patch,12,zip),
                 Asset(OfcmRelease.ServerBinary,13,zip)];
             if (!partial) assets.Add(Asset(OfcmRelease.Contract,14,manifest));
+            if (interop) assets.Add(new { name=OfcmRelease.InteropName, id=15, size=555, state="uploaded",
+                digest="sha256:"+Hash("interop") });
             return JsonSerializer.Serialize(new[] { new {tag_name="preview-"+commit[..12],draft=false,prerelease=true,
                 target_commitish=commit,published_at="2026-12-19T13:00:00Z",assets } });
         }
@@ -84,17 +86,96 @@ internal sealed partial class Offline
         Fails(()=>Discover(),"a known release cannot replace the binary after discovery");
         Expect(v.Builds().Single(x=>x.Commit==commit)==r,"failed refresh preserves the cached release");
         var draft = setup with { FrameworkId="", ServerId=Vault.ServerIntent, ServerRevision="latest", StockTag=tag };
-        var autoInterop = r with { Release = r.Release! with {
-            Interop = new OfcmFile(15, 555, r.Release.Client.Sha256) } };
-        var originalRevision = v.State.Revisions[v.State.Revisions.IndexOf(r)];
-        v.State.Revisions[v.State.Revisions.IndexOf(r)] = autoInterop;
+        var legacyClient = setup with { FrameworkId = Vault.ClientIntent, ClientRevision = r.Commit };
+        var missing = v.PreviewInstall(legacyClient, null, null, local).GetAwaiter().GetResult();
+        Expect(missing.Blocks.Count > 0 && missing.Steps!.Single().Action == "缺少本地组件" && !missing.RequiresNetwork,
+            "legacy client without local components offers a picker, with no speculative download");
+        feed.Json = Listing(interop:true);
+        Expect(Discover() == 1, "existing catalog may learn the first published interop digest");
+        var autoInterop = v.Builds().Single(x => x.Commit == commit);
+        feed.Json = Listing();
+        Fails(() => Discover(), "a published interop cannot disappear from its tag");
+        feed.Json = Listing(interop:true).Replace(Hash("interop"),Hash("replacement"));
+        Fails(() => Discover(), "a published interop cannot be replaced at the same tag");
+        Expect(v.Builds().Single(x => x.Commit == commit) == autoInterop, "failed checks preserve the reviewed interop");
         var autoClient = setup with { FrameworkId = Vault.ClientIntent, ClientRevision = autoInterop.Commit };
         var autoPlan = v.PreviewInstall(autoClient, null, null, local).GetAwaiter().GetResult();
         Expect(autoPlan.Blocks.Count == 0 && autoPlan.Steps!.Single(x => x.Key == Vault.ClientIntent).Bytes ==
             autoInterop.Release!.Client.Bytes + autoInterop.Release.Interop!.Bytes &&
             autoPlan.Steps!.Single(x => x.Key == Vault.ClientIntent).Action == "安装发布包",
             "published interop lets a clean client preview without a local component");
-        v.State.Revisions[v.State.Revisions.IndexOf(autoInterop)] = originalRevision;
+        Fails(() => v.Provision(autoPlan, null, local).GetAwaiter().GetResult(), "client download needs explicit confirmation");
+        var brokenChoice = v.PreviewInstall(autoClient, null, Combine(temp,"gone.zip"), local).GetAwaiter().GetResult();
+        Expect(brokenChoice.Blocks.Count > 0 && !brokenChoice.RequiresNetwork,
+            "missing manual selection never silently switches to a download");
+        var clientCache = Combine(v.Root, "downloads", autoInterop.Release!.Client.Sha256+".zip");
+        File.Copy(zip,clientCache);
+        var oneFile = v.PreviewInstall(autoClient, null, null, local).GetAwaiter().GetResult();
+        Expect(oneFile.Steps!.Single().Client is { PlayerBytes:0, InteropBytes:555, PublishedInterop:true } &&
+            !v.CanPrepare(autoInterop with { Release=autoInterop.Release with { Archived=true } }, true),
+            "cached client alone does not make a withdrawn distribution usable");
+        File.Delete(clientCache);
+        var session = new HubSession(v, path => path, "test", false, "");
+        var args = JsonSerializer.SerializeToElement(new { revision=autoInterop.Commit, network=true });
+        Fails(() => session.Execute("buildClient", args, new()).GetAwaiter().GetResult(),
+            "release manager rejects a direct install without reviewing the selection");
+        session.Execute("reviewClient", args, local).GetAwaiter().GetResult();
+        var prefs = v.State.Preferences;
+        v.State.Preferences = prefs with { LocalResourcesOnly=true };
+        Fails(() => session.Execute("buildClient", args, new()).GetAwaiter().GetResult(),
+            "release manager honors local-only settings despite a network flag");
+        v.State.Preferences = prefs;
+        var actual = Environment.GetEnvironmentVariable("RF4HUB_INTEROP_ZIP");
+        if (!string.IsNullOrEmpty(actual) && File.Exists(actual))
+        {
+            var component = new OfcmFile(15, new FileInfo(actual).Length, Disk.Sha(actual));
+            var real = autoInterop with { Release=autoInterop.Release with { Interop=component } };
+            v.State.Revisions[v.State.Revisions.IndexOf(autoInterop)] = real;
+            var manual = v.ReviewClient(commit, actual, local);
+            Expect(manual is { Client.PublishedInterop:false, Client.InteropBytes:0 } &&
+                manual.Source == actual && manual.Bytes == real.Release!.Client.Bytes,
+                "a manual ZIP takes precedence and costs no interop download");
+            var dir = Combine(v.Root, "components");
+            Directory.CreateDirectory(dir);
+            foreach (var name in new[] { OfcmRelease.InteropName, "interop-" + game + ".zip" })
+            {
+                var file = Combine(dir, name);
+                File.Copy(actual, file);
+                var picked = v.ReviewClient(commit, null, local);
+                Expect(picked.Source == file && picked.Bytes == manual.Bytes, "discover a verified offline component as " + name);
+                File.Delete(file);
+                Fails(() => v.InstallClient(picked, new()).GetAwaiter().GetResult(),
+                    "a vanished offline package cannot silently turn into another download");
+            }
+            var runtime = InteropBundle.Extract(actual, Combine(temp, "real-source"), local, game, true);
+            Expect(v.ReviewClient(commit, runtime, local).Bytes == manual.Bytes,
+                "a complete local directory only charges for the player archive");
+            var sparse = Combine(dir,"interop-"+game);
+            Directory.CreateDirectory(sparse);
+            foreach (var name in OfcmInventory.WaterInterop)
+                File.Copy(Combine(runtime, name+".dll"), Combine(sparse, name+".dll"));
+            var fallback = v.ReviewClient(commit, null, local);
+            Expect(fallback.Client?.PublishedInterop == true && fallback.Bytes == manual.Bytes + component.Bytes,
+                "an old partial folder cannot hide the automatic download");
+            Fails(() => v.ReviewClient(commit, sparse, local), "never override a manually selected incomplete directory");
+            var cache = Combine(v.Root,"downloads",component.Sha256+".zip");
+            File.Copy(actual, cache);
+            var cached = v.ReviewClient(commit, null, local);
+            Expect(cached.Client is { PublishedInterop:true, InteropBytes:0 } && cached.Bytes == manual.Bytes,
+                "reuse an independently verified interop cache");
+            using (var stream = File.OpenWrite(cache)) stream.WriteByte(0);
+            Fails(() => v.InstallClient(cached, new()).GetAwaiter().GetResult(),
+                "a player-only download cannot grant permission to replace a damaged interop cache");
+            File.Copy(actual, cache, true);
+            File.Copy(zip, clientCache);
+            var offline = v.ReviewClient(commit, null, local);
+            Expect(offline.Bytes == 0, "both client downloads can be reused offline");
+            File.Delete(clientCache);
+            Fails(() => v.InstallClient(offline, new()).GetAwaiter().GetResult(),
+                "a missing player archive never expands the approved download");
+            v.State.Revisions[v.State.Revisions.IndexOf(real)] = autoInterop;
+        }
+        v.State.Revisions[v.State.Revisions.IndexOf(autoInterop)] = r;
         ChangeSet Plan() => v.PreviewInstall(draft,null,null,local).GetAwaiter().GetResult();
         void Apply(ChangeSet plan) => v.Provision(plan,null,local).GetAwaiter().GetResult();
         string Cache() => Combine(v.Root, "downloads", Disk.Sha(zip)+".zip");

@@ -398,8 +398,8 @@ function matchMods(s) {
       hint(tr('先检查本地 MOD。缺少前置时，可导入本地包或确认联网获取。')) : '') +
     (issues.length
       ? note(issues.map(esc).join('<br>'), 'warning')
-      : needsClient && !model.localClient && !draft?.componentPath
-        ? hint(tr('预览时需提供客户端组件'))
+      : needsClient && needsLocalClient(s)
+        ? hint(tr('此版本需要本地客户端组件。'))
       : needsClient || needsServer
         ? hint(tr('确认创建或应用时，Hub 会自动准备所需组件。'))
         : '')

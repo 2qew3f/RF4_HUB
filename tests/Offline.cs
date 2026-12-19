@@ -167,7 +167,8 @@ internal sealed partial class Offline
                 new { state = "uploaded", name = OfcmRelease.Patch, id = 11, size = 222, digest },
                 new { state = "uploaded", name = OfcmRelease.ServerBinary, id = 12, size = 333, digest },
                 new { state = "uploaded", name = OfcmRelease.Contract, id = 13, size = 444, digest },
-                new { state = "uploaded", name = "ofcm-interop-win-x64-4.0.25034.zip", id = 14, size = 555, digest }
+                new { state = "uploaded", name = OfcmRelease.InteropName, id = 14, size = 555,
+                    digest = (string?)("sha256:" + new string('e', 64)) }
             }
         });
         var digest = "sha256:" + release.Client.Sha256;
@@ -178,6 +179,24 @@ internal sealed partial class Offline
             OfcmRelease.Parse(Listing(release.Tag, digest, true), out _) == null &&
             OfcmRelease.Parse(Listing("preview-000000000000", digest), out _) == null,
             "reject unverified, draft and mismatched preview releases");
+        var listing = System.Text.Json.Nodes.JsonNode.Parse(Listing(release.Tag, digest).GetRawText())!;
+        var assets = listing["assets"]!.AsArray();
+        var component = assets.Last()!;
+        bool Rejected() => OfcmRelease.Parse(JsonSerializer.SerializeToElement(listing), out _) == null;
+        assets.Add(component.DeepClone());
+        Expect(Rejected(), "duplicate interop asset rejected");
+        assets.Last()!["name"] = OfcmRelease.InteropName.ToUpperInvariant();
+        Expect(Rejected(), "different casing does not bypass duplicate checks");
+        assets.RemoveAt(assets.Count-1);
+        component["state"] = "starter";
+        Expect(Rejected(), "unfinished interop upload does not become a legacy release");
+        component["state"] = "uploaded";
+        component["digest"] = digest;
+        Expect(Rejected(), "interop and client cannot alias the same cache key");
+        component["digest"] = null;
+        Expect(Rejected(), "missing interop digest cannot trigger source fallback");
+        assets.RemoveAt(assets.Count-1);
+        Expect(!Rejected(), "older distributions with no interop attachment remain valid");
         var partial = JsonSerializer.Deserialize<JsonElement>(JsonSerializer.Serialize(new[] { new {
             tag_name = release.Tag, draft = false, prerelease = true, target_commitish = preview.Commit,
             assets = new[] { new { state = "uploaded", name = OfcmRelease.Player, id = 10, size = 111, digest } ,

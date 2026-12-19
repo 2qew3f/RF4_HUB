@@ -61,47 +61,117 @@ public sealed partial class Vault
         return runtime;
     }
 
+    private static string MissingClient(string? source) => string.IsNullOrWhiteSpace(source)
+        ? "客户端增强需要匹配的本机运行组件。可在这里指定已有增强客户端或离线包。"
+        : "所选客户端组件不完整或版本不匹配，请重新选择。";
+
+    private static string InteropDirectory(string source) => InteropOnly(source) ? source :
+        Combine(Archives.FindRoot(source, "BepInEx/core"), "BepInEx/interop");
+
+    private static IEnumerable<string> RuntimeFilesFrom(string local, bool complete) => complete
+        ? InteropBundle.Runtime.Select(name => Disk.Child(local, name))
+        : Directory.EnumerateFiles(local, "*.dll");
+
+    private static string LocalInteropDigest(string source, bool complete, Work work)
+    {
+        if (File.Exists(source)) return Disk.Transfer(source, null, GetFileName(source), work).Sha256;
+        var local = InteropDirectory(source);
+        Disk.NoLinks(local);
+        return Disk.Digest(RuntimeFilesFrom(local, complete)
+            .Select(file => Disk.Transfer(file, null, GetFileName(file), work, "校验缓存")));
+    }
+
+    internal InstallStep ReviewClient(string sha, string? selected, Work work) =>
+        ReviewClient(Revision(sha), selected, work.LocalOnly());
+
+    // Both entry points review the same immutable release, exact local input
+    // and separate network budgets. A missing cache never expands consent.
+    private InstallStep ReviewClient(BuildRevision revision, string? selected, Work work, string? game = null)
+    {
+        var release = revision.Release ?? throw new HubError("找不到发布组件。");
+        var label = "客户端 · MOD 增强版 " + revision.Api;
+        if (Built("framework", revision) is {} ready)
+            return new(ClientIntent, label, "已就绪", Revision:revision, PackageId:ready.Id, Digest:ready.Digest);
+        var manual = !string.IsNullOrWhiteSpace(selected);
+        var cached = !manual && release.Interop is {} bundle && VerifiedAsset(bundle, work);
+        var path = cached ? "" : ClientSource(selected, game, build:true, playerOnly:true,
+            water:revision.Api == WaterApi, complete:release.Interop != null, published:release.Interop);
+        var published = path.Length == 0;
+        Require(!published || !manual && release.Interop != null, MissingClient(selected));
+        var playerBytes = VerifiedAsset(release.Client, work) ? 0 : release.Client.Bytes;
+        var interopBytes = published && !cached ? release.Interop!.Bytes : 0;
+        Require(Listed(revision) || playerBytes + interopBytes == 0, "此预览版已下架，请选择可用版本。");
+        var digest = published ? null : LocalInteropDigest(path, release.Interop != null, work);
+        return new(ClientIntent, label, "安装发布包", playerBytes + interopBytes, path, Revision:revision,
+            Client:new(playerBytes, interopBytes, published, digest));
+    }
+
+    internal async Task<Package> InstallClient(InstallStep step, Work work)
+    {
+        var revision = step.Revision ?? throw new HubError("请重新预览。");
+        var current = Revision(revision.Commit);
+        Require(current with { Date=revision.Date, Title=revision.Title } == revision && revision.Release != null,
+            "增强版本信息已变更，请重新预览。");
+        if (Built("framework", revision) is {} ready)
+        {
+            Require(step.PackageId == null || ready.Id == step.PackageId && ready.Digest == step.Digest, Contracts.Error);
+            return ready;
+        }
+        var transfer = step.Client ?? throw new HubError("请重新预览。");
+        if (step.Bytes > 0) work.RequireInternet();
+        var complete = revision.Release.Interop != null;
+        var source = transfer.PublishedInterop
+            ? await ReleaseZip(revision, true, transfer.InteropBytes > 0 ? work : work.LocalOnly(), interop:true)
+            : Disk.Input(step.Source);
+        using var sourceLock = File.Exists(source) ? File.OpenRead(source) : null;
+        if (!transfer.PublishedInterop)
+            Require(LocalInteropDigest(source, complete, work) == transfer.LocalDigest, "本地材料已变化或不完整，请重新检查后确认联网。");
+        else
+            Require(sourceLock != null && Disk.Sha(source) == revision.Release.Interop!.Sha256, Contracts.Error);
+
+        using var stage = new Stage(this);
+        Disk.Space(Root, 768L << 20);
+        if (sourceLock != null)
+        {
+            if (transfer.PublishedInterop || InteropBundle.IsArchive(source))
+                source = InteropBundle.Extract(source, stage.Path, work, GameVersion, complete);
+            else
+            {
+                var unpack = Combine(stage.Path, "local");
+                Archives.Unpack(source, unpack, work);
+                source = Archives.FindRoot(unpack, "BepInEx/core");
+            }
+        }
+        var local = InteropDirectory(source);
+        Disk.NoLinks(local);
+        var zip = await ReleaseZip(revision, true, transfer.PlayerBytes > 0 ? work : work.LocalOnly());
+        using var locked = File.OpenRead(zip);
+        Require(locked.Length == revision.Release.Client.Bytes && Disk.Sha(zip) == revision.Release.Client.Sha256, Contracts.Error);
+        var player = Combine(stage.Path, "player");
+        Archives.Unpack(zip, player, work, 1L << 30);
+        player = Archives.FindRoot(player, "ofcm-package.json");
+        var target = Combine(player, "BepInEx/interop");
+        Require(!Directory.Exists(target), "OFCM 互操作组件与清单声明不符。");
+        var copied = new List<FileRecord>();
+        foreach (var file in RuntimeFilesFrom(local, complete))
+        {
+            var name = GetFileName(file);
+            copied.Add(Disk.Transfer(file, Disk.Child(target, name), name, work, "准备本地组件"));
+        }
+        if (sourceLock == null) Require(Disk.Digest(copied) == transfer.LocalDigest, Contracts.Error);
+        OfcmInventory.CheckReferences(target, bare:true, playerOnly:true, water:revision.Api == WaterApi, complete:complete);
+        return PrepareFramework(player, work, revision.Commit, null, revision);
+    }
+
     public async Task<Package> BuildClient(string sha, string? source, Work work)
     {
         var revision = Revision(sha);
         if (Built("framework", revision) is {} cached) return cached;
-        if (string.IsNullOrWhiteSpace(source) && revision.Release?.Interop is not null)
-            source = await ReleaseZip(revision, true, work, interop:true);
-        source = ClientSource(source, build:true, playerOnly:revision.Release!=null, water:revision.Api == WaterApi);
-        Require(source.Length > 0, "客户端增强需要匹配的本机运行组件。可在这里指定已有增强客户端或离线包。");
+        if (revision.Release != null) return await InstallClient(ReviewClient(revision, source, work.LocalOnly()), work);
+        source = ClientSource(source, build:true, water:revision.Api == WaterApi);
+        Require(source.Length > 0, MissingClient(source));
         using var stage = new Stage(this);
         Disk.Space(Root, 512L << 20);
-        if (revision.Release!=null)
-        {
-            var zip=await ReleaseZip(revision,true,work);
-            var player=Combine(stage.Path,"player");
-            Archives.Unpack(zip,player,work,1L<<30);
-            player=Archives.FindRoot(player,"ofcm-package.json");
-            Require(File.Exists(Combine(player,"ofcm-package.json")), "OFCM 包缺少文件清单。");
-            if (File.Exists(source))
-            {
-                if (InteropBundle.IsArchive(source))
-                    source = InteropBundle.Extract(source, stage.Path, work, GameVersion);
-                else
-                {
-                    var unpack=Combine(stage.Path,"local");
-                    Archives.Unpack(source,unpack,work);
-                    source=Archives.FindRoot(unpack,"BepInEx/core");
-                }
-            }
-            var local=InteropOnly(source) ? source : Combine(Archives.FindRoot(source,"BepInEx/core"),"BepInEx/interop");
-            Disk.NoLinks(local);
-            var target=Combine(player,"BepInEx/interop");
-            Require(!Directory.Exists(target),"OFCM 互操作组件与清单声明不符。");
-            foreach (var file in Directory.EnumerateFiles(local,"*.dll"))
-            {
-                Disk.NoLinks(file);
-                var name=GetFileName(file);
-                Disk.Transfer(file,Disk.Child(target,name),name,work,"准备本地组件");
-            }
-            OfcmInventory.CheckReferences(target, bare:true, playerOnly:true, water:revision.Api == WaterApi);
-            return PrepareFramework(player,work,revision.Commit,null,revision);
-        }
         if (InteropBundle.IsArchive(source)) source = InteropBundle.Extract(source, stage.Path, work, GameVersion);
         if (InteropOnly(source)) source = await Bootstrap(source, stage, work);
         var folder = await ClientSources(stage, revision, work);

@@ -1,5 +1,6 @@
 'use strict'
 const translations = {
+  "自动获取": {"en":"Get automatically","fr":"Télécharger automatiquement","ru":"Получить автоматически"},
   "安装服务端": {"en": "Install server", "fr": "Installer le serveur", "ru": "Установить сервер"},
   "服务端资源": {"en": "Server resources", "fr": "Ressources du serveur", "ru": "Ресурсы сервера"},
   "先从 GitHub 查看可用版本。确认搭配后才会下载组件。": {"en": "Check available versions on GitHub. Components download after you confirm your choices.", "fr": "Consultez les versions sur GitHub. Le téléchargement des composants commence après confirmation.", "ru": "Проверить доступные версии на GitHub. Компоненты загрузятся после подтверждения выбора."},
@@ -216,8 +217,11 @@ const translations = {
   "安装客户端": {"en":"Install client","fr":"Installer le client","ru":"Установить клиент"},
   "查找源码版本": {"en":"Browse commits","fr":"Parcourir les révisions","ru":"Выбрать ревизию"},
   "本地组件": {"en":"Local components","fr":"Composants locaux","ru":"Локальные компоненты"},
-  "安装官方客户端包，复用本机 interop。": {"en":"Install the official client package using local interop files.","fr":"Installer le paquet client officiel avec les fichiers interop locaux.","ru":"Установить официальный пакет клиента с локальными файлами interop."},
+  "Hub 会自动准备 BepInEx 和匹配的运行组件。": {"en":"Hub will set up BepInEx and the matching runtime files automatically.","fr":"Hub prépare automatiquement BepInEx et les composants compatibles.","ru":"Hub автоматически подготовит BepInEx и совместимые компоненты."},
   "客户端直接安装发布包，服务端按所选版本打补丁并构建。": {"en":"The client uses the release package. Hub patches and builds the selected server.","fr":"Le client utilise le paquet publié. Hub applique le correctif et compile le serveur choisi.","ru":"Клиент устанавливается из выпуска. Hub применит патч и соберёт выбранный сервер."},
+  "下载客户端互操作组件": {"en":"Downloading client runtime files","fr":"Téléchargement des composants du client","ru":"Загрузка компонентов клиента","native":true},
+  "独立 interop 包不完整或已损坏，请重新下载。": {"en":"The interop archive is incomplete or damaged. Download it again.","fr":"L’archive interop est incomplète ou endommagée. Téléchargez-la à nouveau.","ru":"Архив interop неполный или повреждён. Загрузите его снова.","native":true},
+  "独立 interop 包与当前游戏或 BepInEx 版本不匹配。": {"en":"The interop archive does not match the installed game or BepInEx version.","fr":"L’archive interop ne correspond pas à la version du jeu ou de BepInEx.","ru":"Архив interop не соответствует версии игры или BepInEx.","native":true},
   "下载客户端增强包": {"en":"Download client package","fr":"Téléchargement du client","ru":"Загрузка пакета клиента"},
   "下载服务端补丁": {"en":"Download server patch","fr":"Téléchargement du correctif serveur","ru":"Загрузка патча сервера"},
   "补丁": {"en":"Patch","fr":"Correctif","ru":"Патч"},
@@ -312,7 +316,7 @@ const translations = {
   "更多历史版本": {"en":"Older revisions","fr":"Révisions antérieures","ru":"Более ранние версии"},
   "复用本地运行库，重新编译客户端插件。": {"en":"Recompile the client plugin using your local runtime.","fr":"Recompiler le plugin client avec les bibliothèques locales.","ru":"Пересобрать модуль клиента с локальными библиотеками."},
   "将获取源码、运行上游测试并编译，仅选择可信版本。": {"en":"Downloads source, runs upstream tests and compiles. Select a trusted revision.","fr":"Télécharge le code, lance les tests et compile. Choisissez une révision fiable.","ru":"Загрузится код, запустятся тесты и сборка. Выберите доверенную версию."},
-  "预览时需提供客户端组件": {"en":"Provide the client runtime at preview","fr":"Fournir le composant client à l’aperçu","ru":"Укажите компоненты клиента при просмотре"},
+  "此版本需要本地客户端组件。": {"en":"This version requires local client files.","fr":"Cette version nécessite des fichiers client locaux.","ru":"Этой версии нужны локальные файлы клиента."},
   "所选客户端组件不完整或版本不匹配，请重新选择。": {"en":"Incomplete or incompatible client runtime. Choose another source.","fr":"Composant client incomplet ou incompatible. Choisissez une autre source.","ru":"Компоненты клиента неполные или несовместимые. Выберите другой источник."},
   "Hub 更新": {"en":"Hub updates","fr":"Mises à jour du Hub","ru":"Обновления Hub"},
   "正在检查 Hub 更新…": {"en":"Checking for Hub updates…","fr":"Recherche de mises à jour du Hub…","ru":"Проверка обновлений Hub…"},

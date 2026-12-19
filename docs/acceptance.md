@@ -5,9 +5,9 @@
 | 检查 | 通过条件 |
 | --- | --- |
 | `./scripts/check.ps1 -Desktop` | 锁定还原、编译和离线测试通过；空资料库可打开，四种语言、七套内置主题及引导流程可用。 |
-| `./scripts/build.ps1 -SelfTest` | 发布版空库启动成功，识别十套自由主题和三个 MOD 示例。ZIP 包含 LICENSE、说明、资源和依赖声明，SHA-256 一致。 |
+| `./scripts/build.ps1 -SelfTest` | 发布版空库启动成功，识别十套自由主题和四个 MOD 示例。ZIP 包含 LICENSE、说明、资源和依赖声明，SHA-256 一致。 |
 | 主题开发包 | 运行 `node tests/FreeThemes.cjs` 与 `node scripts/build-theme-kit.cjs`。从解压后的开发包预览示例，验证打包、导入及切回内置主题。 |
-| 客户端组件 | 分别用完整 ZIP 和仅含 interop 的目录构建并复用。SDK、清单摘要不符、缺件或改名 DLL 应被相应检查拦截。 |
+| 客户端组件 | 在从未安装过运行库的资料库中验证自动下载、缓存复用、手动选包、仅本地模式和断网重试。SDK、摘要不符、缺件、伪造 DLL、清单外文件必须被拦截。 |
 | MOD 装配 | 混装独立水域、鱼包和物品包，核对[包内内容](design/README.md)和双端版本。停用依赖、重复声明水域或锁定旧组件后，预览应指出对应的包和原因。续传只复用摘要匹配的 ZIP。 |
 | 更新与恢复 | 刷新时撤回或同版换包，退出时应保留原版。用隔离便携目录验证升级和自检失败回滚；模拟换页、替换 EXE 后中断，重开时恢复旧程序并保留资料库。 |
 | 公开内容 | 检查 Git 文件清单、提交作者、截图和 ZIP。排除本机路径、凭据、日志、存档、游戏本体和资料库指针。 |
@@ -23,6 +23,19 @@
 7. 切换语言、主题和窗口宽度，检查[卡片过渡](design/README.md)、按钮文字和重启后的偏好设置。
 
 在 PR 中写明实际执行过的项目、版本、结果和未覆盖的场景。更多命令见[参与维护](../CONTRIBUTING.md)。
+
+## 首次 MOD 安装验收
+
+先运行 `./scripts/prepare-samples.ps1`。设置 `RF4HUB_INTEROP_ZIP` 指向本次公开预览中的独立 ZIP，再执行离线和桌面测试。下面的命令分别验证真实下载和可复现的本地回放。每次使用全新的 `hub-check-` 测试目录。
+
+```powershell
+dotnet run --project tests -- published-client-check ./artifacts/hub-check-online
+dotnet run --project tests -- distribution-check ./artifacts/hub-check-mod $assets $stockZip auto
+dotnet run --project tests -- distribution-check ./artifacts/hub-check-core $assets $coreZip auto rf4_server_simulator-release.json
+dotnet run --project tests -- distribution-check ./artifacts/hub-check-game $assets $stockZip auto - $cleanGame
+```
+
+`$assets` 存放公开发行的原始附件与 GitHub Release API 返回的 `ofcm-release.json`。测试 RF4SS Core 时还需其发布记录、兼容清单，并按 Windows 检查工作流设置 `RF4HUB_CORE_BIN`。`$stockZip` 为内置目录登记的纯净版 ZIP，`$cleanGame` 必须是资料库之外单独准备的干净游戏副本。自动模式不预填 OFCM 缓存，先检查未授权时零下载，再安装双端、验证身份、切回纯净、重启离线复用。以上命令均不启动真实游戏。
 
 ## 滚动预览版
 

@@ -241,7 +241,9 @@ function editionBuilds(s) {
       releaseOptions(rows[side],selected[i]),selected[i])).join('')
   const choices = unified ? shared : rows[sides[0]].filter(x=>x.available!==false)
   const local = choices.find(x=>x.id && (!unified || rows.client.some(y=>y.key===x.key && y.id)))
-  const recommended = (local || (sides.includes('server') && choices.find(x=>x.revision?.release?.server)) || choices[0])?.revision
+  const automatic = sides.includes('client') && !draft.componentPath && choices.find(x=>
+    x.revision?.release?.interop && !x.revision.release.archived && (!unified || x.revision.release.server))
+  const recommended = (local || automatic || (sides.includes('server') && choices.find(x=>x.revision?.release?.server)) || choices[0])?.revision
   const info = selected.includes('latest')
     ? (recommended && db.ofcmChecked ? releaseName(recommended) : tr('最新兼容版本')) : tr('已锁定版本')
   return '<section class="releasePicker"><div class="versionChoices">'+service+fields+'</div>'+
@@ -269,7 +271,7 @@ actions.refreshBuilds = async value => {
   const sources = value === 'sources'
   const page = sources ? sourcePage + 1 : Number(value) || 1
   return run('revisions',{page,sources}, count=>{
-    if (editing) editDraft()
+    if (editing) { draft.checkedCatalog = true; editDraft() }
     else {
       if (sources) sourcePage=page
       else {
@@ -281,6 +283,13 @@ actions.refreshBuilds = async value => {
     toast(count ? tr('兼容版本')+' · '+count : tr('本页没有匹配的增强版本。'))
   })
 }
+function needsLocalClient(s) {
+  if (model.localClient || draft?.componentPath) return false
+  const choice = s.clientRevision || 'latest'
+  if (choice === 'latest' && model.ofcm.needsCatalog) return false
+  return !model.ofcm.builds.some(r => (choice === 'latest' ? !r.release?.archived : choice === r.commit) &&
+    (r.clientReady || r.release?.interop && r.clientAvailable !== false))
+}
 function editionRows(s) {
   const row = (key, title, enabled, art) =>
     '<div class="editionRow art ' +
@@ -291,8 +300,8 @@ function editionRows(s) {
     edition(enabled) +
     '</h3>' +
     ((key === 'client' ? s.frameworkId : s.serverId)?.startsWith('@')
-      ? '<small>' + (key === 'client' && !model.localClient && !draft?.componentPath
-        ? tr('预览时需提供客户端组件') : tr('确认后自动准备')) + '</small>'
+      ? '<small>' + (key === 'client' && needsLocalClient(s)
+        ? tr('此版本需要本地客户端组件。') : tr('确认后自动准备')) + '</small>'
       : '') +
     '</div>' +
     '<button type="button" role="switch" class="editionSwitch" aria-label="' +
@@ -522,7 +531,7 @@ function installRows(steps = []) {
   if (!steps?.length) return ''
   const size = steps.reduce((sum, p) => sum + p.bytes, 0)
   const build = steps.some(x => x.buildOnline)
-  const choose = steps.some(x => x.key === '@client' && x.action === '缺少本地组件')
+  const choose = steps.find(x => x.key === '@client' && x.action === '缺少本地组件')
   return (
     bar(tr('确认后由 Hub 准备'), size ? tag(tr('下载约 ') + bytes(size), 'neutral') :
       build ? tag(tr('构建需要联网'), 'warm') :
@@ -535,6 +544,7 @@ function installRows(steps = []) {
               esc(nativeText(x.label)) + (x.bytes ? ' · ' + bytes(x.bytes) : ''),
               tag(nativeText(x.action), x.action === '已就绪' ? 'good' : 'warm')
             ) + (x.revision ? '<small>OFCM · '+esc(releaseName(x.revision))+'</small>' : '') +
+            (x.client?.publishedInterop ? hint(tr('Hub 会自动准备 BepInEx 和匹配的运行组件。')) : '') +
             (x.source ? '<small>' + esc(x.source) + '</small>' : '') +
             (x.stock?.received ? hint(tr('已接收 ') + bytes(x.stock.received) + tr('，来源支持时可续传。')) : '')
         )
@@ -548,6 +558,7 @@ function installRows(steps = []) {
       ? hint(tr('也可选择游戏对应的 BepInEx/interop 目录或独立 interop ZIP，Hub 将校验并安装运行库。')) + '<div class="actions">' +
         plain(tr('指定本地 ZIP'), 'componentPath', 'zip') +
         plain(tr('指定已有目录'), 'componentPath', 'folder') +
+        (draft?.componentPath && choose.revision?.release?.interop ? plain(tr('自动获取'), 'autoComponent') : '') +
         '</div>'
       : '') +
     hint(tr('全部校验通过后才应用搭配。已完成的组件可供其他环境复用。'))
@@ -637,7 +648,8 @@ async function previewSetup() {
     s.frameworkId === '@client' && s.clientRevision === 'latest'
   // Confirm metadata access separately. Planning itself stays offline, and a
   // withdrawn bootstrap preview must never become the default first download.
-  if (floating && model.ofcm.needsCatalog && !db.preferences.localResourcesOnly && !d.checkedCatalog) {
+  const oldCatalog = s.frameworkId === '@client' && s.clientRevision === 'latest' && needsLocalClient(s)
+  if (floating && (model.ofcm.needsCatalog || oldCatalog) && !db.preferences.localResourcesOnly && !d.checkedCatalog) {
     return ask(tr('检查增强版本'), hint(tr('先从 GitHub 查看可用版本。确认搭配后才会下载组件。')),
       tr('检查并继续'), () => run('revisions',{page:1},async () => {
         d.checkedCatalog = true
@@ -659,7 +671,8 @@ function renderPreview(d, plan) {
   const queued = d.id && !d.queued && db.pending.some(p => p.worldId === d.id)
   const running = d.id && d.id === live.worldId
   const lowSpace = spaceWarning(plan.temporary)
-  const blocked = plan.blocks.length || lowSpace
+  const offline = d.network && db.preferences.localResourcesOnly
+  const blocked = plan.blocks.length || lowSpace || offline
   const proceed = lowSpace
     ? button(tr('切换资料库'), 'switchRoot')
     : queued
@@ -674,7 +687,8 @@ function renderPreview(d, plan) {
   popup(
     tr('确认变更 · ') + d.name,
     previewBody(plan) +
-      (d.network ? note(tr('本次操作需要联网。确认后才会获取所列文件和构建依赖。'),'warning') : '') +
+      (offline ? note(tr('已启用仅使用本地资源。请导入本地包，或在设置中关闭此选项。'),'warning') :
+        d.network ? note(tr('本次操作需要联网。确认后才会获取所列文件和构建依赖。'),'warning') : '') +
       modChanges(d.id ? world(d.id).setup.mods : [], plan.proposed.mods) +
       (d.id
         ? hint(tr('先创建搭配快照。撤销搭配不会回退进度。'))
@@ -694,6 +708,7 @@ function renderPreview(d, plan) {
 Object.assign(actions, {
   draftServer: () => importLocalServer(() => previewSetup()),
   previewDraftAgain: previewSetup,
+  autoComponent: () => { delete draft.componentPath; return previewSetup() },
   componentPath: async kind => {
     const path = await pick(kind)
     if (path) {

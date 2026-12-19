@@ -159,7 +159,8 @@ public sealed partial class Vault
                 if (c.GetProperty("draft").GetBoolean()) continue;
                 release = OfcmRelease.Parse(c, out sha);
                 bool contract = c.GetProperty("assets").EnumerateArray().Any(a =>
-                    a.GetProperty("name").GetString() is OfcmRelease.Contract or OfcmRelease.ServerBinary);
+                    a.GetProperty("name").GetString() is {} name && (CI.Equals(name, OfcmRelease.Contract) ||
+                        CI.Equals(name, OfcmRelease.ServerBinary) || CI.Equals(name, OfcmRelease.InteropName)));
                 // Do not replace or retire a previously known binary when its asset list is damaged.
                 var tag = c.GetProperty("tag_name").GetString();
                 var original = State.Revisions.Concat(prior).FirstOrDefault(x => x.Release?.Tag == tag && x.Release != null);
@@ -167,7 +168,8 @@ public sealed partial class Vault
                 Require(!contract || release != null, Contracts.Error);
                 if (old != null)
                     Require(original!.Commit == sha && release != null && old.Client == release.Client && old.Overlay == release.Overlay &&
-                        old.Server == release.Server && old.Manifest == release.Manifest,
+                        old.Server == release.Server && old.Manifest == release.Manifest &&
+                        (old.Interop == null || old.Interop == release.Interop),
                         "增强包摘要不符，请重新检查版本。");
                 if (release == null) continue;
             }

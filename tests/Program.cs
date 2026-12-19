@@ -2,6 +2,18 @@ using Rf4Hub;
 using static System.IO.Path;
 using static Rf4Hub.Guard;
 
+if (args is ["baseline-check", var baselineSource])
+{
+    Vault.ValidateSource(GetFullPath(baselineSource), Vault.Fallback);
+    var catalog = Disk.Read<List<CommunityMod>>(Combine(AppContext.BaseDirectory, "catalog", "mods", "community.json"));
+    var bundled = catalog.Select(Vault.Sample).OfType<Vault.ModAsset>().ToArray();
+    Require(bundled.Length == 4 && bundled.Select(a => a.Name).Distinct().Count() == 4 &&
+        bundled.All(a => a.Bytes > 0 && a.BundledCommit == Vault.FrameworkPin),
+        "内置示例与 OFCM 源码版本不匹配。");
+    Console.WriteLine($"OFCM {Vault.FrameworkPin} / RF4SS {Vault.SimulatorPin} / API {Vault.Fallback.Api} / {bundled.Length} samples");
+    return;
+}
+
 // Real-file smoke test. Prepare a new scratch library, never launch a service,
 // attach game links, change the source directory or modify an existing library.
 if (args is ["first-play-check", var quickRoot, var quickGame, var quickZip])

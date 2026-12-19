@@ -6,11 +6,8 @@ public sealed partial class Vault
 {
     public const string EnhancedSourceVersion = "v0.1.13";
     public const long BuildSpace = 3200L << 20;
-    // Keep the simulator and OFCM source pins explicit. The OFCM overlay pin
-    // is tested against the RF4SS lifecycle API it consumes, while the
-    // simulator pin tracks the latest compatible RF4SS main commit.
-    internal const string SimulatorPin = "479db8707a50a2a32de64be6a319c84d9411d10b";
-    internal const string FrameworkPin = "ab2177102e457f113aa538f9b6b301d93032fc6f";
+    internal static string SimulatorPin => Fallback.Simulator;
+    internal static string FrameworkPin => Fallback.Commit;
     internal static string EnhancedBuild => EnhancedSourceVersion + "+" + SimulatorPin[..7];
     public async Task<Package> BuildEnhanced(string sourceId, string? goExe, Work work, BuildRevision? revision = null)
     {

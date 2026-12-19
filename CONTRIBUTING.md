@@ -9,7 +9,7 @@ Windows x64、[global.json](global.json) 指定的 .NET 10 SDK、PowerShell 7.2+
 请安装 global.json 指定的精确版本。SDK 补丁版本会影响打包工具的依赖；升级 SDK 时请一并更新锁文件，并在 Windows 上验证还原和打包。
 
 ~~~powershell
-./scripts/prepare-samples.ps1      # 开发版需要三个随附示例时运行，发布脚本自动执行
+./scripts/prepare-samples.ps1      # 构建四个随附示例并验证源码锁，发布脚本自动执行
 ./scripts/check.ps1                 # 锁定还原、编译、合成数据回归
 ./scripts/check.ps1 -Desktop        # 加上独立空库桌面检查
 dotnet run --project app -- --workspace "D:\Hub Dev\My Library"
@@ -40,12 +40,17 @@ dotnet run --project tests -- bench $library dist/RF4-Hub/RF4Hub.exe
 - replica、ui、bench 对应单独的本机联调。它们在同卷建临时资料库，按已锁定的组件重新创建环境，结束后清理。需要支持受保护硬链接的 NTFS 和足够磁盘空间。replica 使用真实社区程序、临时端口和新建的测试存档。ui 使用调试版，通过界面执行变更和撤销。bench 使用发布版，补齐十套环境并连续启动五次。
 - 按上游锁准备增强模拟器工作目录、双端 Remote Shop 测试环境后，可执行 `./scripts/check-overlay.ps1 -Simulator <增强工作目录> -World <双端环境目录> -Go <go.exe>`。测试通过 Go overlay 加载，数据库和身份在测试内创建。
 
+### 更新增强版源码基线
+
+在 [OfcmBaseline.props](integrations/OfcmBaseline.props) 一并填写 OFCM 提交、源码归档 SHA-256、该提交的 `server/overlay/upstream.lock.json` 中的模拟器提交及客户端 `OfcmApi.CurrentVersion`。不要单独跟进模拟器主分支。执行 `./scripts/prepare-samples.ps1 -Archive <源码归档>`，用玩家构建时的同一校验检查源码、API 和四个内嵌资源。历史预览包保留各自的版本和摘要。
+
 ### 复验客户端增强构建
 
 在独立测试目录内，分别用完整运行库 ZIP 和同一游戏版本的互操作目录验证。测试库目录名须以 `hub-check-` 开头；第二条命令会查询上游版本。每条命令都验证重复构建能否复用本地结果。
 
 ~~~powershell
-dotnet run --project tests -- build-client-check 'D:\Hub QA\hub-check-zip' 'D:\Hub QA\client.zip' ab2177102e457f113aa538f9b6b301d93032fc6f
+$pin = ([xml](Get-Content -Raw integrations/OfcmBaseline.props)).Project.PropertyGroup.OfcmCommit
+dotnet run --project tests -- build-client-check 'D:\Hub QA\hub-check-zip' 'D:\Hub QA\client.zip' $pin
 dotnet run --project tests -- build-client-check 'D:\Hub QA\hub-check-interop' 'D:\Hub QA\BepInEx\interop' latest
 ~~~
 

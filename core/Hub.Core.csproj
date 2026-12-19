@@ -1,13 +1,20 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../integrations/OfcmBaseline.props" />
   <PropertyGroup>
-    <SamplesDir>../artifacts/ofcm-samples/5d88bbbc3f7ca0c4d5423ce388f7e483c4546056</SamplesDir>
+    <SamplesDir>../artifacts/ofcm-samples/$(OfcmCommit)</SamplesDir>
   </PropertyGroup>
   <ItemGroup>
+    <AssemblyMetadata Include="OfcmCommit" Value="$(OfcmCommit)" />
+    <AssemblyMetadata Include="SimulatorCommit" Value="$(SimulatorCommit)" />
+    <AssemblyMetadata Include="OfcmApi" Value="$(OfcmApi)" />
     <PackageReference Include="YamlDotNet" Version="18.1.1" />
-    <EmbeddedResource Include="$(SamplesDir)/community.ofcm.remote-shop-1.0.0.zip" Condition="Exists('$(SamplesDir)/community.ofcm.remote-shop-1.0.0.zip')" LogicalName="Samples.%(Filename)%(Extension)" />
-    <EmbeddedResource Include="$(SamplesDir)/community.ofcm.map-teleport-1.0.0.zip" Condition="Exists('$(SamplesDir)/community.ofcm.map-teleport-1.0.0.zip')" LogicalName="Samples.%(Filename)%(Extension)" />
-    <EmbeddedResource Include="$(SamplesDir)/community.ofcm.skip-intro-1.3.1.zip" Condition="Exists('$(SamplesDir)/community.ofcm.skip-intro-1.3.1.zip')" LogicalName="Samples.%(Filename)%(Extension)" />
-    <EmbeddedResource Include="$(SamplesDir)/community.rf4hub.local-portrait-1.0.0.zip" Condition="Exists('$(SamplesDir)/community.rf4hub.local-portrait-1.0.0.zip')" LogicalName="Samples.%(Filename)%(Extension)" />
+    <!-- A clean development checkout can omit samples. A prepared or packaged build needs all four. -->
+    <EmbeddedResource Condition="'$(RequireBundledSamples)' == 'true' Or Exists('$(SamplesDir)/OFCM-license.txt')"
+        Include="$(SamplesDir)/community.ofcm.remote-shop-1.0.0.zip;
+                 $(SamplesDir)/community.ofcm.map-teleport-1.0.0.zip;
+                 $(SamplesDir)/community.ofcm.skip-intro-1.3.1.zip;
+                 $(SamplesDir)/community.rf4hub.local-portrait-1.0.0.zip"
+        LogicalName="Samples.%(Filename)%(Extension)" />
     <Compile Include="../integrations/**/*.cs" LinkBase="Integrations" />
     <None Include="../catalog/**/*.json" Link="catalog/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>

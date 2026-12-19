@@ -13,9 +13,8 @@ internal sealed partial class Offline
         var commit = new string('a',40);
         const string game = "4.0.25034";
         foreach (var name in Vault.CoreFiles) Put(source, name, "fixture");
-        Disk.Write(Combine(source, "rf4ss-build.json"), new { schema=1, component="rf4ss", channel="stable", game, version=tag, commit });
-        Disk.Write(Combine(source, "rf4ss-compatibility.json"), new { schema=1, component="rf4ss", channel="stable", version=tag, commit,
-            gameVersion=game, hostApi=Vault.Rf4ssHostApi, capabilities=Vault.Rf4ssCapabilities });
+        Disk.Write(Combine(source, "rf4ss-build.json"), new { schema=1, component="rf4ss", channel="stable", game, version=tag, commit,
+            host_api=Vault.Rf4ssHostApi, capabilities=Vault.Rf4ssCapabilities });
         Disk.Write(Combine(source, "version.json"), new { schema=1, stable=new { version=tag } });
         var files = Vault.CoreFiles.ToDictionary(x => x, x => Disk.Sha(Combine(source,x)));
         Disk.Write(Combine(source, "rf4ss-core.json"), new { schema=1, platform="windows-amd64", layout="hub-core-v1",

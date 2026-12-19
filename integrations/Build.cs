@@ -6,8 +6,11 @@ public sealed partial class Vault
 {
     public const string EnhancedSourceVersion = "v0.1.13";
     public const long BuildSpace = 3200L << 20;
-    internal const string SimulatorPin = "5cdae93eff49c6944a8e3947fd15652e0dcc13fb";
-    internal const string FrameworkPin = "82389e5b5248c7a5b8c7a4e35cae099238defd4f";
+    // Keep the simulator and OFCM source pins together.  The OFCM overlay at
+    // this commit is based on the same RF4SS main commit and provides the
+    // shared HTTPS extension chain used by the Hub gateway.
+    internal const string SimulatorPin = "62a530a1bf501bcffa2d6548355bb0808169d868";
+    internal const string FrameworkPin = "ee88e3a1e992b2c99c0a6dc71f03de7184534bc7";
     internal static string EnhancedBuild => EnhancedSourceVersion + "+" + SimulatorPin[..7];
     public async Task<Package> BuildEnhanced(string sourceId, string? goExe, Work work, BuildRevision? revision = null)
     {

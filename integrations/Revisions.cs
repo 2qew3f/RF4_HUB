@@ -10,7 +10,7 @@ public sealed record BuildRevision(string Commit, string Date, string Title, str
 public sealed partial class Vault
 {
     private const string OfcmRepo = "https://api.github.com/repos/OpenFisherCommunity/OFCM/";
-    internal static readonly BuildRevision Fallback = new(FrameworkPin, "", "82389e5b", EnhancedSourceVersion,
+    internal static readonly BuildRevision Fallback = new(FrameworkPin, "", FrameworkPin[..8], EnhancedSourceVersion,
         SimulatorPin, GameVersion, OfcmVersion, "1.27.3");
     internal static bool HashId(string? value) => value is { Length: 40 } && Regex.IsMatch(value, "^[0-9a-f]{40}$");
     internal static bool Supported(BuildRevision r) => HashId(r.Commit) && HashId(r.Simulator) && r.Game == GameVersion &&

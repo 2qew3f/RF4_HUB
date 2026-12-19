@@ -48,7 +48,7 @@ try {
     Copy-Item -LiteralPath 'LICENSE' -Destination $clean
     $third = Join-Path $clean 'notices'
     [void][IO.Directory]::CreateDirectory($third)
-    Copy-Item -LiteralPath 'artifacts/ofcm-samples/82389e5b5248c7a5b8c7a4e35cae099238defd4f/OFCM-license.txt' -Destination $third
+    Copy-Item -LiteralPath 'artifacts/ofcm-samples/ee88e3a1e992b2c99c0a6dc71f03de7184534bc7/OFCM-license.txt' -Destination $third
     Copy-Item -LiteralPath 'docs/third-party.md' -Destination $third
 
     $assets = Get-Content -LiteralPath 'artifacts/dotnet/obj/RF4Hub/project.assets.json' -Raw | ConvertFrom-Json -AsHashtable

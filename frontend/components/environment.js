@@ -37,7 +37,8 @@ function play(w) {
   return button(label, action, action === 'lib' ? 'base' : w.id, css, glyph)
 }
 function stopButton(w) {
-  return controlsFor(w).current ? button(tr(live.lan ? '停止开服' : '关闭环境'), 'stop', w.id, 'stopEnv', 'power') : ''
+  const control = controlsFor(w)
+  return control?.current ? button(tr(live.lan ? '停止开服' : '关闭环境'), 'stop', w.id, 'stopEnv', 'power') : ''
 }
 function runningActions(w) {
   return (controlsFor(w).panel ? button(tr('服务状态'), 'controller', w.id, '', 'server') : '') + stopButton(w)

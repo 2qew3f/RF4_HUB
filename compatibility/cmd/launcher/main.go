@@ -1034,7 +1034,8 @@ func (a *app) handleAdminRetry(w http.ResponseWriter, r *http.Request) {
 
 // An assistant build number is never a server release.
 func serverVersion(procs []supervisor.ProcInfo) string {
-	version, commit := "", ""
+	var first *supervisor.BuildInfo
+	mixed := false
 	seen := map[string]bool{}
 	for _, p := range procs {
 		if p.Name != "gameserver" && p.Name != "gateway" && p.Name != "admin" {
@@ -1045,15 +1046,20 @@ func serverVersion(procs []supervisor.ProcInfo) string {
 		}
 		seen[p.Name] = true
 		b := p.RunningBuild
-		if version != "" && (version != b.Version || commit != b.Commit) {
-			return "mixed"
+		if first == nil {
+			first = b
+		} else if first.Version != b.Version || first.Commit != b.Commit ||
+			first.OverlayCommit != b.OverlayCommit || first.OverlayAPI != b.OverlayAPI {
+			mixed = true
 		}
-		version, commit = b.Version, b.Commit
 	}
 	if len(seen) != 3 {
 		return "unknown"
 	}
-	return version
+	if mixed {
+		return "mixed"
+	}
+	return first.Version
 }
 
 func launcherBuild() map[string]string {

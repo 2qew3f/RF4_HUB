@@ -636,7 +636,7 @@ async function roomPanel(id, action = 'roomStatus', fields = {}) {
       toast(tr('已撤销尚未使用的邀请'))
       state = await post('roomStatus', {id})
     }
-    const other = plain(tr('兼容邀请'), 'legacyInvites', id) + plain(tr('高级管理'), 'admin', id)
+    const other = plain(tr('服务状态'), 'controller', id) + plain(tr('兼容邀请'), 'legacyInvites', id) + plain(tr('高级管理'), 'admin', id)
     if (state.login) {
       popup(tr('房间已开放，等待朋友加入'), hint(tr('只开服可以直接关闭此窗口。邀请朋友前，请验证本机管理账号。首次使用可在「高级管理」设置密码。')) +
         input('roomUser', tr('管理账号'), 'admin') + '<label class="field">' + tr('管理密码') +

@@ -15,6 +15,22 @@ func TestServerVersionNeverUsesAssistant(t *testing.T) {
 	if serverVersion(list) != "v0.1.13" || serverVersion(list[:2]) != "unknown" {
 		t.Fatal("missing or wrong identity")
 	}
+	list[1].RunningBuild.OverlayCommit = "ofcm-a"
+	if serverVersion(list) != "mixed" {
+		t.Fatal("mixed standard and enhanced components accepted")
+	}
+	for _, p := range list {
+		p.RunningBuild.OverlayCommit = "ofcm-a"
+		p.RunningBuild.OverlayAPI = "0.9.0"
+	}
+	if serverVersion(list) != "v0.1.13" {
+		t.Fatal("overlay must not replace the server version")
+	}
+	list[1].RunningBuild.OverlayAPI = "0.8.0"
+	if serverVersion(list) != "mixed" || serverVersion(list[:2]) != "unknown" {
+		t.Fatal("mixed or incomplete overlay set misidentified")
+	}
+	list[1].RunningBuild.OverlayAPI = "0.9.0"
 	list[1].RunningBuild.Commit = "abcdef0"
 	if serverVersion(list) != "mixed" {
 		t.Fatal("mixed build accepted")

@@ -9,6 +9,15 @@ public sealed partial class Vault
     internal static string SimulatorPin => Fallback.Simulator;
     internal static string FrameworkPin => Fallback.Commit;
     internal static string EnhancedBuild => EnhancedSourceVersion + "+" + SimulatorPin[..7];
+    // Older RF4SS builds ignore unknown -X names. Keep its version and revision
+    // independent of both the Hub build and the separately selected OFCM layer.
+    internal static string ServerFlags(BuildRevision r)
+    {
+        Require(Supported(r), "内置增强版的源码版本信息无效。");
+        const string set = " -X rf4server/internal/buildinfo.";
+        return "-s -w" + set + "GitCommit=" + r.Simulator + set + "Version=" + r.Stock[1..] +
+            set + "OverlayCommit=" + r.Commit + set + "OverlayAPI=" + r.Api;
+    }
     public async Task<Package> BuildEnhanced(string sourceId, string? goExe, Work work, BuildRevision? revision = null)
     {
         work.RequireInternet();
@@ -105,7 +114,7 @@ public sealed partial class Vault
         {
             var cmd = name is "gateway" or "gameserver" ? "ofcm-" + name : name;
             await Run(sim, go, "编译 " + cmd, "build", "-trimpath", "-buildvcs=false", "-ldflags",
-                "-s -w -X rf4server/internal/buildinfo.GitCommit=" + selected.Simulator + " -X rf4server/internal/buildinfo.Version=" + selected.Stock[1..] + "-ofcm",
+                ServerFlags(selected),
                 "-o", Combine(result, "bin", name + ".exe"), "./cmd/" + cmd);
         }
         return Collect(result, stage, "enhanced", selected.ServerVersion, "OFCM 增强版", rel.GameVersion, selected.Commit, work, serverApi: selected.Api);

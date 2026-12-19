@@ -2516,7 +2516,11 @@ function openProcessLog(name){
 // 不能反过来显示成「版本正常」。
 function buildText(p){
   const b = p.running_build;
-  return (b?.version || '未知') + ' · 来源：' + (b?.source && b.source !== 'unknown' ? shortSource(b.source) : '未知');
+  const revision = b?.commit && b.commit !== 'unknown' ? ' · ' + b.commit.slice(0, 8) : '';
+  const overlay = b?.overlay_commit ? ' · OFCM ' + b.overlay_commit.slice(0, 8) +
+    (b.overlay_api ? ' · API ' + b.overlay_api : '') : '';
+  const source = b?.source && b.source !== 'unknown' ? ' · 来源：' + shortSource(b.source) : '';
+  return 'RF4SS ' + (b?.version || '未知') + revision + overlay + source;
 }
 
 // shortSource 把检出目录压成最后两段，避免面板被长路径撑破。

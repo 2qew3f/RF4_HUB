@@ -42,7 +42,7 @@ dotnet run --project tests -- bench $library dist/RF4-Hub/RF4Hub.exe
 
 ### 更新增强版源码基线
 
-在 [OfcmBaseline.props](integrations/OfcmBaseline.props) 一并填写 OFCM 提交、源码归档 SHA-256、该提交的 `server/overlay/upstream.lock.json` 中的模拟器提交及客户端 `OfcmApi.CurrentVersion`。不要单独跟进模拟器主分支。执行 `./scripts/prepare-samples.ps1 -Archive <源码归档>`，用玩家构建时的同一校验检查源码、API 和四个内嵌资源。历史预览包保留各自的版本和摘要。
+在 [OfcmBaseline.props](integrations/OfcmBaseline.props) 一并填写 OFCM 提交、源码归档 SHA-256、该提交的 `server/overlay/upstream.lock.json` 中的模拟器提交及客户端 `OfcmApi.CurrentVersion`。把这两个提交的 `server/overlay/compatibility.json` 和 `internal/buildinfo/host.json` 分别存入[源码契约快照](integrations/OfcmBaseline.contracts.json)的 `ofcm` 和 `rf4ss`。执行 `./scripts/prepare-samples.ps1 -Archive <源码归档>` 复验源码、接口和四个内嵌示例。构建服务端时还会检查实际的 Host 契约。预编译发行版独立解析自己的兼容清单，跟进一般修复不需要更新此基线。
 
 ### 复验客户端增强构建
 

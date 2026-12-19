@@ -29,11 +29,7 @@ if ($extracted.Parent.FullName -ne $stage -or ($extracted.Attributes -band [IO.F
     throw 'Unexpected sample directory'
 }
 $src = (Rename-Item -LiteralPath $extracted.FullName -NewName 'src' -PassThru).FullName
-# Only patch the verified archive until the pinned upstream includes samples 1.0.1.
-$patch = Join-Path $PSScriptRoot 'samples-1.0.1.patch'
-$relative = [IO.Path]::GetRelativePath($repo, $src).Replace('\', '/')
-git -C $repo apply --directory=$relative --whitespace=nowarn $patch
-if ($LASTEXITCODE) { throw 'Sample patch does not match the verified OFCM source' }
+# The pinned OFCM source already contains the verified 1.0.1 samples.
 $spec = [ordered]@{
     RemoteShopSample = 'community.ofcm.remote-shop'
     MapTeleportSample = 'community.ofcm.map-teleport'

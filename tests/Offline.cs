@@ -164,16 +164,25 @@ internal sealed partial class Offline
             tag_name = tag, draft, prerelease = true, target_commitish = preview.Commit,
             assets = new[] {
                 new { state = "uploaded", name = OfcmRelease.Player, id = 10, size = 111, digest },
-                new { state = "uploaded", name = OfcmRelease.Patch, id = 11, size = 222, digest }
+                new { state = "uploaded", name = OfcmRelease.Patch, id = 11, size = 222, digest },
+                new { state = "uploaded", name = OfcmRelease.ServerBinary, id = 12, size = 333, digest },
+                new { state = "uploaded", name = OfcmRelease.Contract, id = 13, size = 444, digest }
             }
         });
         var digest = "sha256:" + release.Client.Sha256;
-        Expect(OfcmRelease.Parse(Listing(release.Tag, digest), out var sha)?.Client.Id == 10 && sha == preview.Commit,
+        Expect(OfcmRelease.Parse(Listing(release.Tag, digest), out var sha)?.Server?.Id == 12 && sha == preview.Commit,
             "read published player archive and overlay with SHA-256");
         Expect(OfcmRelease.Parse(Listing(release.Tag, null), out _) == null &&
             OfcmRelease.Parse(Listing(release.Tag, digest, true), out _) == null &&
             OfcmRelease.Parse(Listing("preview-000000000000", digest), out _) == null,
             "reject unverified, draft and mismatched preview releases");
+        var partial = JsonSerializer.Deserialize<JsonElement>(JsonSerializer.Serialize(new[] { new {
+            tag_name = release.Tag, draft = false, prerelease = true, target_commitish = preview.Commit,
+            assets = new[] { new { state = "uploaded", name = OfcmRelease.Player, id = 10, size = 111, digest } ,
+                new { state = "uploaded", name = OfcmRelease.Patch, id = 11, size = 222, digest },
+                new { state = "uploaded", name = OfcmRelease.ServerBinary, id = 12, size = 333, digest } }
+        }}));
+        Expect(OfcmRelease.Parse(partial[0], out _) == null, "reject partial prebuilt server release");
 
         using var feed = new ReleaseFeed();
         using var client = new HttpClient(feed);
@@ -495,6 +504,11 @@ internal sealed partial class Offline
             "compatible OFCM range is accepted");
         Expect(!compatible.Matches("2", gameVersion, Vault.Rf4ssCapabilities),
             "incompatible RF4SS Host API is rejected");
+        foreach (var bad in new[] { "", "01", ">=1<2", "=>1", ">=2 <2", "1 2", "1000000" })
+            Expect(!new CompatibilityRange(bad, gameVersion, ["request-hooks"]).Matches("1", gameVersion, Vault.Rf4ssCapabilities),
+                "malformed Host API range is rejected");
+        Expect(!new CompatibilityRange(">=1 <2", "4.0.1", ["request-hooks"]).Matches("1", gameVersion, Vault.Rf4ssCapabilities),
+            "cross-game Host contract is rejected");
         var supervisorRoot = Combine(temp, "supervisor");
         var oldLauncher = Combine(supervisorRoot, "server", "bin", "launcher.exe");
         Directory.CreateDirectory(GetDirectoryName(oldLauncher)!);

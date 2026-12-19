@@ -236,20 +236,25 @@ public sealed partial class Vault
             if (ready == null)
             {
                 Stock(server.Stock);
-                foreach (var tool in new[] { GoTool, GitTool })
+                // A published server archive already contains the four verified
+                // processes. Do not ask players to install a compiler or Git.
+                if (server.Release?.Server == null)
                 {
-                    if (tool == GitTool && SystemGit() != null)
-                        continue;
-                    var cached = VerifiedTool(tool,work);
-                    steps.Add(new("tool", tool.Name, cached ? "校验缓存" : "下载构建工具", cached ? 0 : tool.Bytes));
+                    foreach (var tool in new[] { GoTool, GitTool })
+                    {
+                        if (tool == GitTool && SystemGit() != null)
+                            continue;
+                        var cached = VerifiedTool(tool,work);
+                        steps.Add(new("tool", tool.Name, cached ? "校验缓存" : "下载构建工具", cached ? 0 : tool.Bytes));
+                    }
                 }
             }
             virtuals[ServerIntent] = ready ?? Stub(ServerIntent, "enhanced", "服务端 MOD 增强版", server.Stock, 130L << 20)
                 with { ServerApi = server.Api };
             if (!CanPrepare(server,false)) failures.Add("此预览版已下架，请选择可用版本。");
             steps.Add(new(ServerIntent, "服务端 · MOD 增强版 " + server.Stock,
-                ready!=null ? "已就绪" : server.Release!=null ? "应用补丁并构建" : "下载源码并构建",
-                ready==null && server.Release is {} release && !VerifiedAsset(release.Overlay,work) ? release.Overlay.Bytes : 0,
+                ready!=null ? "已就绪" : server.Release?.Server != null ? "安装预编译服务端" : server.Release!=null ? "应用补丁并构建" : "下载源码并构建",
+                ready==null && server.Release is {} release && !VerifiedAsset(release.Server ?? release.Overlay,work) ? (release.Server ?? release.Overlay).Bytes : 0,
                 Revision:server, BuildOnline:ready==null));
         }
         if (steps.Any(x => x.Key == ClientIntent && x.Action == "下载源码并构建") &&
@@ -262,7 +267,7 @@ public sealed partial class Vault
             try { CheckRetirement(existing, s, key => virtuals.GetValueOrDefault(key) ?? State.Package(key), work); }
             catch (HubError e) { plan.Blocks.Add(e.Message); }
         }
-        long staging = steps.Any(x => x.Key == ServerIntent && x.Action != "已就绪") ? BuildSpace : 0;
+        long staging = steps.Any(x => x.Key == ServerIntent && x.Action is not "已就绪" and not "安装预编译服务端") ? BuildSpace : 0;
         if (steps.Any(x => x.Key == ClientIntent && x.Action != "已就绪")) staging += 768L << 20;
         return plan with
         {

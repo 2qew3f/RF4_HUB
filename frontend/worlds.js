@@ -324,7 +324,7 @@ async function switchEdition(side,override) {
     if (!switched)
       return popup(
         tr('需要匹配的服务端'),
-        hint(tr('当前支持自动构建 ') + model.ofcm.stock + tr('。请选用该版本新建环境或导入同版本组件。')),
+        hint(tr('当前支持自动准备 ') + model.ofcm.stock + tr('。优先使用预编译服务端。')),
         button(tr('返回'), 'draftBack')
       )
   }

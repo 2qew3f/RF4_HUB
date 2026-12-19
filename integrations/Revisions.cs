@@ -6,23 +6,33 @@ public sealed record CompatibilityRange(string Rf4ssHostApi, string GameVersion,
 {
     public bool Matches(string hostApi, string gameVersion, IReadOnlySet<string> hostCapabilities)
     {
-        if (GameVersion != gameVersion || !int.TryParse(hostApi, out var actual))
+        if (GameVersion != gameVersion || hostApi is not { Length: > 0 and <= 6 } ||
+            !Regex.IsMatch(hostApi, @"\A[1-9][0-9]{0,5}\z") || Capabilities is not { Length: > 0 and <= 128 } ||
+            Capabilities.Any(x => x is not { Length: > 0 and <= 64 } ||
+                !Regex.IsMatch(x, @"\A[a-z][a-z0-9-]*\z")) ||
+            Capabilities.Distinct(StringComparer.Ordinal).Count() != Capabilities.Length)
             return false;
         var tokens = Rf4ssHostApi.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (tokens.Length == 0)
+        if (tokens.Length is 0 or > 8 || Rf4ssHostApi.Length > 71)
             return false;
+        int min = 1, max = 999999;
         foreach (var token in tokens)
         {
-            var op = token.StartsWith(">=") || token.StartsWith("<=") ? token[..2] :
-                token[0] is '>' or '<' or '=' ? token[..1] : "=";
-            if (!int.TryParse(token[op.Length..], out var expected))
-                return false;
-            if (op == ">=" && actual < expected || op == ">" && actual <= expected ||
-                op == "<=" && actual > expected || op == "<" && actual >= expected ||
-                op == "=" && actual != expected)
-                return false;
+            var match = Regex.Match(token, @"\A(>=|<=|>|<|=)?([1-9][0-9]{0,5})\z");
+            if (!match.Success) return false;
+            var expected = int.Parse(match.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
+            switch (match.Groups[1].Value)
+            {
+                case ">=": min = Math.Max(min, expected); break;
+                case ">": min = Math.Max(min, expected + 1); break;
+                case "<=": max = Math.Min(max, expected); break;
+                case "<": max = Math.Min(max, expected - 1); break;
+                default: min = Math.Max(min, expected); max = Math.Min(max, expected); break;
+            }
         }
-        return Capabilities.All(hostCapabilities.Contains);
+        return min <= max && int.Parse(hostApi, System.Globalization.CultureInfo.InvariantCulture) >= min &&
+            int.Parse(hostApi, System.Globalization.CultureInfo.InvariantCulture) <= max &&
+            Capabilities.All(hostCapabilities.Contains);
     }
 }
 
@@ -38,7 +48,8 @@ public sealed partial class Vault
     internal const string Rf4ssHostApi = "1";
     internal static readonly IReadOnlySet<string> Rf4ssCapabilities = new HashSet<string>(StringComparer.Ordinal)
     {
-        "build-info", "request-hooks", "session-events", "server-events", "shared-tunnel-rpc", "room-invite-v1"
+        "build-info", "request-hooks", "session-events", "server-events", "shared-tunnel-rpc",
+        "room-invite-v1", "gateway-admission", "host-lifecycle", "item-catalog"
     };
     internal static readonly BuildRevision Fallback = SourceBaseline();
     private static BuildRevision SourceBaseline()
@@ -97,7 +108,16 @@ public sealed partial class Vault
         // Pre-manifest baselines are allowed to validate a newer source tree.
         // Once a revision was discovered with a manifest, compare the full
         // compatibility range as part of the source identity.
-        Require(actual == r || (r.Compatibility == null && actual with { Compatibility = null } == r),
+        bool Same(BuildRevision x, BuildRevision y) =>
+            x.Commit == y.Commit && x.Date == y.Date && x.Title == y.Title && x.Stock == y.Stock &&
+            x.Simulator == y.Simulator && x.Game == y.Game && x.Api == y.Api && x.Go == y.Go &&
+            (x.Compatibility == null && y.Compatibility == null ||
+             x.Compatibility != null && y.Compatibility != null &&
+             x.Compatibility.Rf4ssHostApi == y.Compatibility.Rf4ssHostApi &&
+             x.Compatibility.GameVersion == y.Compatibility.GameVersion &&
+             x.Compatibility.Capabilities.Order(StringComparer.Ordinal)
+                .SequenceEqual(y.Compatibility.Capabilities.Order(StringComparer.Ordinal)));
+        Require(Same(actual, r) || (r.Compatibility == null && Same(actual with { Compatibility = null }, r)),
             "源码与预览版本不符，请重新检查。");
     }
     // Older Hub builds cached a moving simulator/API against immutable source and release commits.

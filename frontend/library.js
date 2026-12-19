@@ -214,7 +214,7 @@ function buildManager() {
       (selected.release ? '' : hint(esc(selected.title))) +
       line(tr('客户端')+(selected.release?' · '+bytes(selected.release.client.bytes):''),action(true))+
       line(tr('服务端')+(selected.release?' · '+tr('补丁')+' '+bytes(selected.release.overlay.bytes):''),action(false))+
-      hint(tr(selected.release?'客户端直接安装发布包，服务端按所选版本打补丁并构建。':'复用本地运行库，重新编译客户端插件。'))+
+      hint(tr(selected.release?'客户端直接安装发布包，服务端优先使用预编译增强包。缺少预编译包时才按所选版本构建。':'复用本地运行库，重新编译客户端插件。'))+
       hint(tr('首次构建需要几分钟，源码与构建依赖的下载量另计。'))+
       detailBox(tr('版本信息'),line('OFCM',esc(selected.commit))+line(tr('服务端'),esc(selected.simulator)))+
       '</div></section>' : '') +
@@ -251,7 +251,7 @@ actions.prepareRevision=(side,requested)=>{
     group(line('RF4',esc(r.game))+line('OFCM',esc(releaseName(r)))+
       line(tr('服务端'),esc(r.stock)) + hint(esc(r.title))) +
     (client ? hint(tr(install ? '安装官方客户端包，复用本机 interop。' : '复用本地运行库，重新编译客户端插件。')) + (!model.localClient ? hint(tr('也可选择游戏对应的 BepInEx/interop 目录，Hub 将下载并校验运行库。')) : '') :
-      note(tr('将获取源码、运行上游测试并编译，仅选择可信版本。'),'warning')),
+      note(tr('有预编译增强包时直接安装。只有旧版或开发提交才获取源码、运行测试并编译。'),'warning')),
     cancel()+(client&&!model.localClient ?
       button(tr('指定本地 ZIP'),'startRevision','zip')+hot(tr('指定已有目录'),'startRevision','folder') :
       hot(tr(install?'安装发布包':'本地构建'),'startRevision')))
@@ -272,7 +272,7 @@ function supportPage() {
       ) +
         panel(
           tr('服务端 MOD 增强版'),
-          tr('从纯净版 ') + model.ofcm.stock + tr(' 构建，自动准备所需工具。'),
+          tr('优先安装匹配的预编译服务端，旧版才从纯净版构建并自动准备工具。'),
           stock ? button(tr('本地构建'), 'buildAsk', stock.id) : button(tr('查看本地服务'), 'lib', 'servers')
         )
     )

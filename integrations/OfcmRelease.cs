@@ -2,12 +2,12 @@ using System.Text.RegularExpressions;
 namespace Rf4Hub;
 
 public sealed record OfcmFile(long Id, long Bytes, string Sha256);
-public sealed record OfcmRelease(string Tag, bool Preview, OfcmFile Client, OfcmFile Overlay, bool Archived = false)
+public sealed record OfcmRelease(string Tag, bool Preview, OfcmFile Client, OfcmFile Overlay, bool Archived = false, OfcmFile? Server = null, OfcmFile? Manifest = null)
 {
-    internal const string Player = "OFCM-Client-win-x64.zip", Patch = "OFCM-ServerOverlay.zip";
+    internal const string Player = "OFCM-Client-win-x64.zip", Patch = "OFCM-ServerOverlay.zip", ServerBinary = "OFCM-Server-win-x64.zip", Contract = "ofcm-compatibility.json";
     internal static bool Valid(OfcmFile file) => file is { Id: > 0, Bytes: > 0 and <= 268435456, Sha256.Length: 64 } &&
         file.Sha256.All(char.IsAsciiHexDigit);
-    internal bool Matches(string commit) => Valid(Client) && Valid(Overlay) &&
+    internal bool Matches(string commit) => Valid(Client) && Valid(Overlay) && (Server == null || Valid(Server)) && (Manifest == null || Valid(Manifest)) &&
         (Preview ? Tag == "preview-" + commit[..12] : Tag is { Length: <= 32 } && Regex.IsMatch(Tag, @"\Av[0-9]+\.[0-9]+\.[0-9]+\z"));
     internal static OfcmRelease? Parse(JsonElement row, out string commit)
     {
@@ -22,11 +22,16 @@ public sealed record OfcmRelease(string Tag, bool Preview, OfcmFile Client, Ofcm
         {
             var matches = assets.Where(a => a.GetProperty("name").GetString()==name).ToArray();
             if (matches.Length!=1 || !matches[0].TryGetProperty("digest",out var d) ||
-                d.GetString() is not { Length:71 } digest || !digest.StartsWith("sha256:", StringComparison.Ordinal)) return null;
+                d.GetString() is not { Length:71 } digest || !digest.StartsWith("sha256:", StringComparison.Ordinal) ||
+                matches[0].GetProperty("size").GetInt64() <= 0) return null;
             return new(matches[0].GetProperty("id").GetInt64(), matches[0].GetProperty("size").GetInt64(), digest[7..]);
         }
         if (Asset(Player) is not {} client || Asset(Patch) is not {} overlay) return null;
-        var release = new OfcmRelease(tag,preview,client,overlay);
+        var server = Asset(ServerBinary);
+        var manifest = Asset(Contract);
+        if (assets.Any(a => a.GetProperty("name").GetString() is ServerBinary or Contract) &&
+            (server == null || manifest == null)) return null;
+        var release = new OfcmRelease(tag,preview,client,overlay,Server:server,Manifest:manifest);
         return release.Matches(commit) ? release : null;
     }
 }
@@ -51,14 +56,14 @@ public sealed partial class Vault
         return File.Exists(path) && new FileInfo(path).Length==file.Bytes;
     }
     public bool CanPrepare(BuildRevision r, bool client) => r.Release is not { Archived:true } release ||
-        Cached(client ? release.Client : release.Overlay) || Built(client ? "framework" : "enhanced",r)!=null;
+        Cached(client ? release.Client : release.Server ?? release.Overlay) || Built(client ? "framework" : "enhanced",r)!=null;
 
     internal async Task<string> ReleaseZip(BuildRevision revision, bool client, Work work)
     {
         Require(Supported(revision) && revision.Release != null,"找不到匹配的增强版本，请重新选择。");
         var release=revision.Release;
-        var file=client ? release.Client : release.Overlay;
-        var name=client ? OfcmRelease.Player : OfcmRelease.Patch;
+        var file=client ? release.Client : release.Server ?? release.Overlay;
+        var name=client ? OfcmRelease.Player : release.Server != null ? OfcmRelease.ServerBinary : OfcmRelease.Patch;
         var path=ReleasePath(file);
         var part=ChangeExtension(path,"part");
         Disk.NoLinks(part);
@@ -74,7 +79,7 @@ public sealed partial class Vault
             work.Token.ThrowIfCancellationRequested();
             try
             {
-                await Fetch(urls[attempt%2],part,meta,work, client ? "下载客户端增强包" : "下载服务端补丁");
+                await Fetch(urls[attempt%2],part,meta,work, client ? "下载客户端增强包" : release.Server != null ? "下载预编译服务端" : "下载服务端补丁");
                 if (new FileInfo(part).Length!=file.Bytes) throw new IOException("下载未完成，请重试。");
                 if (Disk.Transfer(part,null,name,work,"核对发布摘要").Sha256!=file.Sha256)
                 {

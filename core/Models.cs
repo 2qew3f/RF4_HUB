@@ -14,10 +14,10 @@ public record ClientBase(string Id, string Version, string Build, string Channel
 public record External(string Id, string Name, ScanResult Check, string Added);
 public record StandaloneArchive(string Name, long Bytes, string Sha256);
 public record ServerRelease(string Tag, string GameVersion, string Name, long Bytes, string Sha256, long AssetId = 0,
-    string? CoreCommit = null, StandaloneArchive? Standalone = null);
+    string? CoreCommit = null, StandaloneArchive? Standalone = null, HostContract? Host = null, OfcmFile? Manifest = null);
 public record Package(string Id, string Kind, string Version, string Label, string Digest, long Bytes,
     string Created, string GameVersion, ModInfo? Mod = null, string Source = "local",
-    string? ServerApi = null, string[]? ClientFeatures = null);
+    string? ServerApi = null, string[]? ClientFeatures = null, HostContract? Host = null, ServerPair? Pair = null, string? ClientArchive = null);
 public record ModInfo(string Id, string Name, string Version, string ApiVersion, string GameVersion,
     bool Client, bool Server, bool Required, string[] Dependencies, string[] LoadAfter, string[] Capabilities,
     string[] EntryFiles, string? WireHash, bool NativePatch, bool DefaultEnabled, Dictionary<string, string> Settings,

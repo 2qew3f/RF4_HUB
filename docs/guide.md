@@ -122,7 +122,9 @@ Hub 优先用已安装的匹配版本，再检查完整缓存、资料库组件�
 
 ### 首次准备增强组件
 
-**客户端**：Hub 下载 OFCM 发布的客户端包，复用同一游戏版本的本机互操作文件。服务端增强优先下载四个预编译程序，不要求玩家安装 Go 或 Git。若提示缺少组件，在预览里选已有增强客户端或它的 `BepInEx/interop` 目录。Hub 不会下载或分发 `global-metadata.dat`、GameAssembly.dll 或游戏派生文件。只有纯净游戏文件时，需要先准备匹配的互操作文件。SDK 供开发者使用。
+首次使用「最新兼容版本」时，点「检查并继续」读取 GitHub 版本目录。预览列出实际下载量，确认后才获取组件。「仅使用本地资源」始终不联网。
+
+**客户端**的 OFCM 发布包自带 BepInEx。还需要与游戏版本匹配的互操作组件。可在预览中选择已有增强客户端或它的 `BepInEx/interop` 目录。无需提供 `global-metadata.dat` 或单独下载 BepInEx。SDK 供开发者使用。
 
 也可以在资料库或 Hub 旁放置 `components/interop-4.0.25034/` 或含互操作文件的 `components/client-4.0.25034-0.9.0.zip`（旧版为 `components/client-4.0.25034-0.8.0.zip`），让 Hub 自动识别。
 

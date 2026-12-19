@@ -22,7 +22,7 @@ Hub 会准备 [rf4_server_simulator](https://github.com/OpenFisherCommunity/rf4_
 
 「MOD 中心」用来下载和收藏。[社区名录](https://github.com/OpenFisherCommunity/OFCM/tree/main/community-mods)里的作品可以有不同的前置要求，真正启用哪些包由「我的环境 → 环境配置」决定。
 
-1. **选地图和组件。** 只想跳过开场，可以仅启用客户端增强。独立水域需要客户端和服务端都支持 [OFCM](https://github.com/OpenFisherCommunity/OFCM) **0.9.0**。首次启用客户端增强要有匹配的本机 `BepInEx/interop` 文件，服务端增强由 Hub 按对应版本应用补丁并编译。[首次准备增强组件](docs/guide.md#首次准备增强组件)
+1. **选地图和组件。** 只想跳过开场，可以仅启用客户端增强。独立水域需要客户端和服务端都支持 [OFCM](https://github.com/OpenFisherCommunity/OFCM) **0.9.0**。客户端发布包自带 BepInEx，首次安装要配套当前游戏版本的 `interop`。服务端优先安装预编译包，无需准备 Go 或 Git。[首次准备增强组件](docs/guide.md#首次准备增强组件)
 2. **检查搭配。** 点「检查并预览」，核对缺少的前置、重复的水域或场景、加载顺序和下载量。手动锁定的版本会保留。社区大包下载中断后，重新选择同一发布文件即可续传，Hub 会校验 SHA-256。
 3. **决定鱼和装备出现在哪里。** 地图可以搭配其他作者的鱼种或渔具。需要跨包投放时，启动增强服务，进入「服务状态 → MOD 后台 → 投放管理中心」，为鱼种指定水域或钓区，为物品指定商店。[后台操作说明](docs/guide.md#服务端-mod-后台)
 

@@ -19,81 +19,17 @@ public sealed partial class Vault
             set + "OverlayCommit=" + r.Commit + set + "OverlayAPI=" + r.Api;
     }
 
-    private async Task<Package> BuildPrebuiltEnhanced(Package stock, BuildRevision selected, Stage stage, Work work)
-    {
-        var zip = await ReleaseZip(selected, false, work);
-        var extracted = Combine(stage.Path, "prebuilt");
-        Archives.Unpack(zip, extracted, work, 512L << 20, 32);
-        var root = Archives.FindRoot(extracted, "ofcm-compatibility.json");
-        var files = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
-            .Select(x => GetRelativePath(root, x).Replace('\\', '/')).Order(StringComparer.Ordinal).ToArray();
-        Require(files.SequenceEqual(new[] {
-            "LICENSE-OFCM", "LICENSE-RF4SS", "bin/admin.exe", "bin/gameserver.exe",
-            "bin/gateway.exe", "bin/seed.exe", "ofcm-compatibility.json"
-        }, StringComparer.Ordinal), "预编译服务端包含未授权文件。");
-        var manifest = Disk.Read<JsonElement>(Combine(root, "ofcm-compatibility.json"), 65536);
-        string Text(string name) => manifest.GetProperty(name).GetString() ?? "";
-        Require(manifest.GetProperty("schema").GetInt32() == 1 &&
-            manifest.GetProperty("component").GetString() == "ofcm" &&
-            Text("apiVersion") == selected.Api && Text("gameVersion") == selected.Game &&
-            Text("commit") == selected.Commit && Text("stock") == selected.Stock &&
-            manifest.GetProperty("platform").GetString() == "win-x64", "预编译服务端身份与选择不符。");
-        var upstream = manifest.GetProperty("upstream");
-        Require(upstream.GetProperty("schema").GetInt32() == 1 &&
-            upstream.GetProperty("component").GetString() == "rf4ss" &&
-            upstream.GetProperty("hostApi").GetString() == Rf4ssHostApi &&
-            upstream.GetProperty("gameVersion").GetString() == selected.Game &&
-            upstream.GetProperty("commit").GetString() == selected.Simulator, "预编译服务端的 RF4SS 身份不符。");
-        var required = manifest.GetProperty("capabilities").EnumerateArray().Select(x => x.GetString() ?? "").ToArray();
-        Require(required.Length > 0 && required.All(Rf4ssCapabilities.Contains) &&
-            (selected.Compatibility == null || selected.Compatibility.Capabilities.Order(StringComparer.Ordinal).SequenceEqual(required.Order(StringComparer.Ordinal))), "预编译服务端能力清单不符。");
-        var resources = upstream.GetProperty("resources");
-        Require(resources.ValueKind == JsonValueKind.Object &&
-            resources.TryGetProperty("server_data/static.sqlite3", out var staticHash) &&
-            resources.TryGetProperty("server_data/compat_parts.json", out var partsHash) &&
-            staticHash.GetString() is { Length: 64 } && partsHash.GetString() is { Length: 64 }, "预编译服务端缺少资源摘要。");
-        var result = Combine(stage.Path, "result");
-        DeployPackage(stock, result, work);
-        var entries = manifest.GetProperty("files");
-        Require(entries.ValueKind == JsonValueKind.Object && entries.EnumerateObject().Count() == 6,
-            "预编译服务端文件清单不完整。");
-        foreach (var resource in new[] { "server_data/static.sqlite3", "server_data/compat_parts.json" })
-        {
-            var expected = resources.GetProperty(resource).GetString();
-            var actual = Disk.Transfer(Disk.Child(result, resource), null, resource, work, "核对服务端资源").Sha256;
-            Require(actual == expected, "预编译服务端与服务资源不匹配。请重新选择服务端版本。");
-        }
-        foreach (var name in new[] { "gateway", "gameserver", "seed", "admin" })
-        {
-            var relative = "bin/" + name + ".exe";
-            var source = Disk.Child(root, relative);
-            var destination = Disk.Child(result, relative);
-            Require(entries.TryGetProperty(relative, out var hash) && hash.GetString() == Disk.Transfer(source, null, relative, work, "核对预编译服务端").Sha256,
-                "预编译服务端文件摘要不符。");
-            Directory.CreateDirectory(GetDirectoryName(destination)!);
-            File.Copy(source, destination, true);
-        }
-        foreach (var name in new[] { "LICENSE-OFCM", "LICENSE-RF4SS" })
-        {
-            var source = Disk.Child(root, name);
-            Require(entries.TryGetProperty(name, out var hash) && hash.GetString() == Disk.Transfer(source, null, name, work, "核对许可证").Sha256,
-                "预编译服务端许可证摘要不符。");
-        }
-        var package = Collect(result, stage, "enhanced", selected.ServerVersion, "OFCM 预编译增强版", stock.GameVersion,
-            selected.Commit, work, serverApi: selected.Api);
-        return package;
-    }
-
     public async Task<Package> BuildEnhanced(string sourceId, string? goExe, Work work, BuildRevision? revision = null)
     {
-        work.RequireInternet();
         var selected = revision == null ? Fallback : Revision(revision.Commit);
         var rel = State.Package(sourceId);
-        Require(rel.Kind == "server" && rel.Version == selected.Stock && rel.GameVersion == selected.Game, $"请先安装社区标准版 {selected.Stock}。");
+        Require(rel.Kind == "server" && ResourcesMatch(selected, rel.Version, rel.GameVersion, rel.Host),
+            "找不到匹配的增强版本，请重新选择。");
         using var stage = new Stage(this);
-        Disk.Space(Root, BuildSpace);
         if (selected.Release?.Server != null)
-            return await BuildPrebuiltEnhanced(rel, selected, stage, work);
+            return await InstallPrebuilt(rel, selected, stage, work);
+        work.RequireInternet();
+        Disk.Space(Root, BuildSpace);
         string go = string.IsNullOrWhiteSpace(goExe) ? await ToolExe(GoTool,stage.Path,work) : Disk.Input(goExe);
         Require(CI.Equals(GetFileName(go), "go.exe"), "请选择 Go 1.27.3 工具链的 go.exe。");
         string git = SystemGit() ?? await ToolExe(GitTool,stage.Path,work);
@@ -153,6 +89,7 @@ public sealed partial class Vault
         {
             var zip=await ReleaseZip(selected,false,work);
             Archives.Unpack(zip,ofcm,work,64L<<20);
+            Require(!File.Exists(Combine(ofcm,"server/overlay/compatibility.json")), Contracts.Error);
             var locked=InspectLock(selected.Commit,selected.Date,selected.Title,
                 Disk.Read<JsonElement>(Combine(ofcm,"server/overlay/upstream.lock.json"),65536),
                 selected.Api);
@@ -164,6 +101,7 @@ public sealed partial class Vault
             ValidateSource(ofcm, selected);
         }
         await Fetch("rf4_server_simulator", selected.Simulator, sim);
+        ValidateSourceHost(sim, selected);
         var overlay = Combine(ofcm, "server", "overlay");
         var patch = Combine(overlay, "patches", "core.patch");
         await Run(sim, git, "预检增强补丁", "apply", "--check", "--whitespace=nowarn", patch);
@@ -185,6 +123,10 @@ public sealed partial class Vault
                 ServerFlags(selected),
                 "-o", Combine(result, "bin", name + ".exe"), "./cmd/" + cmd);
         }
-        return Collect(result, stage, "enhanced", selected.ServerVersion, "OFCM 增强版", rel.GameVersion, selected.Commit, work, serverApi: selected.Api);
+        File.Delete(Combine(result, "rf4ss-core.json"));
+        File.Delete(Combine(result, "rf4ss-compatibility.json"));
+        WriteBuildIdentity(result, selected);
+        return Collect(result, stage, "enhanced", selected.ServerVersion, "OFCM 增强版", rel.GameVersion, selected.Commit,
+            work, serverApi:selected.Api, host:selected.Host);
     }
 }

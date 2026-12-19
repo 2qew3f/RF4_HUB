@@ -35,10 +35,11 @@ public sealed partial class Vault
         if (installed != null) return installed;
         using var stage = new Stage(this);
         var source = Combine(stage.Path, "resources");
+        HostContract? host = null;
         if (core)
         {
             Archives.Unpack(zip, source, work, max:512L << 20, maxEntries:CoreFiles.Length + 1);
-            VerifyCore(source, release, work);
+            host = VerifyCore(source, release, work);
         }
         else Archives.Unpack(zip, source, work, serverPackage:true);
         var bin = Combine(source, "bin");
@@ -50,7 +51,7 @@ public sealed partial class Vault
             Disk.Transfer(input, Combine(bin, file), file, work);
         }
         InitializeResources(source, work);
-        return Collect(source, stage, "server", release.Tag, "社区原版", release.GameVersion, origin, work);
+        return Collect(source, stage, "server", release.Tag, "社区原版", release.GameVersion, origin, work, host:host);
     }
 
     private static void InitializeResources(string source, Work work)

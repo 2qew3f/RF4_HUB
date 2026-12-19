@@ -2,7 +2,7 @@ namespace Rf4Hub;
 
 public record InstallStep(string Key, string Label, string Action, long Bytes = 0, string Source = "",
     Vault.ModAsset? Asset = null, BuildRevision? Revision = null, string? PackageId = null, string? Digest = null,
-    ServerSource? Stock = null, bool BuildOnline = false);
+    ServerSource? Stock = null, bool BuildOnline = false, string? ResourceTag = null);
 public sealed partial class Vault
 {
     private const string NeedScene = "从源码构建 OFCM 0.9 需要完整的场景运行库，请选择对应的发布包或完整本地目录。";
@@ -142,10 +142,11 @@ public sealed partial class Vault
         s = resolved.Setup;
         Package Stub(string id, string kind, string label, string ver, long size, ModInfo? mod = null) =>
             new(id, kind, ver, label, "", size, "", version, mod);
-        void Stock(string tag)
+        void Stock(string tag, BuildRevision? revision = null)
         {
             string id = StockIntent + tag;
-            var ready = State.Packages.Find(p => p.Kind == "server" && p.Version == tag && p.GameVersion == version);
+            var ready = revision == null ? State.Packages.Find(p => p.Kind == "server" && p.Version == tag &&
+                p.GameVersion == version) : FindStock(revision, tag);
             var rel = State.Releases.Find(r => r.Tag == tag && r.GameVersion == version);
             Require(ready != null || rel != null, "缺少匹配的纯净版服务端，请刷新版本或导入完整包。");
             virtuals[id] = ready ?? Stub(id, "server", "纯净版", tag, 3 * rel!.Bytes);
@@ -155,6 +156,7 @@ public sealed partial class Vault
                 steps.Add(new(id, label, "已就绪", PackageId:ready.Id, Digest:ready.Digest));
                 return;
             }
+            Require(revision == null || ResourcesMatch(revision, tag, version, rel!.Host), Contracts.Error);
             var stock = CheckServer(rel!, work);
             var action = stock.Kind switch
             {
@@ -180,13 +182,17 @@ public sealed partial class Vault
         BuildRevision Pick(string value, string kind, string? tag = null)
         {
             if (value != "latest") return Revision(value, tag);
-            var local = Builds().FirstOrDefault(r => (tag == null || tag == r.Stock) &&
+            var local = Builds().FirstOrDefault(r => (tag == null || ResourceTags(r).Contains(tag)) &&
                 (!needsWater || r.Api == WaterApi) && (paired
-                    ? Built("enhanced", r) != null && Built("framework", r) != null
-                    : Built(kind, r) != null));
+                    ? Built("enhanced", r, tag) != null && Built("framework", r) != null
+                    : Built(kind, r, tag) != null));
             if (local != null) return local;
+            if ((kind == "enhanced" || paired) && Builds().FirstOrDefault(r =>
+                (!needsWater || r.Api == WaterApi) && r.Release is { Archived:false, Server:not null } &&
+                (tag == null ? ResourceTags(r).Any() : ResourceTags(r).Contains(tag))) is {} direct)
+                return direct;
             if (needsWater && Builds().FirstOrDefault(r => r.Api == WaterApi &&
-                r.Release is { Archived: false } && (tag == null || r.Stock == tag)) is { } compatible)
+                r.Release is { Archived: false } && (tag == null || ResourceTags(r).Contains(tag))) is { } compatible)
                 return compatible;
             return Revision("", tag);
         }
@@ -232,10 +238,12 @@ public sealed partial class Vault
         {
             var server = wantsServer ? Pick(s.ServerRevision, "enhanced", s.StockTag) : Fallback;
             Require(version == server.Game, "游戏版本与服务端增强不匹配。");
-            var ready = Built("enhanced", server);
+            var ready = Built("enhanced", server, s.StockTag);
+            var resource = ready?.Pair?.ResourceTag ?? ResourceTag(server, s.StockTag);
+            s = s with { StockTag = resource };
             if (ready == null)
             {
-                Stock(server.Stock);
+                Stock(resource, server);
                 // A published server archive already contains the four verified
                 // processes. Do not ask players to install a compiler or Git.
                 if (server.Release?.Server == null)
@@ -249,13 +257,14 @@ public sealed partial class Vault
                     }
                 }
             }
-            virtuals[ServerIntent] = ready ?? Stub(ServerIntent, "enhanced", "服务端 MOD 增强版", server.Stock, 130L << 20)
-                with { ServerApi = server.Api };
+            virtuals[ServerIntent] = ready ?? Stub(ServerIntent, "enhanced", "服务端 MOD 增强版", server.ServerVersion, 130L << 20)
+                with { ServerApi = server.Api, Host = server.Host };
             if (!CanPrepare(server,false)) failures.Add("此预览版已下架，请选择可用版本。");
-            steps.Add(new(ServerIntent, "服务端 · MOD 增强版 " + server.Stock,
+            steps.Add(new(ServerIntent, "服务端 · MOD 增强版 " + server.ServerVersion,
                 ready!=null ? "已就绪" : server.Release?.Server != null ? "安装预编译服务端" : server.Release!=null ? "应用补丁并构建" : "下载源码并构建",
                 ready==null && server.Release is {} release && !VerifiedAsset(release.Server ?? release.Overlay,work) ? (release.Server ?? release.Overlay).Bytes : 0,
-                Revision:server, BuildOnline:ready==null));
+                Revision:server, PackageId:ready?.Id, Digest:ready?.Digest,
+                BuildOnline:ready == null && server.Release?.Server == null, ResourceTag:resource));
         }
         if (steps.Any(x => x.Key == ClientIntent && x.Action == "下载源码并构建") &&
             SystemGit() == null && !steps.Any(x => x.Label == GitTool.Name))
@@ -267,7 +276,12 @@ public sealed partial class Vault
             try { CheckRetirement(existing, s, key => virtuals.GetValueOrDefault(key) ?? State.Package(key), work); }
             catch (HubError e) { plan.Blocks.Add(e.Message); }
         }
-        long staging = steps.Any(x => x.Key == ServerIntent && x.Action is not "已就绪" and not "安装预编译服务端") ? BuildSpace : 0;
+        long staging = steps.FirstOrDefault(x => x.Key == ServerIntent && x.PackageId == null) switch
+        {
+            null => 0,
+            { BuildOnline:true } => BuildSpace,
+            _ => 512L << 20
+        };
         if (steps.Any(x => x.Key == ClientIntent && x.Action != "已就绪")) staging += 768L << 20;
         return plan with
         {
@@ -294,8 +308,7 @@ public sealed partial class Vault
             if (step.Revision is {} locked)
             {
                 var current = Revision(locked.Commit);
-                Require(current.Api == locked.Api && current.Stock == locked.Stock && current.Simulator == locked.Simulator &&
-                    current.Release?.Client == locked.Release?.Client && current.Release?.Overlay == locked.Release?.Overlay,
+                Require(current with { Date=locked.Date, Title=locked.Title } == locked,
                     "增强版本信息已变更，请重新预览。");
             }
             if (key == "tool")
@@ -309,7 +322,17 @@ public sealed partial class Vault
             else if (key == ServerIntent)
             {
                 var server = step.Revision ?? throw new HubError("请重新预览。");
-                item = Built("enhanced", server) ?? await BuildEnhanced(ids[StockIntent + server.Stock], null, work, server);
+                var tag = step.ResourceTag ?? server.Stock;
+                if (step.PackageId != null)
+                {
+                    item = State.Package(step.PackageId);
+                    Require(item.Digest == step.Digest && Built("enhanced", server, tag)?.Id == item.Id, Contracts.Error);
+                }
+                else
+                {
+                    Require(ids.TryGetValue(StockIntent + tag, out var id), Contracts.Error);
+                    item = await BuildEnhanced(id, null, step.BuildOnline || step.Bytes > 0 ? work : work.LocalOnly(), server);
+                }
             }
             else if (key.StartsWith(StockIntent, StringComparison.Ordinal))
             {

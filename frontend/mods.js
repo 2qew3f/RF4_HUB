@@ -376,7 +376,7 @@ function matchMods(s) {
   }
   if (client && !s.frameworkId) changeEdition(s,'client',true)
   if (server && pkg(s.serverId).kind !== 'enhanced') {
-    if (!changeEdition(s,'server',true)) issues.push(tr('当前支持自动构建 ') + model.ofcm.stock + tr('。请选用该版本新建环境或导入同版本组件。'))
+    if (!changeEdition(s,'server',true)) issues.push(tr('找不到匹配的增强版本，请重新选择。'))
   }
   const needsServer = s.serverId === '@enhanced'
   const needsClient = s.frameworkId === '@client'
@@ -534,7 +534,7 @@ function chooseDraftMods(preselected = draft.setup.mods, view = 'local', editing
     const changed = d.id && (s.serverId !== d.setup.serverId || s.frameworkId !== d.setup.frameworkId)
     const protectedServer = s.keepPureServer && supportNeeds(s).server
     const forceCopy = protectedServer ||
-      (d.id && pkg(s.serverId).version.split('+')[0] !== pkg(d.setup.serverId).version.split('+')[0])
+      (d.id && resourceVersion(pkg(s.serverId)) !== resourceVersion(pkg(d.setup.serverId)))
     const copyChoice = changed && !forceCopy
     $('supportReport').innerHTML =
       (s.mods.length ? report : hint(tr('选择需要的 MOD，Hub 会匹配客户端和服务端版本。'))) +

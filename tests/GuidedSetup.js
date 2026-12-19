@@ -176,7 +176,14 @@
       { ...stock, kind: 'framework', version: model.ofcm.api, id: 'loader' },
       { id: 'sample', kind: 'mod', mod },
     ]
-    model.ofcm = {...model.ofcm,compatibleBuilds:['enhanced']}
+    // Simulate a successful metadata check with a compatible precompiled release.
+    const published = original.ofcm.builds.find(r => r.release)
+    model.ofcm = {...model.ofcm,needsCatalog:false,compatibleBuilds:['enhanced'],builds:[
+      {...published, clientAvailable:true, serverAvailable:true, resourceTags:[stock.version],
+        release:{...published.release, server:{bytes:3456789}}},
+      ...original.ofcm.builds.filter(r => !r.release)
+    ]}
+    db.ofcmChecked = '2026-12-19T00:00:00Z'
     const installed = db.packages
     const localRows = installRows([{key:'@stock:v0.1.13', bytes:0, action:'从缓存安装', label:'stock', stock:{local:true}}])
     expect(localRows.includes('下载 0 B') && !localRows.includes('draftServer'), 'Verified local service shows zero download')
@@ -200,6 +207,17 @@
     expect(matchingRelease(version).tag === model.ofcm.stock && suggest(game).serverId === '@stock:' + model.ofcm.stock,
       'Stable offer beats an installed preview')
     expect(serverPage().includes('refreshPreview') && serverPage().includes('fromServer'), 'Preview is available by explicit action')
+    const compatible = {...model.ofcm.builds[0], resourceTags:[previewTag, stock.version]}
+    model.ofcm.builds[0] = compatible
+    const overlay = {...stock,id:'prebuilt',kind:'enhanced',source:compatible.commit,
+      version:compatible.serverVersion, pair:{resourceTag:previewTag}}
+    db.packages.push(overlay)
+    const selectedPreview = {...suggest(game),serverId:'testpreview'}
+    expect(changeEdition(selectedPreview,'server',true,compatible.commit) && selectedPreview.serverId===overlay.id &&
+      changeEdition(selectedPreview,'server',false) && selectedPreview.serverId==='testpreview',
+      'Switch back to the selected resource donor even when the compiled stock label differs')
+    expect(!buildRows('server',version,stock.version).some(x=>x.id===overlay.id),
+      'Do not reuse a different resource pair just because its OFCM revision matches')
     db.packages = []
     db.releases = [{ gameVersion: version, tag: model.ofcm.stock, bytes: 100 }]
     actions.new()

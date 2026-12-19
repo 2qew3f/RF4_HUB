@@ -47,7 +47,12 @@ public sealed partial class Vault
             if (changeService)
             {
                 var old = Lookup(before.ServerId);
-                if (old.Version.Split('+')[0] != srv.Version.Split('+')[0])
+                // A compatible preview may supply the static files for a different compiled commit.
+                // An existing world must keep its resource lineage when toggling the overlay.
+                string ResourceVersion(Package p) => p.Pair?.ResourceTag ??
+                    (p.Id == ServerIntent ? s.StockTag : null) ?? p.Version.Split('+')[0];
+                if (ResourceVersion(old) != ResourceVersion(srv) ||
+                    old.Host?.Resources is {} resources && srv.Host?.Resources is {} replacement && resources != replacement)
                     blocks.Add("跨服务端版本请创建副本，当前环境只能切换同版本的纯净版和 MOD 增强版。");
                 switching += srv.Bytes;
                 server.Add("切换至" + (enhanced ? " MOD 增强版 " : "纯净版 ") + srv.Version);

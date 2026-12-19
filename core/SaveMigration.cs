@@ -64,6 +64,9 @@ public sealed partial class Vault
     private void TrialSeed(Package target, string folder, Work work)
     {
         Require(target is { Kind: "server", Source: "OpenFisherCommunity" } || PinnedBuild(target) ||
+            (target.Kind == "server" && State.Releases.Any(r => r.Tag == target.Version && r.GameVersion == target.GameVersion &&
+                (target.Source == "core:" + r.Sha256 && r.CoreCommit != null || target.Source == "offline" && ResourcePin?.Matches(r) == true))) ||
+            KnownPair(target) ||
             (target.Kind == "enhanced" && Builds().Any(r => r.Commit == target.Source && r.Simulator == SimulatorPin &&
                 target.GameVersion == r.Game && target.Version == r.ServerVersion && r.Stock == EnhancedSourceVersion)), "请使用 Hub 收录的社区服务端或本机构建的增强版。");
         var index = Index("packages", target.Id);

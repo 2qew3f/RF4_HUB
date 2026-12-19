@@ -21,7 +21,7 @@ public sealed partial class Vault
         var supported = pkg.Kind switch
         {
             "server" => pkg.Version == EnhancedSourceVersion,
-            "enhanced" => pkg.Version == EnhancedBuild,
+            "enhanced" => PinnedBuild(pkg) || KnownPair(pkg, EnhancedSourceVersion),
             _ => false
         };
         if (!supported || !HasSave(w.Id))

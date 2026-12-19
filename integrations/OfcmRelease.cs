@@ -5,10 +5,19 @@ public sealed record OfcmFile(long Id, long Bytes, string Sha256);
 public sealed record OfcmRelease(string Tag, bool Preview, OfcmFile Client, OfcmFile Overlay, bool Archived = false, OfcmFile? Server = null, OfcmFile? Manifest = null)
 {
     internal const string Player = "OFCM-Client-win-x64.zip", Patch = "OFCM-ServerOverlay.zip", ServerBinary = "OFCM-Server-win-x64.zip", Contract = "ofcm-compatibility.json";
-    internal static bool Valid(OfcmFile file) => file is { Id: > 0, Bytes: > 0 and <= 268435456, Sha256.Length: 64 } &&
-        file.Sha256.All(char.IsAsciiHexDigit);
-    internal bool Matches(string commit) => Valid(Client) && Valid(Overlay) && (Server == null || Valid(Server)) && (Manifest == null || Valid(Manifest)) &&
+    internal static bool Valid(OfcmFile file) => file is { Id: > 0, Bytes: > 0 and <= 268435456 } && ServerResources.Digest(file.Sha256);
+    internal bool Matches(string commit) => Valid(Client) && Valid(Overlay) &&
+        ((Server == null && Manifest == null) || (Server != null && Valid(Server) && Manifest is { Bytes: <= 65536 } &&
+            Valid(Manifest) && new[] { Client.Id, Overlay.Id, Server.Id, Manifest.Id }.Distinct().Count() == 4)) &&
         (Preview ? Tag == "preview-" + commit[..12] : Tag is { Length: <= 32 } && Regex.IsMatch(Tag, @"\Av[0-9]+\.[0-9]+\.[0-9]+\z"));
+
+    internal static OfcmFile? ReadAsset(JsonElement asset)
+    {
+        if (asset.GetProperty("state").GetString() != "uploaded" || !asset.TryGetProperty("digest", out var d) ||
+            d.GetString() is not { Length: 71 } digest || !digest.StartsWith("sha256:", StringComparison.Ordinal)) return null;
+        var file = new OfcmFile(asset.GetProperty("id").GetInt64(), asset.GetProperty("size").GetInt64(), digest[7..]);
+        return Valid(file) ? file : null;
+    }
     internal static OfcmRelease? Parse(JsonElement row, out string commit)
     {
         commit = "";
@@ -17,14 +26,11 @@ public sealed record OfcmRelease(string Tag, bool Preview, OfcmFile Client, Ofcm
         var preview = row.GetProperty("prerelease").GetBoolean();
         commit = row.GetProperty("target_commitish").GetString() ?? "";
         if (!Vault.HashId(commit)) return null;
-        var assets = row.GetProperty("assets").EnumerateArray().Where(a => a.GetProperty("state").GetString()=="uploaded").ToArray();
+        var assets = row.GetProperty("assets").EnumerateArray().ToArray();
         OfcmFile? Asset(string name)
         {
-            var matches = assets.Where(a => a.GetProperty("name").GetString()==name).ToArray();
-            if (matches.Length!=1 || !matches[0].TryGetProperty("digest",out var d) ||
-                d.GetString() is not { Length:71 } digest || !digest.StartsWith("sha256:", StringComparison.Ordinal) ||
-                matches[0].GetProperty("size").GetInt64() <= 0) return null;
-            return new(matches[0].GetProperty("id").GetInt64(), matches[0].GetProperty("size").GetInt64(), digest[7..]);
+            var matches = assets.Where(a => a.GetProperty("name").GetString() == name).ToArray();
+            return matches.Length == 1 ? ReadAsset(matches[0]) : null;
         }
         if (Asset(Player) is not {} client || Asset(Patch) is not {} overlay) return null;
         var server = Asset(ServerBinary);
@@ -55,7 +61,8 @@ public sealed partial class Vault
         Disk.NoLinks(path);
         return File.Exists(path) && new FileInfo(path).Length==file.Bytes;
     }
-    public bool CanPrepare(BuildRevision r, bool client) => r.Release is not { Archived:true } release ||
+    public bool CanPrepare(BuildRevision r, bool client) => r.Release is not {} release ||
+        !release.Archived && (State.OfcmChecked != null || r.Commit != PreviewBaseline.Commit) ||
         Cached(client ? release.Client : release.Server ?? release.Overlay) || Built(client ? "framework" : "enhanced",r)!=null;
 
     internal async Task<string> ReleaseZip(BuildRevision revision, bool client, Work work)
@@ -69,7 +76,9 @@ public sealed partial class Vault
         Disk.NoLinks(part);
         if (Cached(file) && Disk.Transfer(path,null,name,work,"校验缓存").Sha256==file.Sha256)
             return path;
-        Require(!release.Archived,"此预览版已下架，请选择可用版本。");
+        work.RequireInternet();
+        Require(!release.Archived && (State.OfcmChecked != null || revision.Commit != PreviewBaseline.Commit),
+            "此预览版已下架，请选择可用版本。");
         Disk.Space(Root,file.Bytes);
         var meta=new ServerRelease(release.Tag,revision.Game,name,file.Bytes,file.Sha256,file.Id);
         var urls=new[] { "https://github.com/OpenFisherCommunity/OFCM/releases/download/"+release.Tag+"/"+name,
@@ -79,7 +88,7 @@ public sealed partial class Vault
             work.Token.ThrowIfCancellationRequested();
             try
             {
-                await Fetch(urls[attempt%2],part,meta,work, client ? "下载客户端增强包" : release.Server != null ? "下载预编译服务端" : "下载服务端补丁");
+                await Fetch(urls[attempt%2],part,meta,work, client ? "下载客户端增强包" : release.Server != null ? "下载预编译服务端" : "下载服务端补丁", RevisionFeed);
                 if (new FileInfo(part).Length!=file.Bytes) throw new IOException("下载未完成，请重试。");
                 if (Disk.Transfer(part,null,name,work,"核对发布摘要").Sha256!=file.Sha256)
                 {

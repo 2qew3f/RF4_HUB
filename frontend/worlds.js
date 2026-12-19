@@ -64,16 +64,29 @@ function buildChoice(s, side) {
     return /^[0-9a-f]{40}$/.test(item.source) ? item.source : item.id
   return s[side + 'Revision'] || 'latest'
 }
+function resourceVersion(p) {
+  return p.pair?.resourceTag || p.version.split('+')[0]
+}
+function supportsResources(r, stock) {
+  return r.resourceTags ? r.resourceTags.includes(stock) : r.stock === stock
+}
+function matchesDistribution(p, r) {
+  if (p.source !== r.commit) return false
+  if (!r.release?.server) return true
+  if (p.kind === 'framework') return p.clientArchive === r.release.client.sha256
+  return p.pair?.serverSha256 === r.release.server.sha256 && p.pair?.manifestSha256 === r.release.manifest?.sha256
+}
 function buildRows(side, version, stock) {
   const kind = side === 'client' ? 'framework' : 'enhanced'
   const packs = findPack(kind,version).filter(p => side === 'client'
-    ? supportedOfcmApis().includes(p.version) : p.version.split('+')[0] === stock)
-  const builds = (model.ofcm.builds || []).filter(r => r.game === version && (side==='client' || r.stock === stock))
+    ? supportedOfcmApis().includes(p.version) : resourceVersion(p) === stock)
+  const builds = (model.ofcm.builds || []).filter(r => r.game === version &&
+    (!model.ofcm.needsCatalog || !r.release || r[side+'Ready']) && (side==='client' || supportsResources(r,stock)))
   const options = builds.map(r => ({
-    key:r.commit, id:packs.find(p=>p.source===r.commit && (side==='client'||p.version===r.serverVersion))?.id,
+    key:r.commit, id:packs.find(p=>matchesDistribution(p,r) && (side==='client'||p.version===r.serverVersion))?.id,
     revision:r, available:r[side+'Available'], title:releaseName(r)+(r.api ? ' · API '+r.api : '')+(r.date ? ' · '+r.date.slice(0,10) : '')
   }))
-  for (const p of packs) if (!options.some(x=>x.id===p.id))
+  for (const p of packs) if (!options.some(x=>x.id===p.id || x.key===p.source))
     options.push({key:/^[0-9a-f]{40}$/.test(p.source)?p.source:p.id,id:p.id,title:p.version+' · '+(p.source==='local'?tr('本地导入'):(p.source||p.id).slice(0,8))})
   return options
 }
@@ -82,7 +95,11 @@ function chooseBuild(s, side, choice, stock) {
   const rows = buildRows(side,version,stock)
   const target = rows.find(x=>x.key===choice)
   if (choice !== 'latest' && (!target || target.available===false)) return false
-  if (side === 'server' && !target && stock!==model.ofcm.stock && !model.ofcm.builds?.some(r=>r.stock===stock)) return false
+  if (side === 'server' && !target && stock!==model.ofcm.stock && !rows.some(row=>row.available!==false)) {
+    const pending = model.ofcm.needsCatalog && (db.releases.some(r=>r.tag===stock && r.host) ||
+      findPack('server',version).some(p=>p.version===stock && p.host))
+    if (!pending) return false
+  }
   s[side+'Revision'] = choice
   if (side==='server') s.stockTag=stock
   const id = target?.id
@@ -91,7 +108,7 @@ function chooseBuild(s, side, choice, stock) {
 }
 function changeEdition(s, side, enabled, requested) {
   const service=pkg(s.serverId)
-  const stock=s.serverId==='@enhanced' ? s.stockTag||model.ofcm.stock : service.version.split('+')[0]
+  const stock=s.serverId==='@enhanced' ? s.stockTag||model.ofcm.stock : resourceVersion(service)
   const choice=requested || buildChoice(s,side)
   if(enabled) return chooseBuild(s,side,choice,stock)
   s[side+'Revision']=choice
@@ -205,7 +222,7 @@ function releaseOptions(rows, current) {
 function editionBuilds(s) {
   if (!s.baseId) return '<div class="fields">'+['客户端增强版本','服务端增强版本'].map((label,i)=>
     select('demoBuild'+i,tr(label),[['demo',tr('最新兼容版本')]],'demo')).join('')+'</div>'
-  const stock = s.serverId === '@enhanced' ? s.stockTag || model.ofcm.stock : pkg(s.serverId).version.split('+')[0]
+  const stock = s.serverId === '@enhanced' ? s.stockTag || model.ofcm.stock : resourceVersion(pkg(s.serverId))
   const version = base(s.baseId).version
   const tags = [...new Set([stock, ...serverChoices(version).filter(p=>p.kind==='server').map(p=>p.version)])]
   const service = !draft.id && tags.length > 1
@@ -222,8 +239,11 @@ function editionBuilds(s) {
     ? select('pairedBuild', tr('双端增强版本'), releaseOptions(shared,selected[0]), selected[0])
     : sides.map((side,i)=>select(side+'Build',tr(side==='client'?'客户端增强版本':'服务端增强版本'),
       releaseOptions(rows[side],selected[i]),selected[i])).join('')
-  const recommended = shared[0]?.revision || rows[sides[0]].find(x=>x.available!==false)?.revision
-  const info = selected.includes('latest') && recommended ? releaseName(recommended) : tr('已锁定版本')
+  const choices = unified ? shared : rows[sides[0]].filter(x=>x.available!==false)
+  const local = choices.find(x=>x.id && (!unified || rows.client.some(y=>y.key===x.key && y.id)))
+  const recommended = (local || (sides.includes('server') && choices.find(x=>x.revision?.release?.server)) || choices[0])?.revision
+  const info = selected.includes('latest')
+    ? (recommended && db.ofcmChecked ? releaseName(recommended) : tr('最新兼容版本')) : tr('已锁定版本')
   return '<section class="releasePicker"><div class="versionChoices">'+service+fields+'</div>'+
     '<div class="versionCaption">'+tag(info,'neutral')+
     (sides.length===2 ? plain(tr(unified?'分别选择':'统一版本'),'linkVersions',unified?'split':'link') : '')+
@@ -236,7 +256,7 @@ actions.linkVersions = value => {
   if (!draft.separate) {
     const s = draft.setup
     const chosen = buildChoice(s,'server')
-    const stock = s.serverId==='@enhanced' ? s.stockTag : pkg(s.serverId).version.split('+')[0]
+    const stock = s.serverId==='@enhanced' ? s.stockTag : resourceVersion(pkg(s.serverId))
     const common = buildRows('client',base(s.baseId).version,stock).some(x=>x.key===chosen && x.available!==false)
     for (const side of ['client','server']) changeEdition(s,side,true,common ? chosen : 'latest')
     draft.components = {frameworkId:s.frameworkId,serverId:s.serverId}
@@ -612,6 +632,18 @@ async function previewDraft() {
 }
 async function previewSetup() {
   const d = draft
+  const s = d.setup
+  const floating = s.serverId === '@enhanced' && s.serverRevision === 'latest' ||
+    s.frameworkId === '@client' && s.clientRevision === 'latest'
+  // Confirm metadata access separately. Planning itself stays offline, and a
+  // withdrawn bootstrap preview must never become the default first download.
+  if (floating && model.ofcm.needsCatalog && !db.preferences.localResourcesOnly && !d.checkedCatalog) {
+    return ask(tr('检查增强版本'), hint(tr('先从 GitHub 查看可用版本。确认搭配后才会下载组件。')),
+      tr('检查并继续'), () => run('revisions',{page:1},async () => {
+        d.checkedCatalog = true
+        if (draft === d) await previewSetup()
+      }), false, () => editDraft())
+  }
   const args = { id: d.id || '', setup: d.setup, componentPath: d.componentPath || '' }
   if (
     d.setup.serverId.startsWith('@') || d.setup.frameworkId.startsWith('@') || d.setup.mods.length
@@ -973,6 +1005,8 @@ function saveVersions(w) {
     line('RF4 Hub',esc(model.version)) + row('RF4',base(baseId)) +
     row(server?.kind === 'enhanced' ? tr('RF4SS · MOD 增强版') : 'RF4SS',server) +
     (revision ? line(tr('服务端上游'),esc(revision.stock + ' · ' + revision.simulator.slice(0,12))) : '') +
+    (server?.pair ? line(tr('服务端资源'),esc(server.pair.resourceTag)) +
+      line('OFCM · API '+esc(server.serverApi),esc(server.pair.overlay.slice(0,12))) : '') +
     row(tr('OFCM 客户端'),client) +
     mods.map(slot => row(esc(pkg(slot.packageId)?.mod?.name || 'MOD') +
       (slot.enabled ? tr(' · 已启用') : tr(' · 已停用')),pkg(slot.packageId))).join('') +

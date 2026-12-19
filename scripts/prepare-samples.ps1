@@ -4,8 +4,10 @@
 param([string]$Archive)
 $ErrorActionPreference='Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$pin = 'ab2177102e457f113aa538f9b6b301d93032fc6f'
-$expected = 'e1ad6d78009ac257001f1f66e9a21ccee531375f30b18f34f1bec501033b854a'
+$baseline = ([xml](Get-Content -Raw -LiteralPath (Join-Path $repo 'integrations/OfcmBaseline.props'))).Project.PropertyGroup
+$pin = $baseline.OfcmCommit
+$expected = $baseline.OfcmSourceSha256
+if ($pin -cnotmatch '^[a-f0-9]{40}$' -or $expected -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid OFCM source pin' }
 $root = Join-Path $repo "artifacts/ofcm-samples/$pin"
 # Keep MSBuild paths short even inside a nested checkout. Only the cache needs the full pin.
 $stage = Join-Path $repo ('artifacts/s/' + [guid]::NewGuid().ToString('N').Substring(0,12))
@@ -72,4 +74,7 @@ try {
         Write-Host "Bundled: $zipName"
     }
     Copy-Item -LiteralPath (Join-Path $src 'LICENSE') -Destination (Join-Path $root 'OFCM-license.txt') -Force
+    # Run the same source validation used by the player's build, including the client API.
+    dotnet run --project tests/Hub.Checks.csproj -p:RestoreLockedMode=true -p:RequireBundledSamples=true -- baseline-check $src
+    if ($LASTEXITCODE) { throw 'OFCM baseline or embedded samples failed validation' }
 } finally { Pop-Location }

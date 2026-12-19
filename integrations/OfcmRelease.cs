@@ -34,13 +34,12 @@ public sealed record OfcmRelease(string Tag, bool Preview, OfcmFile Client, Ofcm
 public sealed partial class Vault
 {
     // Offline baseline verified against the release inventory shipped at the time of this Hub build.
-    internal static BuildRevision PreviewBaseline => Fallback with
-    {
-        Commit = "45553de2d5c56b202eafdbc59953303d09ad1986", Date = "2026-12-13", Title = "preview-45553de2d5c5",
-        Release = new("preview-45553de2d5c5",true,
+    internal static readonly BuildRevision PreviewBaseline = new(
+        "45553de2d5c56b202eafdbc59953303d09ad1986", "2026-12-13", "preview-45553de2d5c5",
+        "v0.1.13", "5cdae93eff49c6944a8e3947fd15652e0dcc13fb", "4.0.25034", OfcmVersion, "1.27.3",
+        new("preview-45553de2d5c5",true,
             new(874945204,97958106,"1e98b6b9238db18c2c76e3b956e9a5ccd06dab4c62f9e163e24c033537c835f5"),
-            new(874945588,187243,"fd4d47c0d5a5ba82f429483f14003cd202d61700aba6e36e4f54f0a712af0a40"))
-    };
+            new(874945588,187243,"fd4d47c0d5a5ba82f429483f14003cd202d61700aba6e36e4f54f0a712af0a40")));
 
     private string ReleasePath(OfcmFile file) => Disk.Child(Combine(Root,"downloads"),file.Sha256+".zip");
     private bool VerifiedAsset(OfcmFile file, Work work) => Cached(file) &&

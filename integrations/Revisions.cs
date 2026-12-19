@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.RegularExpressions;
 namespace Rf4Hub;
 
@@ -10,8 +11,17 @@ public sealed record BuildRevision(string Commit, string Date, string Title, str
 public sealed partial class Vault
 {
     private const string OfcmRepo = "https://api.github.com/repos/OpenFisherCommunity/OFCM/";
-    internal static readonly BuildRevision Fallback = new(FrameworkPin, "", FrameworkPin[..8], EnhancedSourceVersion,
-        SimulatorPin, GameVersion, OfcmVersion, "1.27.3");
+    internal static readonly BuildRevision Fallback = SourceBaseline();
+    private static BuildRevision SourceBaseline()
+    {
+        var metadata = typeof(Vault).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>();
+        string Read(string key) => metadata.Single(a => a.Key == key).Value ?? "";
+        var commit = Read("OfcmCommit");
+        var source = new BuildRevision(commit, "", commit[..8], EnhancedSourceVersion,
+            Read("SimulatorCommit"), GameVersion, Read("OfcmApi"), "1.27.3");
+        Require(Supported(source), "内置增强版的源码版本信息无效。");
+        return source;
+    }
     internal static bool HashId(string? value) => value is { Length: 40 } && Regex.IsMatch(value, "^[0-9a-f]{40}$");
     internal static bool Supported(BuildRevision r) => HashId(r.Commit) && HashId(r.Simulator) && r.Game == GameVersion &&
         (r.Release == null || r.Release.Matches(r.Commit)) &&
@@ -39,8 +49,15 @@ public sealed partial class Vault
             File.ReadAllText(Combine(dir, "client/src/Rf4.Ofcm.Api/OfcmApi.cs")));
         Require(actual == r, "源码与预览版本不符，请重新检查。");
     }
+    // Older Hub builds cached a moving simulator/API against immutable source and release commits.
+    // Correct only known source fields, preserving discovery dates, digests and withdrawn releases.
+    private static BuildRevision RepairBaseline(BuildRevision r)
+    {
+        var baseline = r.Commit == FrameworkPin ? Fallback : r.Commit == PreviewBaseline.Commit ? PreviewBaseline : null;
+        return baseline == null ? r : r with { Simulator = baseline.Simulator, Api = baseline.Api };
+    }
     public IEnumerable<BuildRevision> Builds() => (State.OfcmChecked == null ? new[] { PreviewBaseline } : Array.Empty<BuildRevision>())
-        .Concat(State.Revisions.Where(Supported)).Append(Fallback)
+        .Concat(State.Revisions.Where(Supported).Select(RepairBaseline)).Append(Fallback)
         .DistinctBy(r => r.Commit)
         .OrderBy(r => r.Release switch { {Archived:true} => 3, {Preview:false} => 0, {Preview:true} => 1, _ => 2 })
         .ThenByDescending(r=>r.Release is {Preview:false} ? Version.TryParse(r.Release.Tag[1..],out var v) ? v : null : null)

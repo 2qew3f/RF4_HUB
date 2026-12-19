@@ -180,6 +180,15 @@ internal sealed partial class Offline
         using var v = new Vault(Combine(temp,"release-list")) { RevisionFeed = client };
         v.State.OfcmChecked = Now();
         var archived = preview with { Release = release with { Archived = true } };
+        var source = Vault.Fallback;
+        Expect(preview.Api == Vault.OfcmVersion && source.Api == Vault.WaterApi && preview.Simulator != source.Simulator,
+            "a historic preview does not inherit the current source lock or API");
+        v.State.Revisions.AddRange([archived with { Simulator = source.Simulator, Api = source.Api },
+            source with { Simulator = preview.Simulator, Api = preview.Api }]);
+        Expect(v.Builds().Single(r => r.Commit == preview.Commit) == archived &&
+            v.Builds().Single(r => r.Commit == source.Commit) == source,
+            "repair stale version pairs without reviving withdrawn releases");
+        v.State.Revisions.Clear();
         var stable = preview with { Commit = new string('b',40), Release = release with { Preview = false, Tag = "v0.8.2" } };
         var newest = stable with { Commit = new string('c',40), Release = stable.Release! with { Tag = "v0.8.10" } };
         v.State.Revisions.AddRange([archived,stable,newest]);
@@ -630,10 +639,16 @@ internal sealed partial class Offline
                 var sparse = Combine(temp,"interop");
                 Put(sparse,"UnityEngine.CoreModule.dll","not an assembly");
                 File.Copy(typeof(Offline).Assembly.Location, Combine(sparse,"Il2Cppmscorlib.dll"));
-                var badRefs = v.PreviewInstall(request with { ClientRevision=Vault.FrameworkPin }, null, sparse, new()).GetAwaiter().GetResult();
+                var legacySource = Vault.PreviewBaseline with { Commit = new string('e', 40), Release = null };
+                v.State.Revisions.Add(legacySource);
+                var badRefs = v.PreviewInstall(request with { ClientRevision=legacySource.Commit }, null, sparse, new()).GetAwaiter().GetResult();
+                v.State.Revisions.Remove(legacySource);
                 Expect(badRefs.Blocks.Any(b => OfcmInventory.CompilerInterop.All(n=>b.Contains(n+".dll")) &&
                     b.Contains("Assembly-CSharp.dll")) && !badRefs.Steps!.Any(step => step.Key=="tool"),
                     "list missing, malformed and renamed interop assemblies before fetching tools");
+                var noScene = v.PreviewInstall(request with { ClientRevision=Vault.FrameworkPin }, null, sparse, new()).GetAwaiter().GetResult();
+                Expect(noScene.Blocks.Any(b => b.Contains("完整的场景运行库")) && !noScene.Steps!.Any(step => step.Key=="tool"),
+                    "a pinned 0.9 source build requires a scene runtime before fetching tools");
                 var incomplete = Put(temp, "partial.zip", "broken zip");
                 var missing = v.PreviewInstall(request, null, Combine(temp, incomplete.Path), new()).GetAwaiter().GetResult();
                 Expect(missing.Blocks.Count > 0 && missing.Steps!.Single().Source == "" &&
@@ -642,13 +657,13 @@ internal sealed partial class Offline
                 var stale = cached with { Id = NewId(), Kind = "enhanced", Version = Vault.EnhancedBuild, Source = "old-overlay" };
                 v.State.Packages.Add(stale);
                 Expect(v.InstalledEnhanced(stale.GameVersion) == null, "skip stale overlay with identical server tag");
-                var pinned = stale with { Id = NewId(), Source = Vault.FrameworkPin };
+                var pinned = stale with { Id = NewId(), Source = Vault.FrameworkPin, ServerApi = Vault.Fallback.Api };
                 v.State.Packages.Add(pinned);
                 var matched = v.PreviewInstall(request with { FrameworkId = "", ServerId = Vault.ServerIntent }, null, null, new()).GetAwaiter().GetResult();
                 Expect(matched.Steps!.Single().Action == "已就绪" && v.InstalledEnhanced(pinned.GameVersion) == pinned,
                     "matching enhanced server needs neither a download nor a compiler");
                 var rev = Vault.Fallback with { Commit = new string('a', 40) };
-                var compiled = cached with { Source = rev.Commit, Version = rev.Api, Id = NewId() };
+                var compiled = cached with { Source = rev.Commit, Version = rev.Api, Id = NewId(), ClientFeatures = Vault.Client09 };
                 v.State.Revisions.Add(rev);
                 v.State.RevisionsChecked = Now();
                 Expect(v.Builds().First().Release?.Preview==true, "0.4.2 source list does not hide the first release");

@@ -25,7 +25,7 @@ try {
     if ($revision -cnotmatch '^[0-9a-f]{40}$') { throw 'Missing build revision' }
     $version = ([xml](Get-Content -Raw -LiteralPath 'Directory.Build.props')).Project.PropertyGroup.Version
     $identity = "$version+$Channel.$($revision.Substring(0,12))"
-    dotnet publish app/RF4Hub.csproj "-p:InformationalVersion=$identity" -p:IncludeSourceRevisionInInformationalVersion=false -c Release -p:RestoreLockedMode=true -p:DebugType=None -p:DebugSymbols=false -o $output
+    dotnet publish app/RF4Hub.csproj "-p:InformationalVersion=$identity" -p:IncludeSourceRevisionInInformationalVersion=false -c Release -p:RestoreLockedMode=true -p:RequireBundledSamples=true -p:DebugType=None -p:DebugSymbols=false -o $output
     if ($LASTEXITCODE) { throw 'Publish failed.' }
 
     # The desktop package is the single user-facing entry point. Keep the
@@ -48,7 +48,8 @@ try {
     Copy-Item -LiteralPath 'LICENSE' -Destination $clean
     $third = Join-Path $clean 'notices'
     [void][IO.Directory]::CreateDirectory($third)
-    Copy-Item -LiteralPath 'artifacts/ofcm-samples/ab2177102e457f113aa538f9b6b301d93032fc6f/OFCM-license.txt' -Destination $third
+    $pin = ([xml](Get-Content -Raw -LiteralPath 'integrations/OfcmBaseline.props')).Project.PropertyGroup.OfcmCommit
+    Copy-Item -LiteralPath "artifacts/ofcm-samples/$pin/OFCM-license.txt" -Destination $third
     Copy-Item -LiteralPath 'docs/third-party.md' -Destination $third
 
     $assets = Get-Content -LiteralPath 'artifacts/dotnet/obj/RF4Hub/project.assets.json' -Raw | ConvertFrom-Json -AsHashtable

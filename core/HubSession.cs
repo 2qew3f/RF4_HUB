@@ -26,7 +26,7 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
             reserve = Disk.ReserveBytes,
             ofcm = new
             {
-                api = Vault.OfcmVersion, supportedApis = new[] { Vault.OfcmVersion, Vault.WaterApi }, stock = Vault.EnhancedSourceVersion, buildSpace = Vault.BuildSpace,
+                api = Vault.Fallback.Api, supportedApis = new[] { Vault.OfcmVersion, Vault.WaterApi }, stock = Vault.EnhancedSourceVersion, buildSpace = Vault.BuildSpace,
                 simulatorPin = Vault.SimulatorPin, frameworkPin = Vault.FrameworkPin,
                 builds = vault.Builds().Select(r=>new {
                     r.Commit,r.Date,r.Title,r.Stock,r.Simulator,r.Api,r.Game,r.Go,r.ServerVersion,r.Release,

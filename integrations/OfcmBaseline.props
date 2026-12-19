@@ -1,9 +1,9 @@
 <Project>
   <!-- Update as a pair. The package build compares the pinned archive with Vault.ValidateSource. -->
   <PropertyGroup>
-    <OfcmCommit>59ea29f6cc632b86ec18b92480539f8971428d77</OfcmCommit>
-    <OfcmSourceSha256>2f1fa0d9530d6676aeb4542b50609a34d68135eeff88425d08ed77520bfd404d</OfcmSourceSha256>
-    <SimulatorCommit>5ec1fc50e031ecba2d4a389951442fb9882fd095</SimulatorCommit>
+    <OfcmCommit>ed240afd9bfe4f7dd3eef0e286b58c762cf8dc08</OfcmCommit>
+    <OfcmSourceSha256>b640fc38d809cd1d376d65af615861184efb62b0e3ad1b56b08b2b133be33356</OfcmSourceSha256>
+    <SimulatorCommit>293f8ae8a7681ae0f1d5483ce3baceda219262ce</SimulatorCommit>
     <OfcmApi>0.9.0</OfcmApi>
   </PropertyGroup>
 </Project>

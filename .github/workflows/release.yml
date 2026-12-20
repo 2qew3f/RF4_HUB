@@ -1,0 +1,72 @@
+name: RF4 Hub Release
+
+on:
+  push:
+    tags: ['v*']
+  release:
+    types: [published, released]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: hub-release-${{ github.event.release.tag_name || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'release' && !github.event.release.prerelease && startsWith(github.event.release.tag_name, 'v'))
+    runs-on: windows-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: compatibility/go.mod
+          cache-dependency-path: compatibility/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - name: Run release checks
+        run: .\scripts\check.ps1
+      - name: Build stable desktop package
+        run: .\scripts\build.ps1 -SelfTest -Channel stable
+      - name: Build stable theme kit
+        run: .\scripts\package-theme-kit.ps1
+      - name: Validate stable asset set
+        run: |
+          $version = ([xml](Get-Content Directory.Build.props -Raw)).Project.PropertyGroup.Version
+          $names = @("RF4-Hub-v$version-win-x64.zip", "RF4-Hub-Theme-Kit-v$version.zip")
+          foreach ($name in $names) {
+            $file = Join-Path dist $name
+            $sum = "$file.sha256"
+            if (!(Test-Path $file) -or !(Test-Path $sum)) { throw "Missing release asset $name" }
+            $line = (Get-Content $sum -Raw).Trim()
+            if ($line -ne ((Get-FileHash $file -Algorithm SHA256).Hash.ToLower() + "  $name")) { throw "Checksum mismatch $name" }
+          }
+      - name: Publish stable release from tag
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = ([xml](Get-Content Directory.Build.props -Raw)).Project.PropertyGroup.Version
+          gh release create "${{ github.ref_name }}" "dist/RF4-Hub-v$version-win-x64.zip" "dist/RF4-Hub-v$version-win-x64.zip.sha256" "dist/RF4-Hub-Theme-Kit-v$version.zip" "dist/RF4-Hub-Theme-Kit-v$version.zip.sha256" --title "RF4 Hub $version" --notes "RF4 Hub 正式版，包含桌面入口、统一服务端登录组件和主题开发包。"
+      - name: Upload stable assets to existing release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = ([xml](Get-Content Directory.Build.props -Raw)).Project.PropertyGroup.Version
+          gh release upload "${{ github.event.release.tag_name }}" "dist/RF4-Hub-v$version-win-x64.zip" "dist/RF4-Hub-v$version-win-x64.zip.sha256" "dist/RF4-Hub-Theme-Kit-v$version.zip" "dist/RF4-Hub-Theme-Kit-v$version.zip.sha256" --clobber

@@ -51,6 +51,16 @@ internal sealed partial class Offline
         var link = Combine(game, "Mods", "OFCM", "linked");
         if (OperatingSystem.IsWindows())
         {
+            var held = Disk.Child(game, "winhttp.dll");
+            var locked = ScanGame();
+            using (var handle = File.Open(held, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                Fails(() => v.MoveExtras(locked, new Work()),
+                    "a persistent sharing lock stops the move");
+            }
+            Expect(Intact(game) && !File.Exists(Combine(locked.ExtraBackup!.Destination, "winhttp.dll")),
+                "locked file rolls back preceding items and keeps old backup");
+
             // A junction exercises reparse-point rejection without requiring developer mode.
             var start = new System.Diagnostics.ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true };
             start.Environment["HUB_TEST_LINK"] = link;

@@ -8,6 +8,19 @@ internal sealed partial class Offline
     private void CheckMoveExtras()
     {
         using var v = new Vault(Combine(temp, "move-extras-library"));
+        var extrasOnly = Combine(temp, "extras-only-client");
+        Put(extrasOnly, "package.conf", Vault.GameVersion);
+        Put(extrasOnly, "rf4_x64.exe", "fixture");
+        Put(extrasOnly, "_official_backup/Hub-Extras-" + Guid.NewGuid().ToString("N") + "/BepInEx/sample.txt", "archived");
+        var direct = v.Scan(extrasOnly, false, null, new Work());
+        var withArchive = v.Scan(extrasOnly, true, null, new Work());
+        Expect(!withArchive.WithBackup && withArchive.Reference == direct.Reference &&
+            withArchive.Build == direct.Build && withArchive.Checks.SequenceEqual(direct.Checks),
+            "Hub extras alone do not change the client reference");
+        Put(extrasOnly, "_official_backup/rf4_x64.exe", "original");
+        var originals = v.Scan(extrasOnly, true, null, new Work());
+        Expect(originals.WithBackup && originals.Checks.Any(c => c.Path == "rf4_x64.exe" && c.FromBackup),
+            "legacy originals still participate when present alongside a Hub archive");
         var game = Combine(temp, "move-extras-game");
         var session = new HubSession(v, p => p, "test", false, "");
         ScanResult Call(string action, object args, Work? work = null) =>

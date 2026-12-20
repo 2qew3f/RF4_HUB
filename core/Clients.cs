@@ -46,7 +46,15 @@ public sealed partial class Vault
         var extras = LoaderTraces.Where(f => Path.Exists(Disk.Child(root, f))).ToList();
         if (backup)
         {
-            Require(Directory.Exists(Combine(root, "_official_backup")), "未找到替换前的备份目录。");
+            var originals = Disk.Child(root, "_official_backup");
+            Disk.NoLinks(originals);
+            Require(Directory.Exists(originals), "未找到替换前的备份目录。");
+            // Hub extras never replace originals. Keep normal package detection.
+            var archived = Directory.EnumerateFileSystemEntries(originals).ToArray();
+            if (archived.Length > 0 && archived.All(p => Directory.Exists(p) &&
+                GetFileName(p).StartsWith("Hub-Extras-", StringComparison.OrdinalIgnoreCase) &&
+                Guid.TryParseExact(GetFileName(p)["Hub-Extras-".Length..], "N", out _)))
+                backup = false;
             extras.AddRange(LoaderTraces.Where(f => Path.Exists(Disk.Child(Combine(root, "_official_backup"), f)))
                 .Select(x => "_official_backup/" + x));
         }

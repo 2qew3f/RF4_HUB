@@ -156,6 +156,17 @@ public sealed partial class Vault
                     "gateway" => throw new HubError("登录网关暂时无法验证账号，请检查服务状态后重试。"),
                     "restoreFailed" => throw new HubError("连接还原未完成，请退出游戏后在设置中重试。"),
                     "earlyExit" => throw new HubError("游戏启动后立即退出，请查看诊断。"),
+                    "lowIntegrity" => throw new HubError("Windows 正以低完整性运行登录组件，无法写入证书或游戏登录文件。请将 Hub 重新解压到普通目录，并确保资料库也位于普通目录。"),
+                    "configWriteFailed" => throw new HubError("无法保存登录配置，请检查环境目录的写入权限。"),
+                    "certificateInvalid" => throw new HubError("房间证书不可用，请检查系统时间和服务状态。"),
+                    "certificateFailed" => throw new HubError("Windows 未能安装或确认本次连接的证书，请核对房间证书和授权结果。"),
+                    "hostsConflict" => throw new HubError("Hosts 中已有冲突的 RF4 地址。请先用原登录器还原连接设置，再重试。"),
+                    "hostsFailed" => throw new HubError("无法更新或确认 Hosts 映射，请检查 Windows 授权和文件写入权限。"),
+                    "dllFailed" => throw new HubError("GameAssembly.dll 检查失败，请在「版本与修复」中检查客户端。"),
+                    "modsFailed" => throw new HubError("客户端模组部署失败，请检查模组文件和游戏目录的写入权限。"),
+                    "proxyFailed" => throw new HubError("登录代理无法启动，请检查本机 443 端口是否被其他程序占用。"),
+                    "sessionWriteFailed" => throw new HubError("无法写入游戏登录文件 Session.dat，请检查当前用户的 AppData 目录及文件权限。"),
+                    "processFailed" => throw new HubError("Windows 无法启动 rf4_x64.exe，请检查游戏文件和运行权限。"),
                     "launchFailed" => throw new HubError("启动失败，请检查游戏文件、连接设置和 Windows 授权。"),
                     _ => throw new HubError("登录组件版本不匹配，请重新解压完整的 Hub 安装包。")
                 };

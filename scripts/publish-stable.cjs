@@ -45,7 +45,7 @@ async function publish(github, repo, sha, tag, version, dir) {
   const assets = packages(dir, tag)
   const { repos } = github.rest
   const assertTag = async () => {
-    const commit = (await repos.getCommit({ ...repo, ref: 'tags/' + tag })).data
+    const commit = (await repos.getCommit({ ...repo, ref: tag })).data
     if (commit.sha !== sha) throw Error('Release tag moved')
   }
   await assertTag()

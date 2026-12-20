@@ -341,6 +341,8 @@ const tasks = labels({
   start: '准备启动',
   stop: '关闭环境',
   login: '启动游戏',
+  playerLogin: '玩家登录',
+  restoreConnection: '还原连接设置',
   favoriteUse: '正在连接收藏的服务器',
   verify: '完整检查环境',
   backup: '备份进度',
@@ -388,7 +390,9 @@ async function run(action, args = {}, after = null) {
     1000
   )
   try {
-    const result = await post(action, args)
+    const response = post(action, args)
+    if (action === 'playerLogin' || action === 'joinLan') args = {}
+    const result = await response
     await reload()
     dlg.close()
     wait.close()
@@ -405,15 +409,10 @@ async function run(action, args = {}, after = null) {
       await reload()
       draw()
     } catch {}
-    if (action === 'playerLogin') {
-      retry = () => actions.playerLogin(args.token, args.id)
-      return popup(tr('玩家登录'), note(esc(nativeText(error.message)), 'warning') +
-        hint(tr('账号和密码只保存在你的 Windows 用户保护中。')), hot(tr('重试'), 'playerLoginDialog', args.token, args.id) + cancel())
-    }
+    if (action === 'playerLogin') return errorBox(error)
     if (action === 'joinLan') {
-      actions.checkInvite = () => { actions.joinLan(); $('lanInvite').value = args.invitation; delete actions.checkInvite }
-      return popup(tr('加入朋友'),note(esc(nativeText(error.message)),'warning'),
-        cancel() + hot(tr('检查邀请'),'checkInvite'))
+      return popup(tr('加入朋友'), note(esc(nativeText(error.message)), 'warning'),
+        cancel() + hot(tr('检查邀请'), 'joinLan'))
     }
     if (action === 'firstPlay' || action === 'firstPlayPlan' ||
         (action === 'server' && after === actions.quickRetry) || (action === 'scan' && args.quick)) {
@@ -516,7 +515,7 @@ function confirmLan(preferred) {
 
 Object.assign(actions, {
   guide: id => go('prefs', id || homeWorld()?.id || '', 'help'),
-  joinLan: () => live.busy ? popup(tr('加入朋友'), hint(tr('请先关闭当前环境、游戏或登录窗口。')), cancel()) : popup(tr('加入朋友'),
+  joinLan: () => live.busy ? popup(tr('加入朋友'), hint(tr('请先关闭当前环境或游戏。')), cancel()) : popup(tr('加入朋友'),
     hint(tr('粘贴邀请即可加入。无需在本机开服或新建存档。')) +
     hint(tr('只接受可信房主的邀请。选择纯净的 Game 文件夹后，Hub 会在本界面完成登录。')) +
     input('lanInvite', tr('局域网邀请'), '', tr('粘贴朋友发来的完整邀请')).replace('maxlength="80"','maxlength="512"'),
@@ -529,7 +528,7 @@ Object.assign(actions, {
       const path = await pick('game')
       if (!path) return
       dlg.close()
-      return run('joinLan', { invitation, path }, () => toast(tr('正在连接朋友的房间')))
+      return run('joinLan', { invitation, path }, state => playerResult(state))
     }
     if (parts.length !== 6) return join()
     ask(tr('加入朋友'), group(line(tr('玩家账号'), esc(parts[2])) + line(tr('游戏版本'), esc(parts[5])) +
@@ -602,10 +601,9 @@ const pick = kind => post('pick', { kind })
 dlg.addEventListener('close', () => {
   if (dlg.open) return
   delete actions.copyRoom
-  delete actions.checkInvite
   delete actions.accept
   delete actions.askBack
-  for (const input of dlg.querySelectorAll('#lanInvite, #roomPassword, #guestPassword, #favoritePassword, #favoriteInvite')) input.value = ''
+  for (const input of dlg.querySelectorAll('#playerPassword, #lanInvite, #roomPassword, #guestPassword, #favoritePassword, #favoriteInvite')) input.value = ''
 })
 wait.addEventListener('cancel', e => {
   e.preventDefault()
@@ -775,7 +773,7 @@ Object.assign(actions, {
     const path = await pick('game')
     if (!path) return
     dlg.close()
-    return run('favoriteUse', {favoriteId, path}, () => toast(tr('正在连接朋友的房间')))
+    return run('favoriteUse', {favoriteId, path}, state => playerResult(state))
   },
   forgetLogin: favoriteId => {
     const id = $('favoritePassword').dataset.world

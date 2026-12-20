@@ -151,7 +151,12 @@
           model.controls.solo = { status:'idle', primary:'start' }
           return solo
         }
-        if (action === 'start' && args.id === 'solo') return { status:'joining' }
+        if (action === 'start' && args.id === 'solo') return {worldId:'solo', signIn:{token:'first', account:'', canRemember:true}}
+        if (action === 'playerLogin') {
+          expect(!('id' in args) && args.account === 'alice' && args.password === 'fixture' && !args.remember, 'Only player fields go to the bridge')
+          return args.token === 'first' ? {worldId:'solo', signIn:{token:'again', account:'alice', reason:'denied', canRemember:true}} : {worldId:'solo', status:'game'}
+        }
+        if (action === 'joinLan' || action === 'favoriteUse') return {signIn:{token:'guest', server:'192.168.1.2:443', canRemember:false}}
         throw Error('Unexpected quick start command ' + action)
       }
       await actions.quickPick()
@@ -161,6 +166,23 @@
       await Promise.all([actions.quickStart(),actions.quickStart()])
       expect(calls.join(',') === 'pick,scan,firstPlayPlan,firstPlay,start' && db.worlds.length === 1 &&
         db.worlds[0].name === '我的单机' && !job, 'Two actions prepare and start exactly one local game')
+      expect(dlg.open && $('playerPassword').type === 'password' && !$('rememberPlayer').checked, 'Hub owns login and remembering is opt-in')
+      $('playerAccount').value = 'alice'
+      $('playerPassword').value = 'fixture'
+      dlg.querySelector('[data-action=playerLogin]').click()
+      for (let i=0; i<100 && job; ++i) await new Promise(resolve => setTimeout(resolve, 10))
+      expect(dlg.open && !$('playerPassword').value && dlg.querySelector('[data-action=playerLogin]').dataset.value === 'again', 'Rejected login clears password and rotates token')
+      $('playerPassword').value = 'fixture'
+      await actions.playerLogin('again')
+      expect(!dlg.open && !job, 'Successful login completes in Hub')
+      actions.joinLan()
+      $('lanInvite').value = '192.168.1.2:443|fixture'
+      await actions.openGuest()
+      expect(dlg.open && $('playerPassword') && !$('rememberPlayer'), 'Guest sign-in stays in Hub')
+      dlg.close()
+      await actions.useFavorite('test')
+      expect(dlg.open && $('playerPassword') && !$('rememberPlayer'), 'Favorite uses guest sign-in')
+      dlg.close()
     } finally {
       model = beforeQuick.model
       db = beforeQuick.db

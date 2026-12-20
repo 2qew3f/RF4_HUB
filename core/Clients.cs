@@ -140,19 +140,52 @@ public sealed partial class Vault
         return new(token, Disk.Child(scan.Directory, "_official_backup/Hub-Extras-" + token), items);
     }
 
-    internal ScanResult MoveExtras(ScanResult scan, Work work)
+    internal ScanResult MoveExtras(ScanResult scan, Work work, Action<string, ExtraBackupPlan, Work>? elevate = null)
     {
         var plan = scan.ExtraBackup ?? throw new HubError("请重新检查目录。");
         var root = Disk.Input(scan.Directory);
-        EnsurePathIdle(root);
-        if (scan.RootServer is { Length: > 0 } server) EnsurePathIdle(server);
         var current = Scan(root, false, scan.Depot, work, scan.RootServer);
         Require(!scan.WithBackup && scan.Build == current.Build && scan.Reference == current.Reference &&
             scan.Extras.SequenceEqual(current.Extras) && PlanExtraBackup(current) is { } fresh &&
             fresh.Items.SequenceEqual(plan.Items), "目录内容已变化，请重新检查后再试。");
+        CloseExtraGame(root, work);
+        EnsurePathIdle(root);
+        if (scan.RootServer is { Length: > 0 } server) EnsurePathIdle(server);
         var backup = Disk.Child(root, "_official_backup/Hub-Extras-" + plan.Token);
         Disk.NoLinks(backup);
         Require(backup == plan.Destination && !Path.Exists(backup), "备份目录已存在，请重新检查目录。");
+        ScanResult? result = null;
+        bool finishing = false;
+        try
+        {
+            MoveExtraFiles(root, plan, backup, work, () =>
+            {
+                finishing = true;
+                result = Scan(root, false, scan.Depot, work, scan.RootServer);
+                work.Token.ThrowIfCancellationRequested();
+                Commit("移动客户端附加项", plan.Destination);
+            });
+        }
+        catch (Exception e) when (!finishing && Denied(e) && elevate != null)
+        {
+            work.Token.ThrowIfCancellationRequested();
+            var retry = Scan(root, false, scan.Depot, work, scan.RootServer);
+            Require(retry.Build == scan.Build && retry.Reference == scan.Reference &&
+                retry.Extras.SequenceEqual(scan.Extras) && PlanExtraBackup(retry) is { } next &&
+                next.Items.SequenceEqual(plan.Items), "目录内容已变化，请重新检查后再试。");
+            Require(!Path.Exists(plan.Destination), "备份位置已有内容，请重新检查目录。");
+            elevate(root, plan, work);
+            // The helper has committed. Always refresh the UI even if cancellation raced with UAC.
+            Require(plan.Items.All(rel => !Path.Exists(Disk.Child(root, rel)) &&
+                Path.Exists(Disk.Child(plan.Destination, rel))), "请检查本次备份目录：" + plan.Destination);
+            result = Scan(root, false, scan.Depot, new Work(), scan.RootServer);
+            Commit("移动客户端附加项", plan.Destination);
+        }
+        return result!;
+    }
+
+    private static void MoveExtraFiles(string root, ExtraBackupPlan plan, string backup, Work work, Action? finish)
+    {
         var moves = plan.Items.Select(rel => (Rel: rel, Source: Disk.Child(root, rel), Target: Disk.Child(backup, rel))).ToArray();
         foreach (var move in moves)
         {
@@ -165,21 +198,39 @@ public sealed partial class Vault
         }
 
         int done = 0;
+        var created = new List<string>();
         try
         {
+            // Prepare every parent before moving the first item, including the metadata subfolders.
+            foreach (var parent in moves.Select(m => GetDirectoryName(m.Target)!).Distinct(CI))
+            {
+                var path = parent;
+                var parents = new Stack<string>();
+                while (CI.Equals(path, backup) || Disk.Inside(backup, path))
+                {
+                    if (Directory.Exists(path)) break;
+                    parents.Push(path);
+                    path = GetDirectoryName(path)!;
+                }
+                while (parents.TryPop(out var next))
+                {
+                    Disk.NoLinks(next);
+                    Require(!Path.Exists(next), "备份位置已变化，请重新检查。");
+                    Directory.CreateDirectory(next);
+                    created.Add(next);
+                }
+            }
             foreach (var move in moves)
             {
                 work.Token.ThrowIfCancellationRequested();
                 Disk.NoLinks(move.Source);
                 Disk.NoLinks(move.Target);
-                MoveItem(move.Source, move.Target);
+                MoveExtra(move.Source, move.Target, work, true);
                 done++;
                 work.Report("移动客户端附加项", item: move.Rel);
             }
-            var result = Scan(root, false, scan.Depot, work, scan.RootServer);
             work.Token.ThrowIfCancellationRequested();
-            Commit("移动客户端附加项", backup);
-            return result;
+            finish?.Invoke();
         }
         catch
         {
@@ -191,14 +242,21 @@ public sealed partial class Vault
                 {
                     Disk.NoLinks(move.Target);
                     Disk.NoLinks(move.Source);
-                    MoveItem(move.Target, move.Source);
+                    MoveExtra(move.Target, move.Source, new Work(), false);
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException or HubError) { partial = true; }
             }
             if (partial) throw new HubError("部分附加项未能还原，请检查备份目录：" + backup);
+            // Empty folders only. Never delete content created concurrently or a pre-existing backup.
+            foreach (var path in created.AsEnumerable().Reverse())
+            {
+                try { Disk.NoLinks(path); Directory.Delete(path, false); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or HubError) { }
+            }
             throw;
         }
     }
+
     private ServerInspection InspectServer(string server, Work work)
     {
         Require(Directory.Exists(server) && !Disk.Inside(Root, server) && !Disk.Inside(server, Root) && !CI.Equals(server, Root),

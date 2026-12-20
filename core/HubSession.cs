@@ -2,7 +2,8 @@ namespace Rf4Hub;
 
 // All previews and scan handles belong to one library session. The host supplies
 // the system picker capability, never a generic filesystem command.
-public sealed class HubSession(Vault vault, Func<string, string> Chosen, string? version, bool portable, string beside)
+public sealed class HubSession(Vault vault, Func<string, string> Chosen, string? version, bool portable, string beside,
+    Action<string, ExtraBackupPlan, Work>? elevateBackup = null)
 {
     private ScanResult? lastScan;
     private ScanResult Remember(ScanResult result) =>
@@ -108,7 +109,7 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
                     throw new HubError("选择已变化，请重新预览。");
                 var confirmed = lastScan;
                 lastScan = null;
-                return lastScan = vault.MoveExtras(confirmed, work);
+                return lastScan = vault.MoveExtras(confirmed, work, elevateBackup);
             case "firstPlayPlan":
                 firstPlay = null;
                 return firstPlay = vault.ReviewFirstPlay(id, lastScan, work.LocalOnly());

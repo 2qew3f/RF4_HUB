@@ -40,7 +40,7 @@ try {
     if ($LASTEXITCODE) { throw 'Compatibility package failed.' }
 
     # Build archives from a new directory, never from a local installation.
-    foreach ($item in @('RF4Hub.exe','web','catalog','docs')) {
+    foreach ($item in @('RF4Hub.exe','WebView2Loader.dll','web','catalog','docs')) {
         Copy-Item -LiteralPath (Join-Path $output $item) -Destination $clean -Recurse
     }
     Copy-Item -LiteralPath $compatibility -Destination (Join-Path $clean 'compatibility') -Recurse
@@ -74,14 +74,28 @@ try {
 
     foreach ($file in Get-ChildItem -LiteralPath $clean -File -Recurse -Force) {
         $item = [IO.Path]::GetRelativePath($clean, $file.FullName).Replace('\','/')
-        if ($item -notmatch '^(LICENSE|RF4Hub\.exe|README\.md|web/[a-z0-9/_-]+\.(?:svg|webp|js|html|css)|catalog/[a-z0-9/_.-]+\.json|catalog/themes/[a-z0-9-]+\.rf4theme|docs/(?:unified-entry|migration-from-ofcl)\.md|notices/[\w.-]+\.(?:txt|md)|compatibility/(?:bin/(?:launcher|join|join-config-key)\.exe|docs/(?:README|join-exe|release|packaging|architecture|upgrade)\.md|README\.md|LICENSE|rf4hub-compatibility\.json|快速开始\.txt|发布说明\.md))$') {
+        if ($item -notmatch '^(LICENSE|RF4Hub\.exe|WebView2Loader\.dll|README\.md|web/[a-z0-9/_-]+\.(?:svg|webp|js|html|css)|catalog/[a-z0-9/_.-]+\.json|catalog/themes/[a-z0-9-]+\.rf4theme|docs/(?:unified-entry|migration-from-ofcl)\.md|notices/[\w.-]+\.(?:txt|md)|compatibility/(?:bin/(?:launcher|join|join-config-key)\.exe|docs/(?:README|join-exe|release|packaging|architecture|upgrade)\.md|README\.md|LICENSE|rf4hub-compatibility\.json|快速开始\.txt|发布说明\.md))$') {
             throw "Unexpected package file: $item"
         }
     }
     if ($SelfTest) {
         $test = Join-Path $stage 'test-workspace'
-        $job = Start-Process -FilePath (Join-Path $clean 'RF4Hub.exe') -ArgumentList @('--check-startup','--workspace',('"'+$test+'"')) -WindowStyle Hidden -PassThru
-        if (-not $job.WaitForExit(45000) -or $job.ExitCode) { throw 'Release startup check failed.' }
+        # Exercise the fallback without writing a profile into the ZIP staging directory.
+        $probe = Join-Path $stage 'startup-probe'
+        Copy-Item -LiteralPath $clean -Destination $probe -Recurse
+        $info = [Diagnostics.ProcessStartInfo]::new((Join-Path $probe 'RF4Hub.exe'))
+        $info.UseShellExecute = $false
+        $info.WindowStyle = 'Hidden'
+        $info.WorkingDirectory = $probe
+        foreach ($arg in @('--check-startup','--workspace',$test)) { $info.ArgumentList.Add($arg) }
+        foreach ($key in @('TMP','TEMP','DOTNET_BUNDLE_EXTRACT_BASE_DIR')) {
+            $info.Environment[$key] = Join-Path $probe 'LICENSE'
+        }
+        $job = [Diagnostics.Process]::Start($info)
+        try {
+            if (-not $job.WaitForExit(45000)) { $job.Kill($true); throw 'Release startup check timed out.' }
+            if ($job.ExitCode) { throw "Release startup check failed ($($job.ExitCode)). See $test/reports." }
+        } finally { $job.Dispose() }
         $report = Get-Content (Join-Path $test 'reports/startup.json') -Raw
         if (($report | ConvertFrom-Json).bundledSamples -ne 4) { throw 'Missing OFCM sample in published app' }
         if (($report | ConvertFrom-Json).bundledThemes -ne 10) { throw 'Missing free theme in published app' }
@@ -94,7 +108,7 @@ try {
     [IO.Compression.ZipFile]::CreateFromDirectory($clean, $newZip, [IO.Compression.CompressionLevel]::Fastest, $true)
     $archive = [IO.Compression.ZipFile]::OpenRead($newZip)
     try {
-        foreach ($entry in @('RF4Hub.exe', 'compatibility/bin/launcher.exe', 'compatibility/bin/join.exe', 'compatibility/bin/join-config-key.exe')) {
+        foreach ($entry in @('RF4Hub.exe', 'WebView2Loader.dll', 'compatibility/bin/launcher.exe', 'compatibility/bin/join.exe', 'compatibility/bin/join-config-key.exe')) {
             if (!$archive.GetEntry("RF4-Hub/$entry")) {
                 throw "Missing package file: $entry. Check build logs and security software quarantine history."
             }

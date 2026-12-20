@@ -2,6 +2,8 @@
 
 [导入逻辑](../../core/Clients.cs)先识别版本，再核对[关键文件](../../catalog/clients/README.md)和完整清单。界面中的「纯净版」指该端关闭 MOD 增强。
 
+扫描发现客户端附加项时，界面会列出具体路径。玩家可以保留原游戏目录并另选纯净 `Game` 文件夹，也可以在退出游戏和本地服务后确认移动操作。Hub 只会把 `BepInEx`、`doorstop_config.ini`、`winhttp.dll`、`Mods/OFCM` 和 `rf4_x64_Data/il2cpp_data/Metadata/global-metadata.dat` 移到原目录的 `_official_backup`，移动前检查目标不存在，失败时回滚已经移动的项目。完成后应重新核对原始游戏文件，并保留备份目录。
+
 1. **识别来源**：Steam 目录和独立版目录都可以选择。如果游戏版本与锁定的 `package.conf` 摘要匹配，优先按[本地游玩清单](../../integrations/Standalone.cs)准备文件。
 2. **核对内容**：逐个比较关键项的大小和 SHA-256，再按完整清单校验游戏文件。旧 Steam 构建另有 [Depot 清单检查](../../integrations/SteamDepot.cs)。关键项匹配本身不能证明整个安装目录未被修改。
 3. **决定用途**：只有符合本地游玩清单的记录才能直接创建可启动环境。存在额外加载器、缺失或差异时，查看检测结果，换用干净目录。登记外部目录与导入可用文件是两步操作。

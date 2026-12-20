@@ -5,6 +5,9 @@ public sealed partial class Vault
 {
     private static readonly string[] LoaderTraces = ["BepInEx","doorstop_config.ini","winhttp.dll","Mods/OFCM",
         "rf4_ext.dll","version.dll","rf4_x64_Data/il2cpp_data/Metadata/global-metadata.dat"];
+    // Only these user-installed components are moved by the explicit backup action.
+    private static readonly string[] MovableExtras = ["BepInEx", "doorstop_config.ini", "winhttp.dll", "Mods/OFCM",
+        "rf4_x64_Data/il2cpp_data/Metadata/global-metadata.dat"];
     private static string ReferenceRoot => Combine(Catalog, "clients", "steam-win64");
     private static IEnumerable<ClientReference> References() => Directory.EnumerateFiles(ReferenceRoot, "*-*.json")
         .Where(f => GetFileName(f) != "depot-lock.json").Select(f => Disk.Read<ClientReference>(f))
@@ -116,6 +119,55 @@ public sealed partial class Vault
             depot.Length > 0 ? "depot" : reference.Review == "reviewed" ? "reviewed" : "candidate";
         return new(root, reference.Platform, reference.BuildId, reference.Review, version, verdict, checks, extras, depot, backup,
             depot == "" ? 0 : proof!.Bytes, depot == "" ? 0 : proof!.FileCount, server, service);
+    }
+    public ScanResult MoveExtras(ScanResult scan, Work work)
+    {
+        Require(!scan.WithBackup, "请先关闭“使用备份目录”，再移动当前目录中的附加项。");
+        var root = Disk.Canonical(scan.Directory);
+        Require(Directory.Exists(root) && !Disk.Inside(Root, root) && !Disk.Inside(root, Root) && !CI.Equals(root, Root),
+            "请选择资料库外的游戏根目录。");
+        Disk.NoLinks(root);
+
+        var entries = MovableExtras
+            .Select(rel => (Rel: rel, Source: Disk.Child(root, rel)))
+            .Where(x => Path.Exists(x.Source))
+            .ToArray();
+        Require(entries.Length > 0, "未找到可移动的附加项，请重新检查目录。");
+        Require(entries.All(x => scan.Extras.Contains(x.Rel, CI)), "目录内容已变化，请重新检查后再试。");
+
+        var backup = Disk.Child(root, "_official_backup");
+        Disk.NoLinks(backup);
+        var moves = entries.Select(x => (x.Rel, x.Source, Target: Disk.Child(backup, x.Rel))).ToArray();
+        foreach (var move in moves)
+        {
+            Disk.NoLinks(move.Source);
+            Require(!Path.Exists(move.Target), "备份目录中已有同名附加项，请先处理后再试：" + move.Rel);
+            Disk.NoLinks(move.Target);
+        }
+
+        Directory.CreateDirectory(backup);
+        var completed = new List<(string Source, string Target)>();
+        try
+        {
+            foreach (var move in moves)
+            {
+                MoveItem(move.Source, move.Target);
+                completed.Add((move.Source, move.Target));
+                work.Report("移动客户端附加项", completed.Count, moves.Length, move.Rel);
+            }
+        }
+        catch
+        {
+            foreach (var move in completed.AsEnumerable().Reverse())
+            {
+                if (!Path.Exists(move.Target))
+                    continue;
+                MoveItem(move.Target, move.Source);
+            }
+            throw;
+        }
+        Commit("移动客户端附加项到备份", string.Join("、", moves.Select(x => x.Rel)));
+        return Scan(root, false, scan.Depot, work, scan.RootServer);
     }
     private ServerInspection InspectServer(string server, Work work)
     {

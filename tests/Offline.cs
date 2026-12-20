@@ -517,11 +517,41 @@ internal sealed partial class Offline
         Fails(() => Read(), "damaged OFCM inventory cannot fall back to loose import");
     }
 
+    private void CheckMoveExtras()
+    {
+        using var v = new Vault(Combine(temp, "move-extras-library"));
+        var game = Combine(temp, "move-extras-game");
+        var extras = new[] { "BepInEx", "doorstop_config.ini", "winhttp.dll", "Mods/OFCM",
+            "rf4_x64_Data/il2cpp_data/Metadata/global-metadata.dat" };
+        foreach (var rel in extras)
+            Put(game, rel, "fixture");
+        Put(game, "ordinary.txt", "leave me");
+        var scan = new ScanResult(game, "steam-win64", "build", "review", "4.0.25034", "extra", [],
+            [..extras], "", false, 0, 0);
+        var moved = v.MoveExtras(scan, new());
+        var backup = Combine(game, "_official_backup");
+        Expect(extras.All(rel => !Path.Exists(Disk.Child(game, rel)) && Path.Exists(Disk.Child(backup, rel))),
+            "moves all approved client extras into the official backup");
+        Expect(File.Exists(Combine(game, "ordinary.txt")) && moved.Extras.Count == 0,
+            "moving extras leaves unrelated files and a clean rescan");
+
+        var conflict = Combine(temp, "move-extras-conflict");
+        Put(conflict, "BepInEx/plugin.dll", "fixture");
+        Put(conflict, "doorstop_config.ini", "fixture");
+        Put(conflict, "_official_backup/BepInEx/old.dll", "existing");
+        var blocked = new ScanResult(conflict, "steam-win64", "build", "review", "4.0.25034", "extra", [],
+            ["BepInEx", "doorstop_config.ini"], "", false, 0, 0);
+        Fails(() => v.MoveExtras(blocked, new()), "backup conflict blocks every move before changing the source");
+        Expect(Directory.Exists(Combine(conflict, "BepInEx")) && File.Exists(Combine(conflict, "doorstop_config.ini")),
+            "backup conflict leaves the source untouched");
+    }
+
     public void Run()
     {
         CheckCompatibility();
         CheckInteropBundle();
         CheckPrebuilt();
+        CheckMoveExtras();
         var supervisorRoot = Combine(temp, "supervisor");
         var oldLauncher = Combine(supervisorRoot, "server", "bin", "launcher.exe");
         Directory.CreateDirectory(GetDirectoryName(oldLauncher)!);

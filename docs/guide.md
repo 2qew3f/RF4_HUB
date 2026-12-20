@@ -8,6 +8,8 @@
 - **便携包** 优先选 `RF4-Hub-Desktop-v…-win-x64.zip`，旧版发布页可选 `RF4-Hub-v…-win-x64.zip`。适合已经有服务或只想加入朋友的玩家。更新 Hub 时选这个包及同名 `.sha256` 文件。
 - **RF4SS 纯净整合包** `RF4SS-Hub-…-win-x64.zip` 适合不使用 MOD 的单机、开服和联机。解压后直接运行包内的 `RF4-Hub/RF4Hub.exe`，Hub 会自动识别随包服务端，不需要先刷新发布页或手工导入 ZIP。
 - **RF4SS Mod 整合包** `RF4SS-Hub-Mod-…-win-x64.zip` 适合需要 OFCM MOD 的玩家和服主。包内预置客户端运行库、`4.0.25034` interop 和服务端资源，首次启动仍需选择本机游戏目录。
+
+如果检查游戏目录时发现 `BepInEx`、`doorstop_config.ini`、`winhttp.dll`、`Mods/OFCM` 或 `rf4_x64_Data/il2cpp_data/Metadata/global-metadata.dat`，请保留原目录并优先另选纯净的 `Game` 文件夹。也可以先退出游戏和本地服务，在检查结果页确认「将附加项移入备份」，Hub 会把这些附加项移动到原目录的 `_official_backup`，然后重新核对原始文件。移动后请保留原目录和备份目录，不要手工删除备份内容。
 - **可选离线资源包** `RF4-Hub-Resources-v0.1.13.zip` 适配 RF4 4.0.25034。在「资料库 → 本地服务」中选择「导入服务或离线资源 ZIP」，或者直接放入 `RF4Hub.exe` 旁的 `components` 文件夹。无需解压或改名。首次导入会在本机生成服务证书和邀请密钥。不要分享已运行的目录、资料库或密钥。
 
 三个包都不含 RF4 游戏客户端。完整包不含所有社区 MOD，缺少的扩展仍需另行准备。断网前请确认 WebView2 可用。

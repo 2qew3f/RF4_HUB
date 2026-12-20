@@ -100,6 +100,9 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
                 var folder = optional("path") ?? "";
                 if (Flag("quick")) folder = Vault.GameFolder(folder);
                 return lastScan = vault.Scan(folder, Flag("backup"), optional("manifest"), work, optional("server"));
+            case "moveExtras":
+                firstPlay = null;
+                return lastScan = vault.MoveExtras(lastScan ?? throw new HubError("请先检查目录。"), work);
             case "firstPlayPlan":
                 firstPlay = null;
                 return firstPlay = vault.ReviewFirstPlay(id, lastScan, work.LocalOnly());

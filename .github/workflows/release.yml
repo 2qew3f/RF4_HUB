@@ -8,14 +8,14 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: hub-release-${{ github.event.release.tag_name || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
-  release:
+  build:
     if: >-
       github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'release' && !github.event.release.prerelease && startsWith(github.event.release.tag_name, 'v'))
@@ -39,34 +39,67 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
-      - name: Run release checks
-        run: .\scripts\check.ps1
-      - name: Build stable desktop package
-        run: .\scripts\build.ps1 -SelfTest -Channel stable
-      - name: Build stable theme kit
-        run: .\scripts\package-theme-kit.ps1
-      - name: Validate stable asset set
+      - name: Check release identity before building
+        id: identity
+        env:
+          TAG: ${{ github.event.release.tag_name || github.ref_name }}
         run: |
           $version = ([xml](Get-Content Directory.Build.props -Raw)).Project.PropertyGroup.Version
-          $names = @("RF4-Hub-v$version-win-x64.zip", "RF4-Hub-Theme-Kit-v$version.zip")
-          foreach ($name in $names) {
-            $file = Join-Path dist $name
-            $sum = "$file.sha256"
-            if (!(Test-Path $file) -or !(Test-Path $sum)) { throw "Missing release asset $name" }
-            $line = (Get-Content $sum -Raw).Trim()
-            if ($line -ne ((Get-FileHash $file -Algorithm SHA256).Hash.ToLower() + "  $name")) { throw "Checksum mismatch $name" }
+          if ($version -cnotmatch '^\d+\.\d+\.\d+$') { throw 'Invalid build version' }
+          if ($env:GITHUB_EVENT_NAME -ne 'workflow_dispatch' -and $env:TAG -cne "v$version") {
+            throw 'Release tag must match Directory.Build.props'
           }
-      - name: Publish stable release from tag
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Test publication and native helpers
         run: |
-          $version = ([xml](Get-Content Directory.Build.props -Raw)).Project.PropertyGroup.Version
-          gh release create "${{ github.ref_name }}" "dist/RF4-Hub-v$version-win-x64.zip" "dist/RF4-Hub-v$version-win-x64.zip.sha256" "dist/RF4-Hub-Theme-Kit-v$version.zip" "dist/RF4-Hub-Theme-Kit-v$version.zip.sha256" --title "RF4 Hub $version" --notes "RF4 Hub 正式版，包含桌面入口、统一服务端登录组件和主题开发包。"
-      - name: Upload stable assets to existing release
-        if: github.event_name == 'release'
-        env:
-          GH_TOKEN: ${{ github.token }}
+          node --test tests/Preview.cjs tests/Stable.cjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go -C compatibility test ./...
+      - name: Check desktop and build both stable layouts
         run: |
-          $version = ([xml](Get-Content Directory.Build.props -Raw)).Project.PropertyGroup.Version
-          gh release upload "${{ github.event.release.tag_name }}" "dist/RF4-Hub-v$version-win-x64.zip" "dist/RF4-Hub-v$version-win-x64.zip.sha256" "dist/RF4-Hub-Theme-Kit-v$version.zip" "dist/RF4-Hub-Theme-Kit-v$version.zip.sha256" --clobber
+          ./scripts/build-stable.ps1
+          ./scripts/package-theme-kit.ps1
+      - name: Stage the verified pair and theme kit
+        env:
+          VERSION: ${{ steps.identity.outputs.version }}
+        run: |
+          $dir = "dist/stable/$env:VERSION-$($env:GITHUB_SHA.Substring(0,12))"
+          Copy-Item -LiteralPath $dir -Destination stable-assets -Recurse
+          Copy-Item "dist/RF4-Hub-Theme-Kit-v$env:VERSION.zip*" -Destination stable-assets
+          node -e "require('./scripts/publish-stable.cjs').packages('stable-assets', 'v' + process.env.VERSION)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: hub-stable-${{ github.sha }}
+          path: stable-assets/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+    outputs:
+      version: ${{ steps.identity.outputs.version }}
+
+  publish:
+    if: github.event_name != 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: hub-stable-${{ github.sha }}
+          path: packages
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        env:
+          TAG: ${{ github.event.release.tag_name || github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+        with:
+          script: |
+            const { publish } = require('./scripts/publish-stable.cjs')
+            const { TAG, VERSION } = process.env
+            await publish(github, context.repo, context.sha, TAG, VERSION, 'packages')

@@ -59,7 +59,8 @@ public sealed partial class Vault
             Require(tags.Contains(requested), "找不到匹配的增强版本，请重新选择。");
             return requested;
         }
-        return tags.OrderBy(tag => FindStock(r, tag) == null)
+        return tags.OrderByDescending(tag => r.Release?.Tag == BundleRevision?.Release?.Tag && tag == BundleServer?.Tag)
+            .ThenBy(tag => FindStock(r, tag) == null)
             .ThenBy(tag => PreviewTag(tag))
             .ThenBy(tag => tag != r.Stock)
             .ThenByDescending(tag => Version.TryParse(tag[1..], out var v) ? v : null)

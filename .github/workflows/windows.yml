@@ -47,8 +47,8 @@ jobs:
         run: python tests/OfflinePackaging.py
       - name: Check themes
         run: node tests/FreeThemes.cjs
-      - name: Test preview publishing
-        run: node --test tests/Preview.cjs
+      - name: Test preview and stable publishing
+        run: node --test tests/Preview.cjs tests/Stable.cjs
       - name: Validate desktop package
         shell: pwsh
         run: ./scripts/build.ps1 -SkipChecks

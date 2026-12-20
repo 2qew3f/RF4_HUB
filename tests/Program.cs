@@ -2,6 +2,12 @@ using Rf4Hub;
 using static System.IO.Path;
 using static Rf4Hub.Guard;
 
+if (args is ["integrated-check", var isolatedRoot, var appFolder, var flavor])
+{
+    await Offline.CheckIntegrated(isolatedRoot, appFolder, flavor);
+    return;
+}
+
 if (args is ["distribution-check", var scratchRoot, var assets, var stockZip, .. var optional])
 {
     await Offline.CheckDistribution(scratchRoot, assets, stockZip,

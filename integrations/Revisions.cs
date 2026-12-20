@@ -101,16 +101,17 @@ public sealed partial class Vault
     }
     public IEnumerable<BuildRevision> Builds() => (State.OfcmChecked == null ? new[] { PreviewBaseline } : Array.Empty<BuildRevision>())
         .Concat(State.Revisions.Where(Supported).Select(RepairBaseline)).Append(Fallback)
-        .OrderBy(r => r.Release switch { {Archived:true} => 3, {Preview:false} => 0, {Preview:true} => 1, _ => 2 })
+        .OrderByDescending(r => BundleRevision != null && r.Release?.Tag == BundleRevision.Release!.Tag)
+        .ThenBy(r => r.Release switch { {Archived:true} => 3, {Preview:false} => 0, {Preview:true} => 1, _ => 2 })
         .ThenByDescending(r=>r.Release is {Preview:false} ? Version.TryParse(r.Release.Tag[1..],out var v) ? v : null : null)
         .ThenByDescending(r=>r.Release!=null ? r.Date : "", StringComparer.Ordinal)
         .DistinctBy(r => r.Commit);
     // Before the first lookup the old bundled preview is useful only for existing
     // libraries. Also refresh pre-contract caches created by older Hub versions.
-    internal bool NeedsCatalog => State.OfcmChecked == null ||
+    internal bool NeedsCatalog => BundleRevision == null && (State.OfcmChecked == null ||
         State.Revisions.Any(r => r.Release is { Server:not null, Archived:false } && r.Host == null) ||
         (!Builds().Any(r => r.Release is { Preview:false } || r.Release is { Archived:false, Server:not null }) &&
-            State.Revisions.Any(r => r.Release is { Preview:true, Archived:false }));
+            State.Revisions.Any(r => r.Release is { Preview:true, Archived:false })));
     internal Package? Built(string kind, BuildRevision r, string? tag = null) => State.Packages.Find(p => p.Kind == kind &&
         p.GameVersion == r.Game && p.Source == r.Commit && p.Version == (kind == "framework" ? r.Api : r.ServerVersion) &&
         (r.Release?.Server == null || (kind == "framework" ? p.ClientArchive == r.Release.Client.Sha256 :
@@ -156,7 +157,8 @@ public sealed partial class Vault
             }
             else
             {
-                if (c.GetProperty("draft").GetBoolean()) continue;
+                if (c.GetProperty("draft").GetBoolean() ||
+                    c.GetProperty("tag_name").GetString()?.StartsWith("interop-", StringComparison.Ordinal) == true) continue;
                 release = OfcmRelease.Parse(c, out sha);
                 bool contract = c.GetProperty("assets").EnumerateArray().Any(a =>
                     a.GetProperty("name").GetString() is {} name && (CI.Equals(name, OfcmRelease.Contract) ||
@@ -248,7 +250,7 @@ public sealed partial class Vault
             if (State.OfcmChecked == null && !keep.Any(r=>r.Commit==PreviewBaseline.Commit && r.Release!=null))
                 keep.Insert(0, PreviewBaseline);
             if (doc.RootElement.GetArrayLength()<8 || found.Any(x=>x.Release?.Preview==true))
-                keep=keep.Select(r=>r.Release is {Preview:true} preview ?
+                keep=keep.Select(r=>r.Release is {Preview:true} preview && preview.Tag != BundleRevision?.Release?.Tag ?
                     r with {Release=preview with {Archived=true}} : r).ToList();
             State.OfcmChecked = Now();
         }

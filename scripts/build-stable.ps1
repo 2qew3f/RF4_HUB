@@ -1,5 +1,5 @@
 #Requires -Version 7.2
-# Local release rehearsal only. No tags, uploads or changes to installed copies.
+# Build verified release artifacts only. No tags, uploads or changes to installed copies.
 [CmdletBinding()]
 param([switch]$SkipChecks)
 $ErrorActionPreference = 'Stop'

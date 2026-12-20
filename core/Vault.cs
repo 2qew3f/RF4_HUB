@@ -15,8 +15,9 @@ public sealed partial class Vault : IDisposable
         get; private set;
     }
     public static string Catalog => Combine(AppContext.BaseDirectory, "catalog");
-    public Vault(string root, bool existingOnly = false)
+    public Vault(string root, bool existingOnly = false, string? distributionRoot = null)
     {
+        if (distributionRoot != null) BundleFolder = Combine(Disk.Input(distributionRoot), "components");
         Root = Disk.Canonical(root);
         Require(!Root.StartsWith(@"\\") && GetPathRoot(Root) != Root, "请选择本机磁盘上的独立资料目录。");
         Disk.NoLinks(Root);
@@ -58,11 +59,11 @@ public sealed partial class Vault : IDisposable
                 State.Community.AddRange(Disk.Read<List<CommunityMod>>(bundled).Where(m => ValidRepo(m.Repo)));
             if (State.Releases.Count == 0)
                 State.Releases.AddRange(Disk.Read<List<ServerRelease>>(Combine(Catalog, "servers", "stable.json")));
-            RegisterBundledDistribution();
             IncludePortrait();
             Require(!State.Bases.Any(b => b.Linked) || (State.Schema == 3 && !State.Packing),
                 "链接资源的资料库版本异常。");
             Recover();
+            RegisterBundledDistribution();
             if (State.ResourceWorld is { } active && State.Base(State.World(active).Setup.BaseId) is { Linked: true } linked)
             {
                 if (Runtime().WorldId == active) AttachLinks(State.World(active), linked, new());

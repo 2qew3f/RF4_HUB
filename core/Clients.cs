@@ -100,7 +100,7 @@ public sealed partial class Vault
             var status = checks.Exists(c => c.State == "unreadable") ? "incomplete" :
                 checks.Exists(c => c.State != "match") ? "different" : extras.Count > 0 ? "extra" : "package";
             var entries = status == "package" ? Standalone.Read(root, reference) : [];
-            var (linkable, reason) = LinkOffer(root, entries);
+            var (linkable, reason) = LinkOffer(root, entries, work);
             return new(root, platform, reference.BuildId, reference.Review, version, status, checks, extras, "", false,
                 entries.Sum(x => x.Size), entries.Count, server, service, linkable, reason, steam);
         }

@@ -953,6 +953,17 @@ internal sealed partial class Offline
         var data = new byte[1048576];
         var sha = Convert.ToHexStringLower(System.Security.Cryptography.SHA1.HashData(data));
         File.WriteAllBytes(original,data);
+        var offer = v.LinkOffer(source, [new(rel,data.Length,sha)], new());
+        Expect(offer.Bytes == data.Length && offer.Reason == "" &&
+            !Directory.EnumerateFileSystemEntries(Combine(v.Root,"staging")).Any(),
+            "link preflight cleans up the temporary alias");
+        var denied = Vault.LinkFailure(rel,5);
+        Expect(denied.Contains(rel) && denied.Contains("Windows 5") && denied.Contains("权限") && !denied.Contains("NTFS"),
+            "link denial identifies the resource and distinguishes permissions from volume mismatch");
+        Expect(Vault.LinkFailure(rel,32).Contains("占用") && Vault.LinkFailure(rel,17).Contains("NTFS"),
+            "link diagnostics distinguish sharing violations from different volumes");
+        Expect(SharedAssets.LinkExternal(original, original) != 0 && File.Exists(original),
+            "failed link preserves the existing destination and reports an error code");
         var record = v.ReferenceAsset(original, new(rel,data.Length,sha),new(),0,data.Length);
         var id = NewId();
         Disk.Write(Combine(v.Location("bases", id),"index.json"), new[] { record });

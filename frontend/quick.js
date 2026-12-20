@@ -55,7 +55,7 @@ function showFirstPlay(plan) {
       (localOnly ? note(tr('已启用仅使用本地资源。请导入本地包，或在设置中关闭此选项。'), 'warning') : '') +
       (scan ? storageOptions(scan) : hint(tr('已使用') + (game.linked ? tr('链接原目录') : tr('独立托管')))) +
       '<div id="quickSpace"></div>' +
-      hint(tr('将创建「我的单机」并打开登录窗口。之后可在首页继续。')),
+      hint(tr('将创建「我的单机」并在 Hub 内登录并启动游戏。之后可在首页继续。')),
     again + plain(tr('高级设置'), baseId ? 'fromBase' : 'importBase', baseId || '') + local + primary, true)
   const update = () => {
     if (scan) plan.linked = !!$('linked')?.checked

@@ -108,8 +108,8 @@ Hub 使用 Windows Forms + WebView2，本机核心使用 .NET 10。页面、插�
 [服务端](../integrations/Build.cs) 校验 ServerOverlay ZIP，检出补丁锁定的模拟器提交，预检并应用补丁，再运行完整的 Go 测试和编译。已安装组件按类型、游戏、版本和完整提交号复用。
 
 1. 先排除已有游戏及端口冲突。核对当前环境的受管程序和本地回环地址。
-2. Hub 启动服务包中的兼容服务，并传递本环境标识。等同一环境下的 gameserver 和 gateway 就绪，再打开桌面包中的 `compatibility/bin/join.exe`。Hub 在交接前绑定游戏路径和本机连接。登录窗口核对工作目录、环境标识与路径后读取环境内的 `server/bin/join.json`。重启 Hub 后使用路径、PID 和进程启动时间识别本环境的登录窗口。
-3. 用户从 Hub 首页进入登录窗口。Hub 观察进程路径和运行状态，真实游戏进程通过启动阶段后才更新最近游玩记录。关闭窗口和切图都不作为结束游戏的信号。兼容组件继续监督子进程及处理 Windows 全局设置，Hub 统一提供状态、诊断和停止入口。
+2. Hub 启动服务包中的兼容服务，并传递本环境标识。等同一环境下的 gameserver 和 gateway 就绪，再以 `--hub-session` 启动桌面包中的 `compatibility/bin/join.exe`。Hub 在交接前绑定游戏路径和本机连接。受管连接组件核对工作目录、环境标识与路径后读取环境内的 `server/bin/join.json`，通过限长的标准输入协议返回状态，不创建玩家可见窗口。
+3. 用户从 Hub 首页填写登录信息。Hub 观察受管进程和真实游戏状态，真实游戏进程通过启动阶段后才更新最近游玩记录。密码只在一次性管道中传递，连接组件退出后由 Hub 继续提供状态、诊断和停止入口。
 4. 客户端与服务端配置见 [Configuration](../integrations/Configuration.cs)。诊断按需读取最近 512 KiB 的 OFCM 日志，仅识别固定状态，不把原始日志放入分享文件。
 
 ## 版本维护规则
@@ -140,7 +140,7 @@ Hub 使用 Windows Forms + WebView2，本机核心使用 .NET 10。页面、插�
 
 ## 环境启停
 
-[Lifecycle.cs](../integrations/Lifecycle.cs) 在 Hub 兼容服务返回本环境路径和区域后，核对服务状态、进程 PID 和程序路径。针对纯净版 v0.1.13 和增强版 v0.1.13+c169a95 的已有存档，仅当本次 seed 初始化报告未登记 ofcm_schema_migrations 时，调用服务启动全部操作一次。其他初始化错误保留诊断，Hub 不改库表。关闭环境仅针对匹配目录下的游戏、登录窗口和 Hub 服务；最后等待兼容服务监督的服务退出，再归还资源。
+[Lifecycle.cs](../integrations/Lifecycle.cs) 在 Hub 兼容服务返回本环境路径和区域后，核对服务状态、进程 PID 和程序路径。针对纯净版 v0.1.13 和增强版 v0.1.13+c169a95 的已有存档，仅当本次 seed 初始化报告未登记 ofcm_schema_migrations 时，调用服务启动全部操作一次。其他初始化错误保留诊断，Hub 不改库表。关闭环境仅针对匹配目录下的游戏、连接组件和 Hub 服务；最后等待兼容服务监督的服务退出，再归还资源。
 
 ## 社区示例
 

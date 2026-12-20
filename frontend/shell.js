@@ -177,7 +177,7 @@ async function checkHub(manual) {
 actions.localResourcesOnly = async () => {
   if (checkingHub || stagingHub) return toast(tr('请先等待当前任务完成。'))
   const enabled = !db.preferences.localResourcesOnly
-  if (enabled && live.busy) return toast(tr('请先关闭当前环境、游戏或登录窗口。'))
+  if (enabled && live.busy) return toast(tr('请先关闭当前环境或游戏。'))
   if (await changeAppearance({ localResourcesOnly:enabled, checkUpdates:false, installUpdates:false })) {
     hubRelease = null
     stagedHub = ''

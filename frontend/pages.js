@@ -28,7 +28,7 @@ Object.assign(actions, {
       tr(live.lan ? '停止开服 · ' : '关闭环境 · ') + w.name,
       impact + (game
         ? note(tr('请先在游戏内保存进度。Hub 会请求游戏正常退出，等待退出确认后才会停止服务。'), 'warning')
-        : '') + hint(tr('关闭此环境的登录窗口、Hub 服务和本地资源，释放共享资源。Hub 将保持打开。')),
+        : '') + hint(tr('关闭此环境的连接组件、Hub 服务和本地资源，释放共享资源。Hub 将保持打开。')),
       tr(live.lan ? '停止开服' : '关闭环境'),
       () => run('stop', { id }, () => toast(w.name + tr(' 已关闭'))),
       true
@@ -120,18 +120,48 @@ Object.assign(actions, {
           (room && info.ready ? hot(tr('管理房间'), 'invitations', id, 'play') : '')
       )
     }),
-  focusLogin: id => post('focusLogin', { id }),
-  login: id => run('login', { id }, () => go('home', id)),
+  login: id => run('login', { id }, state => {
+    go('home', id)
+    if (state.signIn) actions.playerLoginDialog(state.signIn.token, id, state.signIn.account, state.signIn.reason)
+    else toast(tr('正在启动游戏'))
+  }),
+  playerLoginDialog: (token, id, account = '', reason = '') => {
+    const reasonText = ({denied:'账号或密码不正确。',expired:'登录会话已过期。',credentials:'需要玩家账号和密码。',gateway:'登录网关暂时不可用。',identityFailed:'无法核对服务器身份。',invitation:'邀请已失效。'})[reason] || reason
+    const w = world(id)
+    popup(tr('玩家登录') + (w ? ' · ' + esc(w.name) : ''),
+      hint(reasonText ? tr(reasonText) : tr('请输入玩家账号和密码。')) +
+      input('playerAccount', tr('玩家账号'), account).replace('maxlength="80"', 'maxlength="128"') +
+      '<label class="field">' + tr('玩家密码') + '<input type="password" id="playerPassword" autocomplete="new-password" maxlength="256"></label>' +
+      (w ? tick('rememberPlayer', tr('记住这个存档的账号和密码')) : ''),
+      cancel() + hot(tr('启动游戏'), 'playerLogin', token, id))
+  },
+  playerLogin: async (token, id) => {
+    const account = $('playerAccount')?.value.trim() || ''
+    const password = $('playerPassword')?.value || ''
+    const button = document.querySelector('[data-action=playerLogin]')
+    if (!account || !password) return toast(tr('请填写账号和密码'))
+    if (button) button.disabled = true
+    try {
+      const state = await post('playerLogin', {token, id, account, password, remember:!!$('rememberPlayer')?.checked})
+      $('playerPassword').value = ''
+      dlg.close(); await reload(); draw(); toast(tr('正在启动游戏'))
+    } catch (e) {
+      $('playerPassword').value = ''
+      if ($('playerPassword')?.isConnected) $('playerPassword').focus()
+      actions.playerLoginDialog(token, id, account, e.message)
+    } finally { if (button) button.disabled = false }
+  },
   start: id =>
     run('start', { id }, state => {
       go('home', id)
+      if (state.signIn) return actions.playerLoginDialog(state.signIn.token, id, state.signIn.account, state.signIn.reason)
       if (state.status !== 'joining' && state.status !== 'game')
         popup(
           tr('服务仍在准备中'),
           hint(tr('Hub 会继续在后台准备服务。就绪后，首页会显示启动游戏的按钮。')),
           cancel() + button(tr('查看 Hub 状态'), 'focus', id)
         )
-      else toast(tr('Hub 已打开登录窗口，请在其中继续。'))
+      else toast(tr('正在启动游戏'))
     }),
   blocked: id =>
     popup(

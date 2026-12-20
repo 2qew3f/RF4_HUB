@@ -23,7 +23,7 @@ public sealed record EnvironmentActions(string Status, string Primary, bool Curr
         if (world.Archived && !running) return State("archived", "unarchive");
         if (running && live.Status == "game")
             return live.Launching ? State("launching", "progress") : State("game", "returnGame");
-        if (running && live.Status == "joining") return State("joining", "focusLogin");
+        if (running && live.Status == "joining") return State("joining", "progress");
         if (!running && game?.Healthy != true) return State("fault", "checkFiles");
         if (game?.Channel != Standalone.Channel || game.Proof != "package")
             return State("legacy", canCopy ? "copy" : "addGame");

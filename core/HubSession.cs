@@ -116,7 +116,7 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
                 if (firstPlay is not {} accepted || accepted.Token != Text("token"))
                     throw new HubError("选择已变化，请重新预览。");
                 UnifiedEntry.CheckLogin();
-                Require(!vault.Runtime().Busy, "请先关闭当前环境、游戏或登录窗口。");
+                Require(!vault.Runtime().Busy, "请先关闭当前环境或游戏。");
                 return await vault.PrepareFirstPlay(accepted, Text("name", "我的单机"), Flag("linked"),
                     Flag("network") && accepted.Server?.Local == false ? work : work.LocalOnly());
             case "rescan":
@@ -245,10 +245,13 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
                 File.Delete(vault.FavoritePath);
                 break;
             case "favoriteUse":
-                vault.JoinFavorite(Text("favoriteId"));
-                break;
             case "joinLan":
-                vault.JoinLan(Text("invitation"));
+                return vault.JoinGuest(Chosen(Text("path")), action == "favoriteUse" ? Text("favoriteId") : "",
+                    action == "joinLan" ? Text("invitation") : "", work);
+            case "playerLogin":
+                return vault.SubmitPlayer(Text("token"), Text("account"), Text("password"), Flag("remember"), work);
+            case "restoreConnection":
+                vault.RestoreConnection(work);
                 break;
             case "lanInvitations":
                 return vault.LanInvitations(id);

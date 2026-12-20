@@ -146,7 +146,7 @@ public sealed partial class Vault
                     if (process.HasExited || !CI.Equals(process.MainModule?.FileName, exe) ||
                         item.Started.HasValue && process.StartTime.ToUniversalTime() != item.Started)
                         continue;
-                    bool sent = tray ? CloseTray(process) : process.CloseMainWindow();
+                    bool sent = CI.Equals(exe, UnifiedEntry.LoginPath) || (tray ? CloseTray(process) : process.CloseMainWindow());
                     Require(process.HasExited || (sent && process.WaitForExit(25000)),
                         title + "还在运行，请完成保存或退出确认，再关闭环境。");
                 }
@@ -156,7 +156,7 @@ public sealed partial class Vault
         }
         CaptureDiagnostics(Runtime());
         Close(Configuration.GameExe(root), "游戏");
-        Close(UnifiedEntry.LoginPath, "登录器");
+        Close(UnifiedEntry.LoginPath, "游戏连接");
         Close(Combine(bin, "join.exe"), "旧版登录器");
         Require(!Processes().Any(p => p.Path != null && Disk.Inside(root, p.Path) &&
             p.Name is "rf4_x64" or "join" or "seed"), "游戏或初始化程序仍在运行，请稍后再试。");

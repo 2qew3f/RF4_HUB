@@ -59,7 +59,12 @@ public record ChangeSet(Setup Proposed, List<string> Client, List<string> Server
     public bool RequiresNetwork => Steps?.Any(x => x.Bytes > 0 || x.BuildOnline) == true;
 }
 public record LiveState(string? WorldId, string Status, bool Busy, string[] Active, int[] Conflicts, string? Panel, bool Ready = false,
-    DateTime? GameSince = null, bool Launching = false, bool ExclusiveGame = true, bool Lan = false);
+    DateTime? GameSince = null, bool Launching = false, bool ExclusiveGame = true, bool Lan = false)
+{
+    public PlayerPrompt? SignIn { get; init; }
+    public bool RememberFailed { get; init; }
+}
+public sealed record PlayerPrompt(string Token, string Server, string Account, string Reason, bool CanRemember);
 public record ProgressUpdate(string Stage, long Done = 0, long Total = 0, string? Item = null);
 public sealed class Work(Action<ProgressUpdate>? onProgress = null, CancellationToken token = default, bool internet = true, bool restricted = false)
 {

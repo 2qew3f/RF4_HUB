@@ -35,11 +35,14 @@ internal sealed partial class Offline
         if (Environment.GetEnvironmentVariable("RF4HUB_TEST_JOIN_EXE") is { Length: > 0 } helper)
         {
             var probe = new System.Diagnostics.ProcessStartInfo(helper) { UseShellExecute = false, CreateNoWindow = true };
-            probe.ArgumentList.Add("-test.run=^TestHubFavoritePipe$");
             probe.Environment["RF4_HUB_MANAGED"] = "1";
             probe.Environment["RF4_HUB_SURFACE"] = "lan";
             probe.Environment["RF4_HUB_TEST_PIPE"] = "1";
             probe.Environment["RF4_HUB_TEST_KEY"] = key;
+            probe.ArgumentList.Add("--server");
+            probe.ArgumentList.Add(host);
+            probe.ArgumentList.Add("--config-key");
+            probe.ArgumentList.Add(key);
             using var process = Vault.StartLoginProcess(probe, new SavedLogin { Id = first, Server = host,
                 Account = "alice", Password = "管道测试 & < >", Key = key, Name = "fixture", World = "" });
             Expect(process.WaitForExit(15000) && process.ExitCode == 0, "real Hub to join.exe pipe");

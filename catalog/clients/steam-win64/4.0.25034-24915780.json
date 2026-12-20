@@ -31,11 +31,6 @@
       "sha256": "d26e5c3fe854dfbd7282eaa377e467c2fb7b15b8ca8d6f89a0d6e8a4ecfecfed"
     },
     {
-      "path": "steam_api64.dll",
-      "bytes": 319584,
-      "sha256": "670d654aa3255c5061cf0236a1cdbb2f5076cbd5ae44f613b6f4921558e83e2d"
-    },
-    {
       "path": "rf4_x64_Data/boot.config",
       "bytes": 181,
       "sha256": "29926b49e1dd1c33fe53e2e176afe2e024b6d1c89d794c8e31f725382a1c44f7"

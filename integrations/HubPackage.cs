@@ -32,7 +32,7 @@ public sealed class HubPackage
         return stage;
     }
     internal static bool Allowed(string path) => Regex.IsMatch(path,
-        @"\A(?:LICENSE|RF4Hub\.exe|README\.md|web/[a-z0-9/_-]+\.(?:svg|webp|js|html|css)|catalog/[a-z0-9/_.-]+\.json|catalog/themes/[a-z0-9-]+\.rf4theme|docs/(?:unified-entry|migration-from-ofcl)\.md|notices/[\w.-]+\.(?:txt|md)|compatibility/(?:bin/(?:launcher|join|join-config-key)\.exe|docs/(?:README|join-exe|release|packaging|architecture|upgrade)\.md|README\.md|LICENSE|rf4hub-compatibility\.json|快速开始\.txt|发布说明\.md))\z");
+        @"\A(?:LICENSE|RF4Hub\.exe|WebView2Loader\.dll|README\.md|web/[a-z0-9/_-]+\.(?:svg|webp|js|html|css)|catalog/[a-z0-9/_.-]+\.json|catalog/themes/[a-z0-9-]+\.rf4theme|docs/(?:unified-entry|migration-from-ofcl)\.md|notices/[\w.-]+\.(?:txt|md)|compatibility/(?:bin/(?:launcher|join|join-config-key)\.exe|docs/(?:README|join-exe|release|packaging|architecture|upgrade)\.md|README\.md|LICENSE|rf4hub-compatibility\.json|快速开始\.txt|发布说明\.md))\z");
 
     // The old updater verifies the entire executable and probes it before committing.
     // Keep embedded helpers out of both the user library and the old update journal.

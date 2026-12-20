@@ -99,8 +99,12 @@
       linkableBytes: 4000,
       build: 'qa',
     }
+    scanResult({ ...scan, verdict: 'removeSteamApi' })
+    expect(dlg.textContent.includes('steam_api64.dll') && !dlg.querySelector('[data-action=importBase]'),
+      'Installed Steam DLL blocks import with a removal instruction')
     const extraScan = { ...scan, verdict: 'extra', extras: ['BepInEx', 'version.dll'] }
     scanResult(extraScan)
+    expect(!dlg.textContent.includes('steam_api64.dll'), 'No Steam DLL warning when absent')
     expect(!dlg.querySelector('[data-action=moveExtras]'), 'No backup without a session plan')
     const destination = 'X:/Game/_official_backup/Hub-Extras-test'
     scanResult({ ...extraScan, extraBackup: { token: 'test', items: ['BepInEx'], destination } })

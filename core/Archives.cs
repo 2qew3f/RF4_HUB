@@ -69,6 +69,8 @@ internal static class Archives
             return source;
         var choices = Directory.EnumerateDirectories(source).Where(x =>
             !File.GetAttributes(x).HasFlag(FileAttributes.ReparsePoint) && Found(x)).Take(2).ToArray();
+        if (choices.Length == 0 && marker == "mod.json")
+            throw new HubError("没有找到 mod.json。请选择单个 MOD 的目录或 ZIP。如果下载的是整合包，请先解压外层，再选择其中的 MOD 压缩包。");
         Require(choices.Length == 1, "请选择只包含一个组件的目录或 ZIP。需要找到 " + marker + "。");
         return choices.Single();
     }

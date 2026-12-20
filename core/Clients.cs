@@ -3,8 +3,9 @@ namespace Rf4Hub;
 
 public sealed partial class Vault
 {
-    private static readonly string[] LoaderTraces = ["BepInEx","doorstop_config.ini","winhttp.dll","Mods/OFCM",
-        "rf4_ext.dll","version.dll","rf4_x64_Data/il2cpp_data/Metadata/global-metadata.dat"];
+    private static readonly string[] MovableExtras = ["BepInEx", "doorstop_config.ini", "winhttp.dll", "Mods/OFCM",
+        "rf4_x64_Data/il2cpp_data/Metadata/global-metadata.dat"];
+    private static readonly string[] LoaderTraces = [..MovableExtras, "rf4_ext.dll", "version.dll"];
     private static string ReferenceRoot => Combine(Catalog, "clients", "steam-win64");
     private static IEnumerable<ClientReference> References() => Directory.EnumerateFiles(ReferenceRoot, "*-*.json")
         .Where(f => GetFileName(f) != "depot-lock.json").Select(f => Disk.Read<ClientReference>(f))
@@ -116,6 +117,77 @@ public sealed partial class Vault
             depot.Length > 0 ? "depot" : reference.Review == "reviewed" ? "reviewed" : "candidate";
         return new(root, reference.Platform, reference.BuildId, reference.Review, version, verdict, checks, extras, depot, backup,
             depot == "" ? 0 : proof!.Bytes, depot == "" ? 0 : proof!.FileCount, server, service);
+    }
+    // Keep MODs separate from legacy originals read by Source(..., backup: true).
+    internal static ExtraBackupPlan? PlanExtraBackup(ScanResult scan)
+    {
+        if (scan.WithBackup || scan.Verdict is not ("extra" or "different") ||
+            !File.Exists(Combine(scan.Directory, "rf4_x64.exe")) || !File.Exists(Combine(scan.Directory, "package.conf")))
+            return null;
+        var items = MovableExtras.Where(rel => scan.Extras.Contains(rel) && !scan.Checks.Any(c => CI.Equals(c.Path, rel))).ToArray();
+        if (items.Length == 0) return null;
+        var token = NewId();
+        return new(token, Disk.Child(scan.Directory, "_official_backup/Hub-Extras-" + token), items);
+    }
+
+    internal ScanResult MoveExtras(ScanResult scan, Work work)
+    {
+        var plan = scan.ExtraBackup ?? throw new HubError("请重新检查目录。");
+        var root = Disk.Input(scan.Directory);
+        EnsurePathIdle(root);
+        if (scan.RootServer is { Length: > 0 } server) EnsurePathIdle(server);
+        var current = Scan(root, false, scan.Depot, work, scan.RootServer);
+        Require(!scan.WithBackup && scan.Build == current.Build && scan.Reference == current.Reference &&
+            scan.Extras.SequenceEqual(current.Extras) && PlanExtraBackup(current) is { } fresh &&
+            fresh.Items.SequenceEqual(plan.Items), "目录内容已变化，请重新检查后再试。");
+        var backup = Disk.Child(root, "_official_backup/Hub-Extras-" + plan.Token);
+        Disk.NoLinks(backup);
+        Require(backup == plan.Destination && !Path.Exists(backup), "备份目录已存在，请重新检查目录。");
+        var moves = plan.Items.Select(rel => (Rel: rel, Source: Disk.Child(root, rel), Target: Disk.Child(backup, rel))).ToArray();
+        foreach (var move in moves)
+        {
+            work.Token.ThrowIfCancellationRequested();
+            Disk.NoLinks(move.Source);
+            var folder = move.Rel is "BepInEx" or "Mods/OFCM";
+            Require(folder ? Directory.Exists(move.Source) : File.Exists(move.Source), "附加项类型异常，请检查目录。");
+            if (folder)
+                foreach (var _ in Disk.Files(move.Source)) work.Token.ThrowIfCancellationRequested();
+        }
+
+        int done = 0;
+        try
+        {
+            foreach (var move in moves)
+            {
+                work.Token.ThrowIfCancellationRequested();
+                Disk.NoLinks(move.Source);
+                Disk.NoLinks(move.Target);
+                MoveItem(move.Source, move.Target);
+                done++;
+                work.Report("移动客户端附加项", item: move.Rel);
+            }
+            var result = Scan(root, false, scan.Depot, work, scan.RootServer);
+            work.Token.ThrowIfCancellationRequested();
+            Commit("移动客户端附加项", backup);
+            return result;
+        }
+        catch
+        {
+            var partial = false;
+            while (done > 0)
+            {
+                var move = moves[--done];
+                try
+                {
+                    Disk.NoLinks(move.Target);
+                    Disk.NoLinks(move.Source);
+                    MoveItem(move.Target, move.Source);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or HubError) { partial = true; }
+            }
+            if (partial) throw new HubError("部分附加项未能还原，请检查备份目录：" + backup);
+            throw;
+        }
     }
     private ServerInspection InspectServer(string server, Work work)
     {

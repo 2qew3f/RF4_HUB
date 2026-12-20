@@ -675,6 +675,24 @@ function scanResult(c) {
   const [title, sub] = verdict(c),
     n = c.checks.filter(x => x.state === 'match').length,
     ok = ['reviewed', 'depot', 'package'].includes(c.verdict)
+  const plan = c.extraBackup
+  if (plan) {
+    actions.moveExtras = () => ask(
+      tr('将附加项移入备份'),
+      hint(c.directory) +
+        group(plan.items.map(item => hint(item)).join('')) +
+        hint(tr('备份位置：') + plan.destination) +
+        note(tr('请先退出游戏并停止本地服务。以上项目将从原目录移走，文件夹内的内容会一起移动。Hub 随后会重新检查游戏文件。'), 'warning'),
+      tr('确认移动'),
+      () => run('moveExtras', { token: plan.token }, result => {
+        actions.showExtraResult = () => scanResult(result)
+        popup(tr('已移动附加项并重新检查游戏文件'), hint(tr('备份位置：') + plan.destination) +
+          hint(verdict(result)[0]), hot(tr('查看检查结果'), 'showExtraResult'))
+      }),
+      true,
+      () => scanResult(c)
+    )
+  } else delete actions.moveExtras
   const labels = {
     match: tr('一致'),
     size: tr('大小不同'),
@@ -750,6 +768,7 @@ function scanResult(c) {
             : detailBox(tr('只登记目录，暂不导入'), registration))
         : details + registration),
     plain(tr('重新选择'), ui.pick?.existing ? 'existing' : ui.pick?.quick ? 'quickPick' : 'scan') +
+      (plan ? button(tr('将附加项移入备份'), 'moveExtras') : '') +
       (duplicate
         ? (duplicate.linked ? button(tr('重新定位'), 'relink', duplicate.id) : '') +
           (duplicate.sharedBytes ? button(tr('更改存放方式'), 'storage', duplicate.id) : '') +

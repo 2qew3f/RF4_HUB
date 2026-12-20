@@ -560,6 +560,7 @@ internal sealed partial class Offline
         Directory.CreateDirectory(temp);
         try
         {
+            CheckMoveExtras();
             CheckHomeSelection();
             CheckLocalResources();
             CheckServerReleases();

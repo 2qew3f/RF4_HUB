@@ -14,6 +14,8 @@
 2. 点击「选择 RF4 目录」，选包含 `rf4_x64.exe` 和 `package.conf` 的游戏目录，也可以选独立版 `Game` 的上级目录。Hub 会自动检查版本、[存放方式](docs/guide.md#选择存放方式)和本地资源。
 3. 本地材料齐全时点「开始单机」。Hub 会创建「我的单机」、启动本地服务并打开登录窗口。缺服务时可选「使用本地 ZIP」，或核对来源和大小后点「联网获取并启动」。下次直接在首页继续。有旧档时请先点「找回以前的进度」，选择原资料库或旧服目录。
 
+检测到附加组件时，可以另选纯净的 `Game`，也可以停服后[将附加项移入备份](docs/guide.md#备份游戏目录中的附加项)并重新检查。
+
 RF4SS 发布页中的 `RF4SS-Hub-…-win-x64.zip` 是纯净整合包，适合不使用 MOD 的玩家。需要 OFCM MOD 时选择 `RF4SS-Hub-Mod-…-win-x64.zip`，其中已经包含客户端运行库、固定的 RF4 `4.0.25034` interop 和服务端资源。解压整合包后直接运行包内 `RF4-Hub/RF4Hub.exe`，无需手工导入服务端。
 
 Hub 会准备 [rf4_server_simulator](https://github.com/OpenFisherCommunity/rf4_server_simulator) 和兼容登录组件。底层兼容组件仍保留原有的登录、证书、Hosts、诊断和服务监督能力，但由 Hub 统一调度。首页可以直接开启局域网或加入朋友。可选的 `RF4-Hub-Resources-….zip` 可以整包导入，也可放在 `RF4Hub.exe` 旁的 `components` 目录。[查看联机与邀请步骤](docs/unified-entry.md)。

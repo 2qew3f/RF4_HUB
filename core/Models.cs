@@ -5,9 +5,14 @@ public record DepotLock(string BuildId, string DepotManifestId, string CacheSha2
 public record ClientReference(int SchemaVersion, string Platform, string GameVersion, string BuildId, string AppId,
     string DepotId, string DepotManifestId, string Review, List<FileRecord> Files, int FileCount = 0, long PayloadBytes = 0);
 public record Finding(string Path, string State, bool FromBackup = false);
+public record ExtraBackupPlan(string Token, string Destination, string[] Items);
 public record ScanResult(string Directory, string Reference, string Build, string Review, string Version,
     string Verdict, List<Finding> Checks, List<string> Extras, string Depot, bool WithBackup, long Bytes,
-    int Total, string? RootServer = null, ServerInspection? Service = null, long LinkableBytes = 0, string LinkReason = "", bool SteamSource = false);
+    int Total, string? RootServer = null, ServerInspection? Service = null, long LinkableBytes = 0, string LinkReason = "", bool SteamSource = false)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ExtraBackupPlan? ExtraBackup { get; init; }
+}
 public record ServerInspection(string Version, bool Launcher, bool HasData, bool Standard, bool Enhanced, int ModCount);
 public record ClientBase(string Id, string Version, string Build, string Channel, string Source, string Proof,
     string Created, long Bytes, long SharedBytes, int Count, bool Healthy = true, bool Linked = false, bool SteamSource = false);

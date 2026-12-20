@@ -20,6 +20,28 @@ internal static class Program
         using var probe = new FileStream(Path.Combine(folder, Guid.NewGuid().ToString("N") + ".tmp"),
             FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
     }
+    private static void PrepareTempDirectory()
+    {
+        // WinForms writes its activation manifest before the first window is created.
+        try
+        {
+            using var probe = new FileStream(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()),
+                FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+            return;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+
+        var folder = Path.Combine(AppContext.BaseDirectory, "Config", "Temp");
+        try { Writable(folder); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or HubError)
+        {
+            folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "RF4 Hub", "Temp");
+            Writable(folder);
+        }
+        Environment.SetEnvironmentVariable("TMP", folder);
+        Environment.SetEnvironmentVariable("TEMP", folder);
+    }
     private static bool Interactive => !CheckStartup && Environment.GetEnvironmentVariable("RF4HUB_UI_CHECK") != "1";
     private static string? ChooseLibrary(string reason)
     {
@@ -131,9 +153,10 @@ internal static class Program
         CheckStartup = args is ["--check-startup"] or ["--check-startup", "--workspace", _];
         if (CheckStartup)
             args = args[1..];
-        ApplicationConfiguration.Initialize();
         try
         {
+            PrepareTempDirectory();
+            ApplicationConfiguration.Initialize();
             string? cli = args.Length == 2 && args[0] == "--workspace" ? args[1] : null;
             CanUpdate = cli==null && Interactive &&
                 StringComparer.OrdinalIgnoreCase.Equals(Environment.ProcessPath,Path.Combine(AppContext.BaseDirectory,"RF4Hub.exe")) &&

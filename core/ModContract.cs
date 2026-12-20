@@ -14,6 +14,7 @@ public sealed record ModContract(string[] Client, string[] Server, int Waters, i
 internal sealed class ModBindings
 {
     internal readonly Dictionary<string, string> Claims = new(StringComparer.Ordinal);
+    internal readonly HashSet<string> WaterFeatures = new(StringComparer.Ordinal);
     internal readonly HashSet<string> Exports = new(StringComparer.Ordinal);
     internal readonly List<(string Provider, string Key)> Imports = [];
 
@@ -118,6 +119,21 @@ internal sealed class ModBindings
                 Value("hostLevel") == "", "请核对独立水域的地点和场景声明：" + mod.Id + " / " + id);
             if (Field(water, "transport").ValueKind == JsonValueKind.Object) Both("vehicle.seat@1");
             if (Field(water, "services").ValueKind == JsonValueKind.Object) Both("water.services@1");
+            // Optional extensions shipped across different builds of the same API.
+            // They are advisory, unlike an explicit requiresRuntime constraint.
+            if (Field(Field(water, "services"), "ticketItemIds").ValueKind == JsonValueKind.Object)
+                bindings.WaterFeatures.Add("boatstation");
+            if (Text(props, "waterStopMarkers") == "lifebuoy")
+                bindings.WaterFeatures.Add("waterStopMarkers");
+            if (Field(data, "pointsOfInterest") is { ValueKind: JsonValueKind.Array } points)
+                foreach (var point in points.EnumerateArray())
+                {
+                    if (Text(point, "kind") != "shop") continue;
+                    if (Text(Field(point, "properties"), "nativeShelf").Length > 0)
+                        bindings.WaterFeatures.Add("nativeShelf");
+                    if (Text(point, "interaction") == "boatstation")
+                        bindings.WaterFeatures.Add("boatstation");
+                }
             return id;
         }
 

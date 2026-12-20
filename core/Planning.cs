@@ -153,6 +153,8 @@ public sealed partial class Vault
         foreach (var id in selected.Keys.Order(StringComparer.Ordinal))
             Visit(id);
         CheckContracts(selected, framework, srv, blocks);
+        if (framework?.Version == WaterApi && srv.ServerApi == WaterApi)
+            ReviewWaterFeatures(selected.Values, framework, srv, notes);
         foreach (var mod in selected.Values)
             if (mod.ContentProvider is { } provider && selected.TryGetValue(provider, out var found) && !found.Client)
                 blocks.Add(mod.Name + " 指定的前置缺少客户端部分：" + provider);

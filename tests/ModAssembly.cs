@@ -4,6 +4,10 @@ using Rf4Hub;
 using static Scenarios;
 using static System.IO.Path;
 
+[assembly: System.Reflection.AssemblyMetadata("OFCM.WaterFeature", "boatstation")]
+[assembly: System.Reflection.AssemblyMetadata("OFCM.WaterFeature", "waterStopMarkers")]
+[assembly: System.Reflection.AssemblyMetadata("Other.Feature", "nativeShelf")]
+
 internal sealed partial class Offline
 {
     private sealed class ModReleaseFeed(byte[] zip, string digest) : HttpMessageHandler
@@ -66,6 +70,48 @@ internal sealed partial class Offline
         File.WriteAllBytes(cached, new byte[zip.Length]);
         plan = v.PreviewInstall(setup,null,null,new()).GetAwaiter().GetResult();
         Expect(plan.MissingMod==id && feed.Lookups==count && feed.Count==2, "tampered MOD cache requires explicit acquisition");
+    }
+
+    private void CheckWaterFeatures(Vault v, Setup chosen, Package client, Package map, Package tickets)
+    {
+        var setup = chosen with { Mods = [new(map.Id)] };
+        var result = v.Plan(setup);
+        Expect(result.Blocks.Count == 0 && result.Notices.Count(x => x.Contains("码头售票")) == 1 &&
+            result.Notices.Any(x => x.Contains("原版货架") && x.Contains("站点传送")),
+            "missing optional hints are deduplicated and advisory");
+        var ticketPlan = v.Plan(chosen with { Mods = [new(tickets.Id)] });
+        Expect(ticketPlan.Blocks.Count == 0 && ticketPlan.Notices.Any(x => x.Contains("码头售票")),
+            "ticket policy without a boatstation POI still requests ticket capability");
+        Expect(!v.Plan(chosen).Notices.Any(x => x.Contains("未确认支持")) &&
+            !v.Plan(setup with { Mods = [new(map.Id, false)] }).Notices.Any(x => x.Contains("未确认支持")),
+            "ordinary waters and disabled maps need no extension checks");
+        var file = typeof(Offline).Assembly.Location;
+        Expect(Vault.WaterFeatures(file).SetEquals(["boatstation", "waterStopMarkers"]),
+            "read only named feature attributes without loading a plug-in");
+        var staged = Combine(v.PackagePath(client.Id), "BepInEx/plugins/OFCM/Rf4.Ofcm.BepInEx.dll");
+        Directory.CreateDirectory(GetDirectoryName(staged)!);
+        File.Copy(file, staged);
+        try
+        {
+            var notes = v.Plan(setup).Notices;
+            Expect(notes.Any(x => x.Contains("原版货架")) && !notes.Any(x => x.Contains("码头售票") || x.Contains("站点传送")) &&
+                notes.Any(x => x.Contains("配套服务端")), "match declared extensions and flag unverifiable build pairs");
+            File.WriteAllText(staged, "invalid");
+            Expect(Vault.WaterFeatures(staged).Count == 0, "invalid metadata never proves a capability");
+        }
+        finally { File.Delete(staged); }
+
+        var wrapper = Combine(temp, "outer-package");
+        Put(wrapper, "Map/inner.zip", "not automatically unpacked");
+        try
+        {
+            v.ImportMod(wrapper, new());
+            throw new InvalidOperationException("accepted a wrapper as a mod");
+        }
+        catch (HubError ex)
+        {
+            Expect(ex.Message.Contains("mod.json") && ex.Message.Contains("解压外层"), "explain nested mod packages");
+        }
     }
 
     private void ModAssembly()
@@ -141,6 +187,32 @@ internal sealed partial class Offline
                 rods.Mod!.Contract!.Client.Contains("placement.item@1"),
                 "derive both-side water and item requirements without executing code");
 
+            var tickets = Pack("sample.tickets", [new
+            {
+                kind = "map", id = "sample.tickets.map", sceneName = "level_tickets", mapKey = "level_tickets",
+                serverLocationKey = "sample.tickets.port",
+                data = new
+                {
+                    travel = new { mode = "independent" },
+                    waterRuntime = new { services = new { ticketItemIds = new { skiff = "sample.tickets.ticket" } } }
+                }
+            }]);
+            CheckWaterFeatures(v, chosen, client, Pack("sample.harbour", [new
+            {
+                kind = "map", id = "sample.harbour.map", sceneName = "level_harbour", mapKey = "level_harbour",
+                serverLocationKey = "sample.harbour.port", properties = new { waterStopMarkers = "lifebuoy" },
+                data = new
+                {
+                    travel = new { mode = "independent" },
+                    waterRuntime = new { services = new { } },
+                    pointsOfInterest = new object[]
+                    {
+                        new { kind = "shop", interaction = "boatstation" },
+                        new { kind = "shop", interaction = "boatstation" },
+                        new { kind = "shop", interaction = "food", properties = new { nativeShelf = "food_store_02" } }
+                    }
+                }
+            }]), tickets);
             var old = Add(v, "enhanced", ("config.yaml", "old"));
             Expect(v.Plan(chosen with { ServerId = old.Id }).Blocks.Any(x => x.Contains("water.habitat@1")),
                 "a stock version alone cannot prove server support");

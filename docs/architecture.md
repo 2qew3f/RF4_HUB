@@ -36,7 +36,7 @@ Hub 使用 Windows Forms + WebView2，本机核心使用 .NET 10。页面、插�
 | [frontend](../frontend/) | 导航、创建和确认、Mod、诊断、存档及清理 | 纯净、仅客户端、仅服务端、双端四种组合 |
 | [Bridge](../app/Bridge.cs) | 校验消息源，限制路径和链接，向会话派发任务 | 路径经系统选择器确认，页面输入在核心重新检查 |
 | [Vault](../core/Vault.cs)、[Models](../core/Models.cs) | 独占写入、索引、变更日志、重启恢复 | 旧库兼容和提交失败路径 |
-| [Clients](../core/Clients.cs)、[SteamDepot](../integrations/SteamDepot.cs) | 关键哈希、构建证明、附加组件、外部登记 | 候选和已复核来源分开，外部原件只读 |
+| [Clients](../core/Clients.cs)、[SteamDepot](../integrations/SteamDepot.cs) | 关键哈希、构建证明、附加组件、外部登记 | 候选和已复核来源分开，扫描只读，移动附加项须[单独确认](guide.md#备份游戏目录中的附加项) |
 | [SharedAssets](../core/SharedAssets.cs)、[Reuse](../core/Reuse.cs)、[Space](../core/Space.cs) | 写保护、文件复用、按物理标识去重 | NTFS 权限拒绝、链接失败、同长度不同内容 |
 | [Planning](../core/Planning.cs)、[Ofcm](../integrations/Ofcm.cs) | 方案、运行端、依赖、冲突、清单解析 | 试装与直接启用走同一规则 |
 | [Worlds](../core/Worlds.cs)、[Integrity](../core/Integrity.cs)、[Repair](../core/Repair.cs) | 新建、调整、撤销、检查、修复 | 可写数据与回滚目录边界 |

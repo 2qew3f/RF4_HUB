@@ -313,6 +313,7 @@ const tasks = labels({
   enqueue: '加入等待队列',
   dequeue: '取消等待',
   scan: '检查游戏文件',
+  moveExtras: '移动客户端附加项',
   firstPlayPlan: '检查单机所需文件',
   firstPlay: '准备单机游戏',
   relinkScan: '重新定位原游戏',

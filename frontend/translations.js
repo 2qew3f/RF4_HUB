@@ -1,5 +1,15 @@
 'use strict'
 const translations = {
+  "将附加项移入备份": {"en":"Back up extra components","fr":"Sauvegarder les composants ajoutés","ru":"Переместить дополнения в резервную копию"},
+  "备份位置：": {"en":"Backup folder: ","fr":"Dossier de sauvegarde : ","ru":"Папка резервной копии: "},
+  "请先退出游戏并停止本地服务。以上项目将从原目录移走，文件夹内的内容会一起移动。Hub 随后会重新检查游戏文件。": {"en":"Close the game and stop local services first. Hub will move the listed items, including all folder contents, out of the game folder and then check the game files again.","fr":"Quittez le jeu et arrêtez les services locaux. Hub déplacera les éléments indiqués avec tout leur contenu, puis vérifiera à nouveau les fichiers du jeu.","ru":"Закройте игру и остановите локальные службы. Hub переместит перечисленные файлы и папки со всем содержимым, затем снова проверит файлы игры."},
+  "确认移动": {"en":"Move items","fr":"Confirmer le déplacement","ru":"Переместить"},
+  "已移动附加项并重新检查游戏文件": {"en":"Extras moved and game files checked","fr":"Composants déplacés et fichiers du jeu vérifiés","ru":"Дополнения перемещены, файлы игры проверены"},
+  "移动客户端附加项": {"en":"Moving extra components","fr":"Déplacement des composants ajoutés","ru":"Перемещение дополнений"},
+  "目录内容已变化，请重新检查后再试。": {"en":"Folder contents changed. Scan again.","fr":"Le contenu du dossier a changé. Relancez la vérification.","ru":"Содержимое папки изменилось. Повторите проверку."},
+  "备份目录已存在，请重新检查目录。": {"en":"Backup folder already exists. Scan again.","fr":"Ce dossier de sauvegarde existe déjà. Relancez la vérification.","ru":"Папка резервной копии уже существует. Повторите проверку."},
+  "附加项类型异常，请检查目录。": {"en":"Unexpected file or folder type. Check the game folder.","fr":"Type de fichier ou de dossier inattendu. Vérifiez le dossier du jeu.","ru":"Неожиданный тип файла или папки. Проверьте папку игры."},
+  "部分附加项未能还原，请检查备份目录：": {"en":"Some items could not be restored. Check the backup folder:","fr":"Certains éléments n’ont pas pu être restaurés. Vérifiez le dossier de sauvegarde :","ru":"Некоторые элементы не удалось восстановить. Проверьте резервную копию:","native":true},
   "自动获取": {"en":"Get automatically","fr":"Télécharger automatiquement","ru":"Получить автоматически"},
   "安装服务端": {"en": "Install server", "fr": "Installer le serveur", "ru": "Установить сервер"},
   "服务端资源": {"en": "Server resources", "fr": "Ressources du serveur", "ru": "Ресурсы сервера"},

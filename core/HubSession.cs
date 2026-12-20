@@ -5,6 +5,8 @@ namespace Rf4Hub;
 public sealed class HubSession(Vault vault, Func<string, string> Chosen, string? version, bool portable, string beside)
 {
     private ScanResult? lastScan;
+    private ScanResult Remember(ScanResult result) =>
+        lastScan = result with { ExtraBackup = Vault.PlanExtraBackup(result) };
     private ServerSource? serverCheck;
     private FirstPlayPlan? firstPlay;
     private (Vault Vault,string Id,ChangeSet Plan)? preview;
@@ -99,10 +101,14 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
                 lastScan = null;
                 var folder = optional("path") ?? "";
                 if (Flag("quick")) folder = Vault.GameFolder(folder);
-                return lastScan = vault.Scan(folder, Flag("backup"), optional("manifest"), work, optional("server"));
+                return Remember(vault.Scan(folder, Flag("backup"), optional("manifest"), work, optional("server")));
             case "moveExtras":
                 firstPlay = null;
-                return lastScan = vault.MoveExtras(lastScan ?? throw new HubError("请先检查目录。"), work);
+                if (lastScan?.ExtraBackup is not { } backupPlan || Text("token") != backupPlan.Token)
+                    throw new HubError("选择已变化，请重新预览。");
+                var confirmed = lastScan;
+                lastScan = null;
+                return lastScan = vault.MoveExtras(confirmed, work);
             case "firstPlayPlan":
                 firstPlay = null;
                 return firstPlay = vault.ReviewFirstPlay(id, lastScan, work.LocalOnly());
@@ -117,9 +123,9 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
                 firstPlay = null;
                 var from = vault.State.Externals.Single(x => x.Id == id).Check;
                 lastScan = null;
-                return lastScan = vault.Scan(from.Directory, from.WithBackup, from.Depot, work, from.RootServer);
+                return Remember(vault.Scan(from.Directory, from.WithBackup, from.Depot, work, from.RootServer));
             case "register":
-                return vault.Register(lastScan ?? throw new HubError("请重新检查目录。"), Text("name"));
+                return vault.Register((lastScan ?? throw new HubError("请重新检查目录。")) with { ExtraBackup = null }, Text("name"));
             case "base":
                 return vault.ImportBase(lastScan ?? throw new HubError("请先检查目录。"), work, Flag("linked"));
             case "changeStorage":

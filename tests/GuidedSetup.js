@@ -99,6 +99,16 @@
       linkableBytes: 4000,
       build: 'qa',
     }
+    const extraScan = { ...scan, verdict: 'extra', extras: ['BepInEx', 'version.dll'] }
+    scanResult(extraScan)
+    expect(!dlg.querySelector('[data-action=moveExtras]'), 'No backup without a session plan')
+    const destination = 'X:/Game/_official_backup/Hub-Extras-test'
+    scanResult({ ...extraScan, extraBackup: { token: 'test', items: ['BepInEx'], destination } })
+    dlg.querySelector('[data-action=moveExtras]').click()
+    expect(dlg.textContent.includes(destination) && dlg.textContent.includes('BepInEx') &&
+      !dlg.textContent.includes('version.dll') && dlg.querySelector('[data-action=accept]'), 'Confirm the exact backup selection')
+    actions.askBack()
+    expect(dlg.querySelector('[data-action=moveExtras]'), 'Back preserves the read-only scan')
     scanResult(scan)
     expect($('linked').checked && !$('managed').checked, 'Prefer eligible links')
     $('managed').click()

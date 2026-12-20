@@ -675,9 +675,24 @@ function scanResult(c) {
   const [title, sub] = verdict(c),
     n = c.checks.filter(x => x.state === 'match').length,
     ok = ['reviewed', 'depot', 'package'].includes(c.verdict)
-  const movableExtras = ['BepInEx', 'doorstop_config.ini', 'winhttp.dll', 'Mods/OFCM',
-    'rf4_x64_Data/il2cpp_data/Metadata/global-metadata.dat']
-  const canMoveExtras = !c.withBackup && c.extras.some(x => movableExtras.includes(x))
+  const plan = c.extraBackup
+  if (plan) {
+    actions.moveExtras = () => ask(
+      tr('将附加项移入备份'),
+      hint(c.directory) +
+        group(plan.items.map(item => hint(item)).join('')) +
+        hint(tr('备份位置：') + plan.destination) +
+        note(tr('请先退出游戏并停止本地服务。以上项目将从原目录移走，文件夹内的内容会一起移动。Hub 随后会重新检查游戏文件。'), 'warning'),
+      tr('确认移动'),
+      () => run('moveExtras', { token: plan.token }, result => {
+        actions.showExtraResult = () => scanResult(result)
+        popup(tr('已移动附加项并重新检查游戏文件'), hint(tr('备份位置：') + plan.destination) +
+          hint(verdict(result)[0]), hot(tr('查看检查结果'), 'showExtraResult'))
+      }),
+      true,
+      () => scanResult(c)
+    )
+  } else delete actions.moveExtras
   const labels = {
     match: tr('一致'),
     size: tr('大小不同'),
@@ -753,9 +768,7 @@ function scanResult(c) {
             : detailBox(tr('只登记目录，暂不导入'), registration))
         : details + registration),
     plain(tr('重新选择'), ui.pick?.existing ? 'existing' : ui.pick?.quick ? 'quickPick' : 'scan') +
-      (canMoveExtras
-        ? button(tr('将附加项移入备份'), 'moveExtras')
-        : '') +
+      (plan ? button(tr('将附加项移入备份'), 'moveExtras') : '') +
       (duplicate
         ? (duplicate.linked ? button(tr('重新定位'), 'relink', duplicate.id) : '') +
           (duplicate.sharedBytes ? button(tr('更改存放方式'), 'storage', duplicate.id) : '') +
@@ -827,16 +840,6 @@ Object.assign(actions, {
     popup(x.name, hint(x.check.rootServer) + serverSummary(x.check.service), button(tr('关闭'), 'close'))
   },
   rescan: id => run('rescan', { id }, scanResult),
-  moveExtras: () =>
-    ask(
-      tr('备份客户端附加项'),
-      group(
-        hint(tr('Hub 会保留原游戏目录，并将检测到的附加项移动到该目录的 _official_backup 文件夹。')) +
-          note(tr('请先退出游戏和本地服务。移动后请重新核对原始游戏文件，备份目录不要手工删除。'), 'warning')
-      ),
-      tr('移动到备份'),
-      () => run('moveExtras', {}, scanResult)
-    ),
   register: () => run('register', { name: $('extName').value }, () => library('external')),
   importBase: () =>
     run('base', { linked: !!$('linked')?.checked }, b => {

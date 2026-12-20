@@ -1,0 +1,83 @@
+using System.Text.Json;
+using Rf4Hub;
+using static Scenarios;
+using static System.IO.Path;
+
+internal sealed partial class Offline
+{
+    private void CheckMoveExtras()
+    {
+        using var v = new Vault(Combine(temp, "move-extras-library"));
+        var game = Combine(temp, "move-extras-game");
+        var session = new HubSession(v, p => p, "test", false, "");
+        ScanResult Call(string action, object args, Work? work = null) =>
+            (ScanResult)session.Execute(action, JsonSerializer.SerializeToElement(args), work ?? new()).GetAwaiter().GetResult()!;
+        ScanResult ScanGame() => Call("scan", new { path = game });
+        ExtraBackupPlan Plan() => ScanGame().ExtraBackup ?? throw new Exception("No backup plan");
+        ScanResult Move(ExtraBackupPlan plan, Work? work = null) => Call("moveExtras", new { token = plan.Token }, work);
+        string[] files = ["BepInEx/plugins/sample.dll", "doorstop_config.ini", "winhttp.dll", "Mods/OFCM/map/info.json",
+            "rf4_x64_Data/il2cpp_data/Metadata/global-metadata.dat"];
+        foreach (var rel in files) Put(game, rel, rel);
+        bool Intact(string dir) => files.All(rel => File.ReadAllText(Disk.Child(dir, rel)) == rel);
+        Expect(ScanGame().ExtraBackup == null, "unrecognized directory has no move action");
+        Put(game, "rf4_x64.exe", "fixture");
+        Put(game, "package.conf", Vault.GameVersion);
+        Put(game, "Mods/other.txt", "unrelated");
+        Put(game, "version.dll", "diagnostic only");
+        Put(game, "_official_backup/winhttp.dll", "legacy");
+        Expect(Call("scan", new { path = game, backup = true }).ExtraBackup == null, "legacy scan stays read-only");
+        var stale = Plan();
+        var changed = Plan();
+        Fails(() => Move(stale), "old confirmation cannot move a newer selection");
+        Put(game, "rf4_ext.dll", "legacy");
+        Fails(() => Move(changed), "new traces invalidate confirmation");
+        var conflict = Plan();
+        Put(conflict.Destination, "old.txt", "existing");
+        Fails(() => Move(conflict), "backup collision leaves all sources intact");
+        Expect(Intact(game) && File.ReadAllText(Combine(conflict.Destination,"old.txt")) == "existing",
+            "existing backup not overwritten");
+
+        using var stop = new CancellationTokenSource();
+        var cancel = Plan();
+        try
+        {
+            Move(cancel, new Work(p => { if (p.Item == "doorstop_config.ini") stop.Cancel(); }, stop.Token));
+            throw new Exception("Move was not cancelled");
+        }
+        catch (OperationCanceledException) { }
+        Expect(Intact(game), "cancel rolls back a moved folder and file");
+        Fails(() => Move(cancel), "failed request consumes the confirmation");
+
+        var link = Combine(game, "Mods", "OFCM", "linked");
+        if (OperatingSystem.IsWindows())
+        {
+            // A junction exercises reparse-point rejection without requiring developer mode.
+            var start = new System.Diagnostics.ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true };
+            start.Environment["HUB_TEST_LINK"] = link;
+            start.Environment["HUB_TEST_TARGET"] = v.Root;
+            start.ArgumentList.Add("-NoProfile");
+            start.ArgumentList.Add("-Command");
+            start.ArgumentList.Add("New-Item -ItemType Junction -Path $env:HUB_TEST_LINK -Target $env:HUB_TEST_TARGET -ErrorAction Stop | Out-Null");
+            using var process = System.Diagnostics.Process.Start(start)!;
+            Expect(process.WaitForExit(15000) && process.ExitCode == 0, "create isolated junction");
+        }
+        else Directory.CreateSymbolicLink(link, v.Root);
+        try { Fails(() => Move(Plan()), "reject nested links before moving any files"); }
+        finally { Directory.Delete(link); }
+
+        var plan = Plan();
+        var result = Move(plan);
+        Expect(plan.Items.Length == 5 && Intact(plan.Destination) && plan.Items.All(rel => !Path.Exists(Disk.Child(game, rel))),
+            "move five approved items with their original relative paths and contents");
+        Expect(result.Extras.ToHashSet().SetEquals(["version.dll", "rf4_ext.dll"]) && result.Verdict == "different" &&
+            File.ReadAllText(Combine(game, "Mods", "other.txt")) == "unrelated" &&
+            File.ReadAllText(Combine(game, "_official_backup", "winhttp.dll")) == "legacy",
+            "rescan still reports core differences and leaves other files and legacy originals untouched");
+        Fails(() => Move(plan), "successful confirmation cannot be replayed");
+        Put(game, "winhttp.dll", "new");
+        var again = Plan();
+        Move(again);
+        Expect(again.Destination != plan.Destination && Intact(plan.Destination) &&
+            File.ReadAllText(Combine(again.Destination, "winhttp.dll")) == "new", "second backup preserves the first");
+    }
+}

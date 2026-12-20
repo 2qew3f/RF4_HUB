@@ -559,6 +559,7 @@ function spacePage() {
 function verdict(c) {
   return (
     {
+      removeSteamApi: [tr('请删除 steam_api64.dll'), tr('请先退出游戏，删除上方游戏目录中的 steam_api64.dll，然后重新检查。无需清理备份。')],
       unknown: [tr('暂无对应构建'), tr('请核对客户端渠道和版本。此目录可以先登记。')],
       incomplete: [tr('检查未完成'), tr('有文件无法读取，请先退出游戏并检查目录权限。')],
       different: [tr('关键文件存在差异'), tr('请使用原始客户端副本。若有替换前备份，可以选择一并核对。')],

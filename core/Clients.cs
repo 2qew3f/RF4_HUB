@@ -41,6 +41,8 @@ public sealed partial class Vault
         Require(Directory.Exists(root) && !Disk.Inside(Root, root) && !Disk.Inside(root, Root) && !CI.Equals(root, Root),
             "请选择资料库外的游戏根目录。");
         var checks = new List<Finding>();
+        // Only the active root matters. An archived DLL is not installed.
+        bool removeSteamApi = Directory.EnumerateFiles(root).Any(f => CI.Equals(GetFileName(f), "steam_api64.dll"));
         var extras = LoaderTraces.Where(f => Path.Exists(Disk.Child(root, f))).ToList();
         if (backup)
         {
@@ -82,7 +84,7 @@ public sealed partial class Vault
         var platform = steam && !compatible ? "steam-win64" : Standalone.Channel;
         var list = References().Where(r => r.Platform == platform && r.GameVersion == version && (build == "" || build == r.BuildId)).ToArray();
         if (list.Length != 1)
-            return new(root, "", build, "", version, "unknown", checks, extras, "", backup, 0, 0, server, service);
+            return new(root, "", build, "", version, removeSteamApi ? "removeSteamApi" : "unknown", checks, extras, "", backup, 0, 0, server, service);
         var reference = list.Single();
         long offset = 0, sum = reference.Files.Sum(f => f.Bytes);
         foreach (var key in reference.Files)
@@ -105,7 +107,7 @@ public sealed partial class Vault
         }
         if (platform == Standalone.Channel)
         {
-            var status = checks.Exists(c => c.State == "unreadable") ? "incomplete" :
+            var status = removeSteamApi ? "removeSteamApi" : checks.Exists(c => c.State == "unreadable") ? "incomplete" :
                 checks.Exists(c => c.State != "match") ? "different" : extras.Count > 0 ? "extra" : "package";
             var entries = status == "package" ? Standalone.Read(root, reference) : [];
             var (linkable, reason) = LinkOffer(root, entries);
@@ -120,7 +122,7 @@ public sealed partial class Vault
             if (located != null && new FileInfo(located).Length < 32 * 1024 * 1024 && Disk.Sha(located) == proof.CacheSha256)
                 depot = located;
         }
-        var verdict = checks.Exists(c => c.State == "unreadable") ? "incomplete" :
+        var verdict = removeSteamApi ? "removeSteamApi" : checks.Exists(c => c.State == "unreadable") ? "incomplete" :
             checks.Exists(c => c.State != "match") ? "different" : extras.Count > 0 ? "extra" :
             depot.Length > 0 ? "depot" : reference.Review == "reviewed" ? "reviewed" : "candidate";
         return new(root, reference.Platform, reference.BuildId, reference.Review, version, verdict, checks, extras, depot, backup,
@@ -243,6 +245,7 @@ public sealed partial class Vault
     public ClientBase ImportBase(ScanResult request, Work work, bool linked = false)
     {
         var scan = Scan(request.Directory, request.WithBackup, request.Depot, work);
+        Require(scan.Verdict != "removeSteamApi", "请删除游戏根目录中的 steam_api64.dll，然后重新检查。");
         Require(scan.Build == request.Build && scan.Reference == request.Reference && scan.Verdict is "depot" or "reviewed" or "package", "该目录尚未通过基底检查，请重新核对版本和差异。");
         Require(!linked || (scan.Verdict == "package" && scan.LinkableBytes > 0 && !scan.WithBackup),
             scan.LinkReason.Length > 0 ? scan.LinkReason : "请使用完整游戏目录，同盘 NTFS 才支持链接。");
@@ -259,6 +262,8 @@ public sealed partial class Vault
             "depot" => SteamDepot.Read(scan.Depot, proof!),
             _ => ReviewedFiles(scan.Directory, reference)
         };
+        // Validate the original depot before excluding the DLL from materialization.
+        entries.RemoveAll(e => CI.Equals(e.Rel, "steam_api64.dll"));
         var total = entries.Sum(x => x.Size);
         if (trusted)
             ReturnAssets();

@@ -312,6 +312,8 @@ internal sealed partial class Offline
         Expect(new[]{"compatibility/bin/join.exe", "compatibility/bin/launcher.exe", "compatibility/bin/join-config-key.exe",
             "compatibility/快速开始.txt", "docs/unified-entry.md", "docs/migration-from-ofcl.md"}.All(HubPackage.Allowed),
             "accept unified Hub components and guides");
+        Expect(HubPackage.Allowed("WebView2Loader.dll") && !HubPackage.Allowed("other.dll")
+            && !HubPackage.Allowed("web/WebView2Loader.dll"), "only allow the native WebView2 loader at the root");
         Expect(!HubPackage.Allowed("compatibility/bin/other.exe") && !HubPackage.Allowed("compatibility/bin/join.json")
             && !HubPackage.Allowed("compatibility/start.cmd"), "exclude extra executables, credentials and scripts");
         foreach (var name in new[]{"Config/library.txt","Library/save.db","web/../Library/save.js","web/sample.exe"})

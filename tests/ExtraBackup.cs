@@ -39,6 +39,23 @@ internal sealed partial class Offline
         Put(game, "version.dll", "diagnostic only");
         Put(game, "_official_backup/winhttp.dll", "legacy");
         Expect(Call("scan", new { path = game, backup = true }).ExtraBackup == null, "legacy scan stays read-only");
+        var steamGame = Combine(temp, "steam-api-policy");
+        Put(steamGame, "package.conf", Vault.GameVersion);
+        Put(steamGame, "rf4_diag/rf4_diag.exe", "marker");
+        ScanResult SteamScan(bool old) => v.Scan(steamGame, old, null, new Work());
+        bool NoDllCheck(ScanResult check) => check.Checks.Count > 0 &&
+            !check.Checks.Any(c => c.Path.Equals("steam_api64.dll", StringComparison.OrdinalIgnoreCase));
+        var plain = SteamScan(false);
+        Expect(plain.Reference == "steam-win64" && NoDllCheck(plain) && plain.Verdict != "removeSteamApi",
+            "Steam without API DLL has no missing-file finding");
+        Put(steamGame, "_official_backup/steam_api64.dll", "legacy");
+        var legacy = SteamScan(true);
+        Expect(legacy.WithBackup && NoDllCheck(legacy) && legacy.Verdict != "removeSteamApi",
+            "archived Steam API DLL never blocks scanning");
+        Put(steamGame, "Steam_API64.DLL", "fixture only");
+        Expect(SteamScan(false).Verdict == "removeSteamApi" && SteamScan(true).Verdict == "removeSteamApi",
+            "only an installed Steam API DLL requires removal, including with originals selected");
+        Fails(() => v.ImportBase(plain, new Work()), "import rechecks the current DLL state");
         var stale = Plan();
         var changed = Plan();
         Fails(() => Move(stale), "old confirmation cannot move a newer selection");

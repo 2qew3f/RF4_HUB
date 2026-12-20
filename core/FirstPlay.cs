@@ -3,7 +3,7 @@ namespace Rf4Hub;
 // Created from a trusted scan or an existing base only. The UI gets the review
 // data but sends back only a token, storage choice, and one-time download consent.
 internal record FirstPlayPlan(string Token, string Version, string? BaseId, ServerSource? Server,
-    long PrivateBytes, long ServiceBytes, ScanResult? Scan, bool LoginReady);
+    long PrivateBytes, long ServiceBytes, ScanResult? Scan, bool LoginReady, string? Enhanced = null);
 
 public sealed partial class Vault
 {
@@ -72,6 +72,22 @@ public sealed partial class Vault
             }
         }
         var version = game?.Version ?? scan!.Version;
+        if (BundleError != null) throw new HubError(BundleError);
+        if (BundleServer is {} supplied)
+        {
+            Require(supplied.GameVersion == version, "整合包与游戏版本不一致，请选择匹配的游戏目录。");
+            var source = CheckServer(supplied, work);
+            Require(source.Local, BrokenDistribution);
+            long needed = 3 * supplied.Bytes;
+            if (BundleRevision?.Release is {} release)
+            {
+                Require(BundleFiles(release).All(item => VerifiedAsset(item.File, work)), BrokenDistribution);
+                needed += (1280L << 20) + 3 * (release.Client.Bytes + release.Server!.Bytes + release.Interop!.Bytes);
+            }
+            var space = game != null ? game.Bytes - game.SharedBytes : scan!.Bytes - scan.LinkableBytes;
+            return new(NewId(), version, game?.Id, source, space, needed, scan, UnifiedEntry.LoginReady(),
+                BundleRevision?.Release?.Tag);
+        }
         var installed = State.Packages.Where(x => x.Kind == "server" && x.GameVersion == version && !PreviewTag(x.Version))
             .OrderByDescending(p => System.Version.TryParse(p.Version.TrimStart('v'), out var v) ? v : null).FirstOrDefault();
         ServerSource? server = null;
@@ -122,11 +138,26 @@ public sealed partial class Vault
         }
         Require(game.Healthy && game.Channel == Standalone.Channel && game.Proof == Standalone.Proof &&
             game.Version == plan.Version, "请重新检查目录。");
+        if (plan.Enhanced != null)
+        {
+            Require(BundleRevision is {} && BundleRevision.Release?.Tag == plan.Enhanced &&
+                source.Tag == BundleServer?.Tag && source.Local, BrokenDistribution);
+            var revision = BundleRevision.Commit;
+            var intent = new Setup(game.Id, ServerIntent, ClientIntent, "CN", "info", [],
+                ClientRevision:revision, ServerRevision:revision, StockTag:source.Tag);
+            var local = work.LocalOnly();
+            var review = await PreviewInstall(intent, null, null, local);
+            Require(!review.RequiresNetwork && review.Blocks.Count == 0 &&
+                review.Steps?.All(x => !x.BuildOnline && x.Key != "tool") == true, BrokenDistribution);
+            var ready = await Provision(review, null, local);
+            return CreateCore(name, 3, ready, local, firstPlayRequest:plan.Token);
+        }
         Package service;
         if (source.PackageId != null)
         {
             service = State.Package(source.PackageId);
-            Require(service.Digest == source.Sha256, "服务版本已变化，请重新检查。");
+            Require(BundleServer?.Tag == source.Tag ? service.Version == source.Tag && service.Host == BundleServer.Host :
+                service.Digest == source.Sha256, "服务版本已变化，请重新检查。");
         }
         else service = await InstallServer(source, work);
         Require(service.Kind == "server" && service.GameVersion == game.Version && service.Version == source.Tag,

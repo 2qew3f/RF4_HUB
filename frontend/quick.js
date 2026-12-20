@@ -21,7 +21,7 @@ function showFirstPlay(plan) {
   const { server, scan, baseId } = plan
   ui.quick = plan
   const game = baseId && base(baseId)
-  const title = tr('纯净单机') + ' · RF4 ' + plan.version
+  const title = (plan.enhanced ? tr('MOD 增强单机') : tr('纯净单机')) + ' · RF4 ' + plan.version
   const place = hint(scan?.directory || (game.linked ? game.source : model.root))
   const again = button(tr('重新选择'), 'quickPick', '', '', 'folder')
   if (!plan.loginReady) {
@@ -37,7 +37,9 @@ function showFirstPlay(plan) {
     partial: 'GitHub · OpenFisherCommunity', missing: 'GitHub · OpenFisherCommunity',
   }
   const info = server ? group(
-    line(tr('本地服务'), tr('纯净版 ') + esc(server.tag) + ' · ' + esc(sources[server.kind])) +
+    line(tr('本地服务'), (plan.enhanced ? 'RF4SS Core ' : tr('纯净版 ')) + esc(server.tag) + ' · ' + esc(sources[server.kind])) +
+    (plan.enhanced ? line(tr('客户端与服务端'), 'OFCM · ' + esc(plan.enhanced)) +
+      hint(tr('已含运行环境。首次不启用额外 MOD，可在创建后选择。')) : '') +
     line(tr('下载'), server.local ? '0 B' : bytes(server.bytes)) +
     line(tr('新档预计占用'), bytes(plan.privateBytes + plan.serviceBytes))
   ) + (server.received && !server.local ? hint(tr('已接收 ') + bytes(server.received) + tr('，来源支持时可续传。')) : '') +

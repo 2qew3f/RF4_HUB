@@ -1,0 +1,110 @@
+name: RF4 Hub Release
+
+on:
+  push:
+    tags: ['v*']
+  release:
+    types: [published, released]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hub-release-${{ github.event.release.tag_name || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: >-
+      github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'release' && !github.event.release.prerelease && startsWith(github.event.release.tag_name, 'v'))
+    runs-on: windows-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: |
+            app/packages.lock.json
+            core/packages.lock.json
+            tests/packages.lock.json
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: compatibility/go.mod
+          cache-dependency-path: compatibility/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - name: Check release identity before building
+        id: identity
+        env:
+          TAG: ${{ github.event.release.tag_name || github.ref_name }}
+        run: |
+          $version = ([xml](Get-Content Directory.Build.props -Raw)).Project.PropertyGroup.Version
+          if ($version -cnotmatch '^\d+\.\d+\.\d+$') { throw 'Invalid build version' }
+          if ($env:GITHUB_EVENT_NAME -ne 'workflow_dispatch' -and $env:TAG -cne "v$version") {
+            throw 'Release tag must match Directory.Build.props'
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Test publication and native helpers
+        run: |
+          node --test tests/Preview.cjs tests/Stable.cjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go -C compatibility test ./...
+      - name: Check desktop and build both stable layouts
+        run: |
+          ./scripts/build-stable.ps1
+          ./scripts/package-theme-kit.ps1
+      - name: Stage the verified pair and theme kit
+        env:
+          VERSION: ${{ steps.identity.outputs.version }}
+        run: |
+          $dir = "dist/stable/$env:VERSION-$($env:GITHUB_SHA.Substring(0,12))"
+          Copy-Item -LiteralPath $dir -Destination stable-assets -Recurse
+          Copy-Item "dist/RF4-Hub-Theme-Kit-v$env:VERSION.zip*" -Destination stable-assets
+          node -e "require('./scripts/publish-stable.cjs').packages('stable-assets', 'v' + process.env.VERSION)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: hub-stable-${{ github.sha }}
+          path: stable-assets/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+    outputs:
+      version: ${{ steps.identity.outputs.version }}
+
+  publish:
+    if: github.event_name != 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: hub-stable-${{ github.sha }}
+          path: packages
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        env:
+          TAG: ${{ github.event.release.tag_name || github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+        with:
+          script: |
+            const { publish } = require('./scripts/publish-stable.cjs')
+            const { TAG, VERSION } = process.env
+            await publish(github, context.repo, context.sha, TAG, VERSION, 'packages')

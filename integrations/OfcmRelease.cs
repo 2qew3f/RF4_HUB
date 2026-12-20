@@ -61,14 +61,27 @@ public sealed partial class Vault
             new(874945588,187243,"fd4d47c0d5a5ba82f429483f14003cd202d61700aba6e36e4f54f0a712af0a40")));
 
     private string ReleasePath(OfcmFile file) => Disk.Child(Combine(Root,"downloads"),file.Sha256+".zip");
-    private bool VerifiedAsset(OfcmFile file, Work work) => Cached(file) &&
-        Disk.Transfer(ReleasePath(file), null, "OFCM", work, "校验缓存").Sha256 == file.Sha256;
-    private bool Cached(OfcmFile file)
+    private IEnumerable<string> AssetCandidates(OfcmFile file)
     {
-        var path=ReleasePath(file);
-        Disk.NoLinks(path);
-        return File.Exists(path) && new FileInfo(path).Length==file.Bytes;
+        if (BundleRevision?.Release is {} bundle)
+            foreach (var (name, item) in BundleFiles(bundle))
+                if (item.Sha256 == file.Sha256 && item.Bytes == file.Bytes)
+                    yield return Disk.Child(BundleFolder, "ofcm/" + name);
+        yield return ReleasePath(file);
     }
+    private string? LocalAsset(OfcmFile file, Work? work = null)
+    {
+        foreach (var path in AssetCandidates(file))
+        {
+            Disk.NoLinks(path);
+            if (File.Exists(path) && new FileInfo(path).Length == file.Bytes &&
+                (work == null || Disk.Transfer(path, null, "OFCM", work, "校验缓存").Sha256 == file.Sha256))
+                return path;
+        }
+        return null;
+    }
+    private bool VerifiedAsset(OfcmFile file, Work work) => LocalAsset(file, work) != null;
+    private bool Cached(OfcmFile file) => LocalAsset(file) != null;
     private bool Listed(BuildRevision r) => r.Release is { Archived:false } &&
         (State.OfcmChecked != null || r.Commit != PreviewBaseline.Commit);
     public bool CanPrepare(BuildRevision r, bool client) => r.Release is not {} release || Listed(r) ||
@@ -87,8 +100,7 @@ public sealed partial class Vault
         var path=ReleasePath(file);
         var part=ChangeExtension(path,"part");
         Disk.NoLinks(part);
-        if (Cached(file) && Disk.Transfer(path,null,name,work,"校验缓存").Sha256==file.Sha256)
-            return path;
+        if (LocalAsset(file, work) is {} verified) return verified;
         work.RequireInternet();
         Require(Listed(revision),
             "此预览版已下架，请选择可用版本。");

@@ -10,9 +10,11 @@
 
 准备 Windows 10/11 x64、WebView2 和自备的 **RF4 4.0.25034** 游戏文件。便携包自带 .NET 运行库。已有匹配的服务或原始 ZIP 时，首次准备也可以使用本地材料。
 
-1. 发布页提供 `RF4-Hub-Full-…-win-x64.zip` 时，新玩家优先选完整包。已有服务或只需更新时优先选名称含 `Desktop` 的便携包。预览版选以 `-win-x64.zip` 结尾的包。完整解压到可写目录，双击 `RF4Hub.exe`。`Theme-Kit` 供主题作者使用。
+1. 发布页提供 `RF4-Hub-Desktop-…-win-x64.zip` 时，新玩家优先选完整包。已有服务或只需更新时优先选名称含 `Desktop` 的便携包。预览版选以 `-win-x64.zip` 结尾的包。完整解压到可写目录，双击 `RF4Hub.exe`。`Theme-Kit` 供主题作者使用。
 2. 点击「选择 RF4 目录」，选包含 `rf4_x64.exe` 和 `package.conf` 的游戏目录，也可以选独立版 `Game` 的上级目录。Hub 会自动检查版本、[存放方式](docs/guide.md#选择存放方式)和本地资源。
 3. 本地材料齐全时点「开始单机」。Hub 会创建「我的单机」、启动本地服务并打开登录窗口。缺服务时可选「使用本地 ZIP」，或核对来源和大小后点「联网获取并启动」。下次直接在首页继续。有旧档时请先点「找回以前的进度」，选择原资料库或旧服目录。
+
+RF4SS 发布页中的 `RF4SS-Hub-…-win-x64.zip` 是纯净整合包，适合不使用 MOD 的玩家。需要 OFCM MOD 时选择 `RF4SS-Hub-Mod-…-win-x64.zip`，其中已经包含客户端运行库、固定的 RF4 `4.0.25034` interop 和服务端资源。解压整合包后直接运行包内 `RF4-Hub/RF4Hub.exe`，无需手工导入服务端。
 
 Hub 会准备 [rf4_server_simulator](https://github.com/OpenFisherCommunity/rf4_server_simulator) 和兼容登录组件。底层兼容组件仍保留原有的登录、证书、Hosts、诊断和服务监督能力，但由 Hub 统一调度。首页可以直接开启局域网或加入朋友。可选的 `RF4-Hub-Resources-….zip` 可以整包导入，也可放在 `RF4Hub.exe` 旁的 `components` 目录。[查看联机与邀请步骤](docs/unified-entry.md)。
 
@@ -76,3 +78,5 @@ Hub 原创代码采用 [MIT](LICENSE)。支持本机单人游玩和纯净环境�
 ## 登录与服务组件开发
 
 原 OFCL 的 Windows 代码、测试和许可证已迁入 [compatibility](compatibility/README.md)。桌面构建还需要 compatibility/go.mod 指定的 Go 工具链。运行 pwsh ./scripts/build-compatibility.ps1 -Zip 可单独为 rf4ss 本地联调生成组件 ZIP。桌面包仅需运行根目录的 RF4Hub.exe。首次从旧版升级时，请完整解压新包到独立目录，旧版更新器可能不识别新增的组件目录。
+
+

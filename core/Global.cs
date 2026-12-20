@@ -5,6 +5,7 @@ global using System.Security.Cryptography;
 global using static System.IO.Path;
 global using static Rf4Hub.Guard;
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Hub.Checks")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("RF4Hub")]
 namespace Rf4Hub;
 
 public sealed class HubError(string message) : Exception(message);

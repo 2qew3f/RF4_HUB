@@ -105,6 +105,71 @@ internal sealed partial class Offline
         try { Fails(() => Move(Plan()), "reject nested links before moving any files"); }
         finally { Directory.Delete(link); }
 
+        var helperPlan = Plan();
+        var mask = Vault.ExtraMask(helperPlan);
+        Fails(() => Vault.RunExtraBackup(game, "../outside", mask), "helper rejects forged path tokens");
+        Fails(() => Vault.RunExtraBackup(game, helperPlan.Token, "11110"), "helper rejects changed selection");
+        Fails(() => Vault.RunExtraBackup(game, conflict.Token, mask), "helper refuses existing backups");
+        Expect(Intact(game), "invalid helper requests do not move any files");
+
+        // Simulate a denied move after the first successful rename and verify rollback before consent.
+        Work DeniedMove() => new Work(p =>
+        {
+            if (p.Item == "BepInEx") throw new UnauthorizedAccessException("denied fixture");
+        });
+        var denied = ScanGame();
+        int prompts = 0;
+        Fails(() => v.MoveExtras(denied, DeniedMove(), (root, backup, _) =>
+        {
+            prompts++;
+            Expect(root == game && backup == denied.ExtraBackup && Intact(game) && !Path.Exists(backup.Destination),
+                "permission prompt sees the confirmed plan after full rollback");
+            throw new HubError("declined");
+        }), "declining permission cancels the retry");
+        Expect(prompts == 1 && Intact(game), "no lost files or repeated attempts on refusal");
+
+        if (OperatingSystem.IsWindows())
+        {
+            // Exercise the real CreateDirectory error seen in protected Steam libraries.
+            var parent = new DirectoryInfo(Combine(game, "_official_backup"));
+            var restricted = parent.GetAccessControl();
+            using var user = System.Security.Principal.WindowsIdentity.GetCurrent();
+            var rule = new System.Security.AccessControl.FileSystemAccessRule(user.User!,
+                System.Security.AccessControl.FileSystemRights.CreateDirectories,
+                System.Security.AccessControl.AccessControlType.Deny);
+            restricted.AddAccessRule(rule);
+            var blocked = ScanGame();
+            bool asked = false;
+            try
+            {
+                parent.SetAccessControl(restricted);
+                Fails(() => v.MoveExtras(blocked, new Work(), (root, backup, _) =>
+                {
+                    asked = true;
+                    Expect(!Path.Exists(backup.Destination) && Intact(root), "denied backup creation leaves sources intact");
+                    throw new HubError("declined");
+                }), "protected backup parent asks before elevation");
+            }
+            finally
+            {
+                restricted.RemoveAccessRuleSpecific(rule);
+                parent.SetAccessControl(restricted);
+            }
+            Expect(asked && Intact(game), "Windows write denial reaches consent handler");
+
+        }
+
+        var adminScan = ScanGame();
+        var adminPlan = adminScan.ExtraBackup!;
+        var refreshed = v.MoveExtras(adminScan, DeniedMove(), (root, backup, _) =>
+        {
+            prompts++;
+            Vault.RunExtraBackup(root, backup.Token, Vault.ExtraMask(backup));
+        });
+        Expect(prompts == 2 && Intact(adminPlan.Destination) && !refreshed.Extras.Intersect(adminPlan.Items).Any(),
+            "accepted retry moves exactly the confirmed items and rescans");
+        foreach (var rel in files) Put(game, rel, rel);
+
         var plan = Plan();
         var result = Move(plan);
         Expect(plan.Items.Length == 5 && Intact(plan.Destination) && plan.Items.All(rel => !Path.Exists(Disk.Child(game, rel))),

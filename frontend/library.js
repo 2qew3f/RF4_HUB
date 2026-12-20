@@ -683,7 +683,7 @@ function scanResult(c) {
       hint(c.directory) +
         group(plan.items.map(item => hint(item)).join('')) +
         hint(tr('备份位置：') + plan.destination) +
-        note(tr('请先退出游戏并停止本地服务。以上项目将从原目录移走，文件夹内的内容会一起移动。Hub 随后会重新检查游戏文件。'), 'warning'),
+        note(tr('Hub 会请求当前游戏和占用文件的窗口正常退出。请完成可能出现的保存提示。移动后将重新检查游戏文件。'), 'warning'),
       tr('确认移动'),
       () => run('moveExtras', { token: plan.token }, result => {
         actions.showExtraResult = () => scanResult(result)

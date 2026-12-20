@@ -126,6 +126,13 @@
     const beforeQuick = { model, db, live, post }
     try {
       db = { ...db, bases: [], worlds: [], backups: [], packages: [] }
+      const blocked = { ...scan, linkableBytes: 0, linkReason: 'rf4_x64_Data/test.assets (Windows 5)' }
+      live = { ...live, busy: false }
+      existingGames({ ...game, source: scan.directory, linked: true, healthy: true }, blocked)
+      expect(dlg.textContent.includes('test.assets (Windows 5)') && dlg.querySelector('[data-action=scan]') &&
+        !dlg.querySelector('[data-action=fromBase],[data-action=storage]'), 'Explain denied links without converting existing games')
+      dlg.close()
+      live = beforeQuick.live
       model = { ...model, db, current: live, controls: {}, entry: { ...model.entry, canStartFresh:true, loginReady:true } }
       go('home', '')
       expect(main.querySelector('.hero .hot')?.dataset.action === 'quickPick', 'Empty home opens the native picker directly')

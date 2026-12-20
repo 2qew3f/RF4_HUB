@@ -18,15 +18,34 @@ public sealed partial class Vault
         return OperatingSystem.IsWindows() && CI.Equals(GetPathRoot(directory), drive)
             && new DriveInfo(drive).DriveFormat == "NTFS";
     }
-    private (long Bytes, string Reason) LinkOffer(string root, List<SteamDepot.Entry> entries)
+    internal static string LinkFailure(string rel, int code)
+    {
+        string reason = code switch
+        {
+            5 or 1314 => "Windows 拒绝创建硬链接。请检查原游戏文件的访问权限和资料库的写入权限，再重试。文件：",
+            32 or 33 => "资源被占用。请退出游戏，等待更新结束后重试。文件：",
+            17 => "游戏和资料库不在同一卷，请重新选择同一 NTFS 卷上的游戏目录。文件：",
+            80 or 183 => "链接目标已存在，请检查环境目录中的同名文件。文件：",
+            2 or 3 => "找不到链接路径，请检查原游戏目录和资料库位置。文件：",
+            _ => "无法创建硬链接，请核对 Windows 错误码和文件路径。文件："
+        };
+        return $"{reason}{rel} (Windows {code})";
+    }
+    internal (long Bytes, string Reason) LinkOffer(string root, List<SteamDepot.Entry> entries, Work work)
     {
         if (State.Schema < 2) return (0, "请先在存储空间中整理旧版资源。");
         if (!SameNtfs(root)) return (0, "游戏和资料库需在同一个 NTFS 卷上。可在设置中更改资料库位置。");
+        if (entries.Count == 0) return (0, "此版本没有符合条件的大型资源。");
+        // A readable file on the same volume can still reject CreateHardLink.
+        // Probe in staging only, never in the game or an existing environment.
+        using var stage = new Stage(this);
         long total = 0;
         foreach (var e in entries.Where(e => e.Sha1.Length > 0 && SharedAssets.Eligible(e.Rel, e.Size)))
         {
+            work.Token.ThrowIfCancellationRequested();
             var path = Disk.Child(root, e.Rel);
             Disk.NoLinks(path);
+            var probe = Combine(stage.Path, NewId());
             try
             {
                 var info = new FileInfo(path);
@@ -34,11 +53,15 @@ public sealed partial class Vault
                 using var file = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read);
                 if (!GetFileInformationByHandle(file, out var identity) || identity.Links != 1 || info.IsReadOnly)
                     return (0, "原资源为只读或已有链接，请选独立托管：" + e.Rel);
+                int code = SharedAssets.LinkExternal(path, probe);
+                if (code != 0) return (0, LinkFailure(e.Rel, code));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                return (0, "原游戏文件被占用或无法读取，请结束更新后重试。");
+                return (0, "原游戏文件被占用或无法读取，请结束更新后重试。" + e.Rel);
             }
+            // Close the source's no-delete handle before dropping the temporary alias.
+            File.Delete(probe);
             total += e.Size;
         }
         return (total, total == 0 ? "此版本没有符合条件的大型资源。" : "");
@@ -80,7 +103,7 @@ public sealed partial class Vault
     {
         var files = Index("bases", b.Id).Where(x => x.Shared).ToList();
         Require(files.Sum(f => f.Bytes) == b.SharedBytes && files.Count > 0, "外部资源清单不完整。");
-        var paths = new List<(string Source, string Target)>();
+        var paths = new List<(string Source, string Target, string Relative)>();
         var locks = new List<SafeFileHandle>();
         try
         {
@@ -97,14 +120,15 @@ public sealed partial class Vault
                 var present = File.Exists(target);
                 Require(GetFileInformationByHandle(handle, out var info) && info.Links == (present ? 2u : 1u)
                     && (!present || SameFile(source,target)), "资源已有其他链接或同名文件，已停止启动：" + f.Path);
-                if (!present) paths.Add((source,target));
+                if (!present) paths.Add((source,target,f.Path));
             }
-            foreach (var (source,target) in paths)
+            foreach (var (source,target,rel) in paths)
             {
                 work.Token.ThrowIfCancellationRequested();
                 Directory.CreateDirectory(GetDirectoryName(target)!);
-                Require(SharedAssets.LinkExternal(source,target) && SameFile(source,target),
-                    "无法链接原游戏资源，请确认原目录与资料库在同一 NTFS 卷并且允许创建链接。");
+                int code = SharedAssets.LinkExternal(source,target);
+                if (code != 0) throw new HubError(LinkFailure(rel, code));
+                Require(SameFile(source,target), "链接后的文件与原资源不一致，已停止启动。文件：" + rel);
             }
             ReleaseLocks();
             linkedLocks.AddRange(locks);
@@ -141,8 +165,9 @@ public sealed partial class Vault
         Require(b.Linked, "这份游戏文件使用独立托管。");
         ReturnAssets();
         var scan = Scan(path, false, null, work);
-        Require(scan.Verdict == "package" && scan.Build == b.Build && scan.LinkableBytes > 0,
+        Require(scan.Verdict == "package" && scan.Build == b.Build,
             "请选择同盘、同版本的游戏目录。");
+        Require(scan.LinkableBytes > 0, scan.LinkReason);
         var candidate = b with { Source = scan.Directory, SteamSource = scan.SteamSource };
         var original = State.Bases.IndexOf(b);
         State.Bases[original] = candidate;

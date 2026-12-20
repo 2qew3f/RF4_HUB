@@ -638,7 +638,7 @@ function storageOptions(c) {
         tr('。请保留原游戏，更新前先退出游戏并停止本地服务。')
       : tag(tr('暂不可用'), 'neutral') +
         ('<b>' + tr('当前目录无法链接') + '</b>') +
-        esc(c.linkReason || tr('需要同一 NTFS 卷上的完整游戏目录。'))) +
+        esc(nativeText(c.linkReason) || tr('需要同一 NTFS 卷上的完整游戏目录。'))) +
     '</span></label><label><input type="radio" name="storage" id="managed" ' +
     (eligible ? '' : 'checked') +
     ('><span><strong>' + tr('独立托管') + '</strong><b>' + tr('最多需要 ')) +
@@ -649,6 +649,10 @@ function storageOptions(c) {
     hint(tr('资料库：') + model.root + tr('　可用 ') + bytes(model.available))
   )
 }
+function linkedScanIssue(b, scan) {
+  return b?.linked && scan?.linkableBytes === 0 && scan.linkReason && !live.busy &&
+    b.source?.toUpperCase() === scan.directory.toUpperCase() ? scan.linkReason : ''
+}
 function existingGames(b, scan) {
   const games = db.worlds.filter(w => w.setup.baseId === b.id)
   const rows = active().filter(w => w.setup.baseId === b.id)
@@ -657,18 +661,21 @@ function existingGames(b, scan) {
   const location = scan ? hint(scan.directory) : ''
   const source = !scan || scan.directory.toUpperCase() === b.source?.toUpperCase()
   const switched = !source && b.linked
+  const issue = linkedScanIssue(b, scan)
   const one = rows.length === 1 && !switched && b.healthy ? rows[0] : null
   const actions = (archived ? button(tr('查看归档'), 'viewArchive') : '') +
     (backups ? button(tr('从备份恢复'), 'allSaves') : '') +
-    (b.healthy ? plain(tr('开始新存档'), 'fromBase', b.id, 'plus') : '')
+    (b.healthy && !issue ? plain(tr('开始新存档'), 'fromBase', b.id, 'plus') : '')
   popup(tr('查看已有游戏') + ' · RF4 ' + b.version,
     location +
-    (switched ? note(tr('这个版本已链接到另一个目录。若原游戏已移动，请先重新定位。'), 'warning') + hint(b.source)
+    (issue ? note(esc(nativeText(issue)), 'warning') + hint(tr('已保留原目录链接设置和游戏进度。'))
+      : switched ? note(tr('这个版本已链接到另一个目录。若原游戏已移动，请先重新定位。'), 'warning') + hint(b.source)
       : note(tr('已保留已有游戏与进度，无需重新创建。'))) +
     (one ? panel(esc(one.name), kinds[mode(one.setup)] + ' · ' + esc(pkg(one.setup.serverId)?.version || ''), status(one))
       : gameRows(rows)),
     cancel() + actions +
-    (b.linked && (!b.healthy || switched) ? hot(tr('重新定位'), scan ? 'relinkScan' : 'relink', b.id, 'folder')
+    (issue ? hot(tr('重新选择'), 'scan', '', 'folder')
+      : b.linked && (!b.healthy || switched) ? hot(tr('重新定位'), scan ? 'relinkScan' : 'relink', b.id, 'folder')
        : !b.healthy ? hot(tr('重新校验'), 'verifyBase', b.id, 'refresh') : one ? play(one) : ''),
     true)
 }
@@ -705,6 +712,7 @@ function scanResult(c) {
   const builds = playable ? db.bases.filter(b => b.build === c.build && b.version === c.version && standalone(b)) : []
   const duplicate = builds.find(b => b.healthy && b.source?.toUpperCase() === c.directory.toUpperCase()) ||
     builds.find(b => b.healthy) || builds.find(b => b.linked && db.worlds.some(w=>w.setup.baseId===b.id))
+  if (linkedScanIssue(duplicate, c) && !c.service && !ui.pick?.existing) return existingGames(duplicate, c)
   if (duplicate && !ui.pick?.existing && !c.service &&
       (db.worlds.some(w => w.setup.baseId === duplicate.id) || db.backups.some(p => p.setup.baseId === duplicate.id)))
     return existingGames(duplicate, c)
@@ -757,7 +765,7 @@ function scanResult(c) {
       serverSummary(c.service) +
       (playable
         ? (duplicate
-            ? note(
+            ? linkedScanIssue(duplicate, c) ? note(esc(nativeText(c.linkReason)), 'warning') : note(
                 tr('已使用') +
                   (duplicate.linked ? tr('链接原目录') : tr('独立托管')) +
                   tr('。可直接使用或更改存放方式。')

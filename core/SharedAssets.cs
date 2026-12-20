@@ -48,8 +48,11 @@ internal static class SharedAssets
         }
         return false;
     }
-    internal static bool LinkExternal(string source, string target) =>
-        OperatingSystem.IsWindows() && CreateHardLink(target, source, IntPtr.Zero);
+    internal static int LinkExternal(string source, string target)
+    {
+        if (!OperatingSystem.IsWindows()) return 50; // ERROR_NOT_SUPPORTED
+        return CreateHardLink(target, source, IntPtr.Zero) ? 0 : Marshal.GetLastPInvokeError();
+    }
 
     public static bool Link(string source, string target)
     {

@@ -14,7 +14,6 @@ KEYS = [
     "GameAssembly.dll",
     "UnityPlayer.dll",
     "baselib.dll",
-    "steam_api64.dll",
     "rf4_x64_Data/boot.config",
     "rf4_x64_Data/globalgamemanagers",
     "rf4_x64_Data/globalgamemanagers.assets",
@@ -92,7 +91,9 @@ def main():
         matches += result == "MATCH"
         incomplete |= result in ("CHANGED", "UNREADABLE")
         print(f"{result:10} {item['path']}")
-    extra = False
+    extra = (root / "steam_api64.dll").is_file()
+    if extra:
+        print("REMOVE     steam_api64.dll")
     for rel in INDICATORS:
         try:
             checked_path(root, rel)

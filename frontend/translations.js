@@ -1,5 +1,7 @@
 'use strict'
 const translations = {
+  "请删除 steam_api64.dll": {"en":"Remove steam_api64.dll","fr":"Supprimez steam_api64.dll","ru":"Удалите steam_api64.dll"},
+  "请先退出游戏，删除上方游戏目录中的 steam_api64.dll，然后重新检查。无需清理备份。": {"en":"Close the game, delete steam_api64.dll from the game folder shown above and check again. Leave backups untouched.","fr":"Fermez le jeu, supprimez steam_api64.dll du dossier indiqué et relancez la vérification. Conservez les sauvegardes.","ru":"Закройте игру, удалите steam_api64.dll из указанной папки и повторите проверку. Не меняйте резервные копии."},
   "将附加项移入备份": {"en":"Back up extra components","fr":"Sauvegarder les composants ajoutés","ru":"Переместить дополнения в резервную копию"},
   "备份位置：": {"en":"Backup folder: ","fr":"Dossier de sauvegarde : ","ru":"Папка резервной копии: "},
   "请先退出游戏并停止本地服务。以上项目将从原目录移走，文件夹内的内容会一起移动。Hub 随后会重新检查游戏文件。": {"en":"Close the game and stop local services first. Hub will move the listed items, including all folder contents, out of the game folder and then check the game files again.","fr":"Quittez le jeu et arrêtez les services locaux. Hub déplacera les éléments indiqués avec tout leur contenu, puis vérifiera à nouveau les fichiers du jeu.","ru":"Закройте игру и остановите локальные службы. Hub переместит перечисленные файлы и папки со всем содержимым, затем снова проверит файлы игры."},

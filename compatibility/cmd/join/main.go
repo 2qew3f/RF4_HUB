@@ -1164,6 +1164,7 @@ func executeGameLaunch(req launchRequest) (result startTaskResult) {
 	cfg.Cert, cfg.certPEM, cfg.certFromLocal = sessionCfg.Cert, sessionCfg.certPEM, false
 	cfg.Region = sessionCfg.Region
 	if err := saveConfig(req.ConfigPath, cfg); err != nil {
+		res.FailureCode = "configWriteFailed"
 		res.Err = "保存配置失败: " + err.Error()
 		return res
 	}
@@ -1194,12 +1195,14 @@ func executeGameLaunch(req launchRequest) (result startTaskResult) {
 	alreadyRunning := gameRunning()
 	if alreadyRunning {
 		logf("检测到游戏已经在运行，取消重复启动")
+		res.FailureCode = "busy"
 		res.Err = "游戏已经在运行，请先退出当前游戏后再启动"
 		return res
 	}
 
 	if err := materializeRuntimeCertificate(&cfg); err != nil {
 		logf("准备运行时证书失败: %v", err)
+		res.FailureCode = "certificateInvalid"
 		res.Err = err.Error()
 		return res
 	}
@@ -1209,6 +1212,7 @@ func executeGameLaunch(req launchRequest) (result startTaskResult) {
 	certStep, err := ensureCertFile(cfg.Cert)
 	if err != nil {
 		logf("校验证书失败: %v", err)
+		res.FailureCode = "certificateInvalid"
 		res.Err = err.Error()
 		return res
 	}
@@ -1220,6 +1224,7 @@ func executeGameLaunch(req launchRequest) (result startTaskResult) {
 	if !certTrusted {
 		if err := ensureCert(cfg.Cert); err != nil {
 			logf("安装证书失败: %v", err)
+			res.FailureCode = "certificateFailed"
 			res.Err = err.Error()
 			return res
 		}
@@ -1233,6 +1238,10 @@ func executeGameLaunch(req launchRequest) (result startTaskResult) {
 		logf("需要提高权限写入 hosts: %s", hostsIP)
 		if err := runElevated(hostsIP); err != nil {
 			logf("写入 hosts 失败: %v", err)
+			res.FailureCode = "hostsFailed"
+			if errors.Is(err, errConnectionChanged) {
+				res.FailureCode = "hostsConflict"
+			}
 			res.Err = "需要管理员权限写入 hosts。\n" + err.Error()
 			return res
 		}
@@ -1240,6 +1249,7 @@ func executeGameLaunch(req launchRequest) (result startTaskResult) {
 		hostsOK, notes = verifyHostsWithRetry(hostsIP)
 		logf("hosts 写入后校验: ok=%v %s", hostsOK, strings.Join(notes, "; "))
 		if !hostsOK {
+			res.FailureCode = "hostsFailed"
 			res.Err = "hosts 自动还原后仍不一致，请手动检查：\n" + strings.Join(notes, "\n")
 			return res
 		}
@@ -1265,6 +1275,7 @@ func executeGameLaunch(req launchRequest) (result startTaskResult) {
 	dllStep, err := checkClientDLL(game, true)
 	if err != nil {
 		logf("客户端 DLL 自检失败: %v", err)
+		res.FailureCode = "dllFailed"
 		res.Err = err.Error()
 		return res
 	}
@@ -1293,6 +1304,7 @@ func executeGameLaunch(req launchRequest) (result startTaskResult) {
 		modStep, _, err := applyMods(exeDir(), filepath.Dir(game), m, true)
 		if err != nil {
 			logf("部署模组失败: %v", err)
+			res.FailureCode = "modsFailed"
 			res.Err = err.Error()
 			return res
 		}
@@ -1311,6 +1323,7 @@ func executeGameLaunch(req launchRequest) (result startTaskResult) {
 		started = time.Now()
 		if err := req.EnsureLoginProxy(plan, port, cfg.Cert); err != nil {
 			logf("启动登录代理失败: %v", err)
+			res.FailureCode = "proxyFailed"
 			res.Err = "本机 443 端口无法监听，无法启动登录代理。\n请确认没有其他程序占用 443。\n" + err.Error()
 			return res
 		}
@@ -1341,6 +1354,7 @@ func executeGameLaunch(req launchRequest) (result startTaskResult) {
 	}
 	if err := writeGameSession(cfg.Region, req.Session, time.Now()); err != nil {
 		logf("写入游戏登录会话失败: %v", err)
+		res.FailureCode = "sessionWriteFailed"
 		res.Err = "无法写入游戏登录会话，已取消启动。\n" + err.Error()
 		return res
 	}
@@ -1355,6 +1369,7 @@ func executeGameLaunch(req launchRequest) (result startTaskResult) {
 	cmd, err := launchGame(game, cfg.Region)
 	if err != nil {
 		logf("启动游戏失败: %v", err)
+		res.FailureCode = "processFailed"
 		res.Err = "启动游戏失败:\n" + err.Error()
 		return res
 	}

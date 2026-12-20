@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -110,7 +111,30 @@ func serveHubSession(input io.Reader, output io.Writer, args []string) int {
 	return 0
 }
 
+// Low-integrity executables cannot write to the normal user certificate store
+// or game profile. Diagnose this before asking for credentials or consent.
+func lowIntegrityProcess() bool {
+	var label struct {
+		windows.Tokenmandatorylabel
+		sid [68]byte // SECURITY_MAX_SID_SIZE
+	}
+	var size uint32
+	err := windows.GetTokenInformation(windows.GetCurrentProcessToken(), windows.TokenIntegrityLevel,
+		(*byte)(unsafe.Pointer(&label)), uint32(unsafe.Sizeof(label)), &size)
+	if err != nil || label.Label.Sid == nil {
+		return false
+	}
+	return restrictedLabel(label.Label.Sid)
+}
+
+func restrictedLabel(sid *windows.SID) bool {
+	return sid.IsWellKnown(windows.WinLowLabelSid) || sid.IsWellKnown(windows.WinUntrustedLabelSid)
+}
+
 func runHubSession(r hubRequest, cli runtimeOverrides, canceled func() bool, send func(string)) (status string) {
+	if lowIntegrityProcess() {
+		return "lowIntegrity"
+	}
 	local, path := loadConfig()
 	if r.World != "" {
 		expected := filepath.Join(exeDir(), "join.json")
@@ -214,6 +238,8 @@ func runHubSession(r hubRequest, cli runtimeOverrides, canceled func() bool, sen
 			return "gateway"
 		case result.PopupErr != "":
 			return "earlyExit"
+		case result.FailureCode != "":
+			return result.FailureCode
 		default:
 			return "launchFailed"
 		}

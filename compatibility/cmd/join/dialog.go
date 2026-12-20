@@ -1085,6 +1085,7 @@ type browseTaskResult struct {
 
 type startTaskResult struct {
 	Config         config
+	FailureCode    string // Fixed Hub protocol status, never a raw error or path.
 	Err            string
 	PopupErr       string
 	RepairedNotice string

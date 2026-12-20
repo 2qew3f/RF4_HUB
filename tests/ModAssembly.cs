@@ -72,13 +72,16 @@ internal sealed partial class Offline
         Expect(plan.MissingMod==id && feed.Lookups==count && feed.Count==2, "tampered MOD cache requires explicit acquisition");
     }
 
-    private void CheckWaterFeatures(Vault v, Setup chosen, Package client, Package map)
+    private void CheckWaterFeatures(Vault v, Setup chosen, Package client, Package map, Package tickets)
     {
         var setup = chosen with { Mods = [new(map.Id)] };
         var result = v.Plan(setup);
         Expect(result.Blocks.Count == 0 && result.Notices.Count(x => x.Contains("码头售票")) == 1 &&
             result.Notices.Any(x => x.Contains("原版货架") && x.Contains("站点传送")),
             "missing optional hints are deduplicated and advisory");
+        var ticketPlan = v.Plan(chosen with { Mods = [new(tickets.Id)] });
+        Expect(ticketPlan.Blocks.Count == 0 && ticketPlan.Notices.Any(x => x.Contains("码头售票")),
+            "ticket policy without a boatstation POI still requests ticket capability");
         Expect(!v.Plan(chosen).Notices.Any(x => x.Contains("未确认支持")) &&
             !v.Plan(setup with { Mods = [new(map.Id, false)] }).Notices.Any(x => x.Contains("未确认支持")),
             "ordinary waters and disabled maps need no extension checks");
@@ -184,6 +187,16 @@ internal sealed partial class Offline
                 rods.Mod!.Contract!.Client.Contains("placement.item@1"),
                 "derive both-side water and item requirements without executing code");
 
+            var tickets = Pack("sample.tickets", [new
+            {
+                kind = "map", id = "sample.tickets.map", sceneName = "level_tickets", mapKey = "level_tickets",
+                serverLocationKey = "sample.tickets.port",
+                data = new
+                {
+                    travel = new { mode = "independent" },
+                    waterRuntime = new { services = new { ticketItemIds = new { skiff = "sample.tickets.ticket" } } }
+                }
+            }]);
             CheckWaterFeatures(v, chosen, client, Pack("sample.harbour", [new
             {
                 kind = "map", id = "sample.harbour.map", sceneName = "level_harbour", mapKey = "level_harbour",
@@ -199,7 +212,7 @@ internal sealed partial class Offline
                         new { kind = "shop", interaction = "food", properties = new { nativeShelf = "food_store_02" } }
                     }
                 }
-            }]));
+            }]), tickets);
             var old = Add(v, "enhanced", ("config.yaml", "old"));
             Expect(v.Plan(chosen with { ServerId = old.Id }).Blocks.Any(x => x.Contains("water.habitat@1")),
                 "a stock version alone cannot prove server support");

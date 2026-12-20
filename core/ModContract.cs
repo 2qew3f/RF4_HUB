@@ -121,6 +121,8 @@ internal sealed class ModBindings
             if (Field(water, "services").ValueKind == JsonValueKind.Object) Both("water.services@1");
             // Optional extensions shipped across different builds of the same API.
             // They are advisory, unlike an explicit requiresRuntime constraint.
+            if (Field(Field(water, "services"), "ticketItemIds").ValueKind == JsonValueKind.Object)
+                bindings.WaterFeatures.Add("boatstation");
             if (Text(props, "waterStopMarkers") == "lifebuoy")
                 bindings.WaterFeatures.Add("waterStopMarkers");
             if (Field(data, "pointsOfInterest") is { ValueKind: JsonValueKind.Array } points)

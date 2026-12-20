@@ -144,12 +144,13 @@ public sealed partial class Vault
     {
         var plan = scan.ExtraBackup ?? throw new HubError("请重新检查目录。");
         var root = Disk.Input(scan.Directory);
-        EnsurePathIdle(root);
-        if (scan.RootServer is { Length: > 0 } server) EnsurePathIdle(server);
         var current = Scan(root, false, scan.Depot, work, scan.RootServer);
         Require(!scan.WithBackup && scan.Build == current.Build && scan.Reference == current.Reference &&
             scan.Extras.SequenceEqual(current.Extras) && PlanExtraBackup(current) is { } fresh &&
             fresh.Items.SequenceEqual(plan.Items), "目录内容已变化，请重新检查后再试。");
+        CloseExtraGame(root, work);
+        EnsurePathIdle(root);
+        if (scan.RootServer is { Length: > 0 } server) EnsurePathIdle(server);
         var backup = Disk.Child(root, "_official_backup/Hub-Extras-" + plan.Token);
         Disk.NoLinks(backup);
         Require(backup == plan.Destination && !Path.Exists(backup), "备份目录已存在，请重新检查目录。");
@@ -172,7 +173,7 @@ public sealed partial class Vault
                 work.Token.ThrowIfCancellationRequested();
                 Disk.NoLinks(move.Source);
                 Disk.NoLinks(move.Target);
-                MoveItem(move.Source, move.Target);
+                MoveExtra(move.Source, move.Target, work, true);
                 done++;
                 work.Report("移动客户端附加项", item: move.Rel);
             }
@@ -191,7 +192,7 @@ public sealed partial class Vault
                 {
                     Disk.NoLinks(move.Target);
                     Disk.NoLinks(move.Source);
-                    MoveItem(move.Target, move.Source);
+                    MoveExtra(move.Target, move.Source, new Work(), false);
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException or HubError) { partial = true; }
             }

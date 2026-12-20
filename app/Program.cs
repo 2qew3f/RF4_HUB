@@ -108,6 +108,17 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args is ["--backup-extras", ..])
+        {
+            // One operation only. Never open the web UI, library, updater or launchers elevated.
+            Environment.ExitCode = 2;
+            if (args is not [_, var root, var token, var mask]) return;
+            try { Vault.RunExtraBackup(root, token, mask); Environment.ExitCode = 0; }
+            catch (UnauthorizedAccessException) { Environment.ExitCode = 5; }
+            catch (IOException e) when ((e.HResult & 0xffff) is 32 or 33) { Environment.ExitCode = 32; }
+            catch (Exception) { Environment.ExitCode = 2; }
+            return;
+        }
         Startup.Start();
         if (args is ["--finish-update" or "--recover-update", ..])
         {

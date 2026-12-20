@@ -10,7 +10,7 @@ internal sealed partial class HubForm
     private readonly HubUpdates updates = new(Program.Profile, Application.ProductVersion?.Split('+')[0] ?? "");
     private HubSession session;
     private HubSession NewSession() =>
-        new(vault, Chosen, Application.ProductVersion, Program.BesideHub(vault.Root), Program.DefaultRoot);
+        new(vault, Chosen, Application.ProductVersion, Program.BesideHub(vault.Root), Program.DefaultRoot, ElevateExtraBackup);
 
     private static string Error(Exception e) => e switch
     {

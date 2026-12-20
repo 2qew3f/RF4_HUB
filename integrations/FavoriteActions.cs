@@ -83,15 +83,13 @@ public sealed partial class Vault
         return start;
     }
 
-    // Only the selected child receives the short-lived pipe. No password in
-    // arguments, environment, clipboard, login JSON or responses to the WebView.
-    internal static Process StartLoginProcess(ProcessStartInfo start, SavedLogin? saved)
+
+    // Test-only compatibility probe. Production paths use the Hub session protocol.
+    internal static Process StartLoginProcess(ProcessStartInfo start, SavedLogin saved)
     {
-        if (saved == null || saved.Account == "")
-            return Process.Start(start) ?? throw new HubError("无法打开登录窗口。");
         start.RedirectStandardInput = true;
         start.Environment["RF4_HUB_LOGIN_PIPE"] = "1";
-        var process = Process.Start(start) ?? throw new HubError("无法打开登录窗口。");
+        var process = Process.Start(start) ?? throw new HubError("无法启动登录组件。");
         try
         {
             using var stream = process.StandardInput.BaseStream;
@@ -99,12 +97,5 @@ public sealed partial class Vault
             return process;
         }
         catch { process.Dispose(); throw; }
-    }
-
-    internal void JoinFavorite(string id)
-    {
-        var saved = FavoriteVault.Read(FavoritePath).Find(x => x.Id == id)
-            ?? throw new HubError("找不到这条收藏。");
-        OpenGuest(FavoriteCommand(saved), saved);
     }
 }

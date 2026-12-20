@@ -66,13 +66,23 @@ internal static class UnifiedEntry
     internal static bool LoginReady()
     {
         try { CheckLogin(); return true; }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or HubError) { return false; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or HubError or JsonException) { return false; }
     }
 
-    internal static void CheckLogin()
+    internal static void CheckLogin(bool verifyBinary = false)
     {
         Disk.NoLinks(LoginPath);
         Require(File.Exists(LoginPath), "缺少登录组件 compatibility/bin/join.exe。请检查安全软件的隔离记录，并核对 RF4 Hub 安装包。");
+        var manifest = Combine(ComponentRoot, "compatibility", "rf4hub-compatibility.json");
+        Disk.NoLinks(manifest);
+        if (!File.Exists(manifest)) return;
+        const string incompatible = "登录组件版本不匹配，请重新解压完整的 Hub 安装包。";
+        var info = Disk.Read<JsonElement>(manifest, 65536);
+        Require(info.ValueKind == JsonValueKind.Object &&
+            info.TryGetProperty("session_protocol", out var protocol) && protocol.ValueKind == JsonValueKind.Number &&
+            protocol.TryGetInt32(out var version) && version == 1 &&
+            info.TryGetProperty("session_sha256", out var hash) && hash.ValueKind == JsonValueKind.String &&
+            hash.GetString() is { Length:64 } digest && (!verifyBinary || Disk.Sha(LoginPath) == digest), incompatible);
     }
 
     internal static bool LanAddress(IPAddress ip) => ip.GetAddressBytes() switch
@@ -109,9 +119,6 @@ internal static class UnifiedEntry
                     "邀请不完整或游戏版本不匹配，请向房主索取新邀请。");
                 Require(long.TryParse(parts[4],out long until) && until > DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                     "邀请已过期，请房主重新邀请。");
-                start.Environment["RF4_HUB_GUEST"] = parts[2];
-                start.Environment["RF4_HUB_TICKET"] = parts[3];
-                start.Environment["RF4_HUB_TARGET"] = parts[0];
             }
         }
         return start;

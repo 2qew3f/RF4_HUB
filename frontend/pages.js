@@ -1,5 +1,33 @@
 'use strict'
 
+function playerResult(state, id = '') {
+  if (id) go('home', id)
+  const prompt = state.signIn
+  if (!prompt) {
+    if (state.rememberFailed) return toast(tr('游戏已启动，但未能保存密码。'))
+    return toast(tr('正在启动游戏'))
+  }
+  const message = prompt.reason === 'denied' ? tr('账号或密码不正确。') :
+    prompt.reason === 'expired' ? tr('登录会话已过期。') : ''
+  const title = id ? world(id)?.name : prompt.server
+  popup(tr('玩家登录') + (title ? ' · ' + title : ''),
+    (message ? note(esc(message), 'warning') : '') +
+    input('playerAccount', tr('玩家账号'), prompt.account).replace('maxlength="80"', 'maxlength="128"') +
+    '<label class="field">' + tr('玩家密码') +
+    '<input type="password" id="playerPassword" autocomplete="new-password" maxlength="256"></label>' +
+    (prompt.canRemember ? tick('rememberPlayer', tr('记住这个存档的账号和密码')) +
+      hint(tr('仅在自己的电脑上保存。使用同一 Windows 账号的人也能快速登录。')) : ''),
+    cancel() + hot(tr('启动游戏'), 'playerLogin', prompt.token, 'play'))
+  const field = $('playerPassword')
+  if (prompt.account) field.focus()
+  field.onkeydown = e => {
+    if (e.key === 'Enter' && !e.isComposing) {
+      e.preventDefault()
+      dlg.querySelector('[data-action=playerLogin]').click()
+    }
+  }
+}
+
 Object.assign(actions, {
   allSaves: () => {
     ui.saveScope = 'all'
@@ -28,7 +56,7 @@ Object.assign(actions, {
       tr(live.lan ? '停止开服 · ' : '关闭环境 · ') + w.name,
       impact + (game
         ? note(tr('请先在游戏内保存进度。Hub 会请求游戏正常退出，等待退出确认后才会停止服务。'), 'warning')
-        : '') + hint(tr('关闭此环境的登录窗口、Hub 服务和本地资源，释放共享资源。Hub 将保持打开。')),
+        : '') + hint(tr('关闭此环境的连接组件、Hub 服务和本地资源，释放共享资源。Hub 将保持打开。')),
       tr(live.lan ? '停止开服' : '关闭环境'),
       () => run('stop', { id }, () => toast(w.name + tr(' 已关闭'))),
       true
@@ -120,19 +148,21 @@ Object.assign(actions, {
           (room && info.ready ? hot(tr('管理房间'), 'invitations', id, 'play') : '')
       )
     }),
-  focusLogin: id => post('focusLogin', { id }),
-  login: id => run('login', { id }, () => go('home', id)),
-  start: id =>
-    run('start', { id }, state => {
-      go('home', id)
-      if (state.status !== 'joining' && state.status !== 'game')
-        popup(
-          tr('服务仍在准备中'),
-          hint(tr('Hub 会继续在后台准备服务。就绪后，首页会显示启动游戏的按钮。')),
-          cancel() + button(tr('查看 Hub 状态'), 'focus', id)
-        )
-      else toast(tr('Hub 已打开登录窗口，请在其中继续。'))
-    }),
+  login: id => run('login', { id }, state => playerResult(state, id)),
+  start: id => run('start', { id }, state => playerResult(state, id)),
+  playerLogin: token => {
+    if (job || !dlg.open || !$('playerPassword')) return
+    const account = $('playerAccount').value.trim()
+    const password = $('playerPassword').value
+    if (!account || !password) return toast(tr('请填写账号和密码'))
+    const remember = !!$('rememberPlayer')?.checked
+    $('playerPassword').value = ''
+    dlg.close()
+    return run('playerLogin', { token, account, password, remember }, state => playerResult(state, state.worldId))
+  },
+  restoreConnection: () => ask(tr('还原连接设置'),
+    hint(tr('请先退出游戏。只清理 Hub 添加的 Hosts 记录和证书。')),
+    tr('还原连接设置'), () => run('restoreConnection')),
   blocked: id =>
     popup(
       tr('请先释放当前服务'),

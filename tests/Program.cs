@@ -285,7 +285,7 @@ if (args is ["lifecycle-check" or "login-close-check",var isolated])
         try
         {
             var state=v.StartEnvironment(w.Id,work,login);
-            Require(state.Ready && (login ? state.Status=="joining" : state.Active.Length==4),"服务未全部就绪");
+            Require(state.Ready && (login ? state.SignIn != null && !state.Active.Contains("join") : state.Active.Length==4),"服务未全部就绪");
             Console.WriteLine("Ready "+string.Join(",",state.Active));
         }
         finally
@@ -294,7 +294,7 @@ if (args is ["lifecycle-check" or "login-close-check",var isolated])
         }
         Require(v.Runtime().Status=="idle" && v.State.ResourceWorld==null,"进程或资源没有释放");
     }
-    Console.WriteLine(login?"OK: login window closed with environment":"OK: cold start, stop, restart, stop");
+    Console.WriteLine(login?"OK: Hub requested credentials without an external window":"OK: cold start, stop, restart, stop");
     return;
 }
 

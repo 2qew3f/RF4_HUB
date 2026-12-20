@@ -96,19 +96,6 @@ public sealed partial class Vault
             .Where(UnifiedEntry.LanAddress).Select(a => $"{a}:443|{key}").Distinct().ToArray();
     }
 
-    public void JoinLan(string invitation)
-    {
-        OpenGuest(UnifiedEntry.GuestCommand(invitation), null);
-    }
-
-    private void OpenGuest(ProcessStartInfo start, SavedLogin? saved)
-    {
-        if (State.Preferences.LocalResourcesOnly) start.Environment["RF4_HUB_LOCAL_ONLY"] = "1";
-        UnifiedEntry.CheckLogin();
-        Require(!Runtime().Busy, "请先关闭当前环境、游戏或登录窗口，再加入朋友的游戏。");
-        using var process = StartLoginProcess(start, saved);
-    }
-
     public LiveState Start(string id, Work work) => StartEnvironment(id, work, true);
     internal LiveState StartEnvironment(string id, Work work, bool openLogin, bool hostLan = false)
     {

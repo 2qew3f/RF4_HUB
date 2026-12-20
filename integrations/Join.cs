@@ -7,8 +7,7 @@ public sealed partial class Vault
     private const string JoinAddress = "127.0.0.1:443";
     private const string JoinEndpoint = "https://" + JoinAddress + "/.well-known/rf4-join.json";
 
-    // Only the desktop login program runs. Each world supplies its own
-    // configuration, never an executable from an older server archive.
+    // Each world supplies configuration, never an executable from a server archive.
     internal void BindLogin(World w, string server, bool managedIdentity = false)
     {
         var package = State.Package(w.Setup.ServerId);
@@ -22,8 +21,7 @@ public sealed partial class Vault
         if (File.Exists(path))
         {
             var preferences = Disk.Read<JsonObject>(path, 131072);
-            // Preserve login-window preferences while Hub owns environment
-            // preferences; never read or supply a password for the user.
+            // Keep the previous account hint when rebinding this world.
             foreach (string field in new[] { "language", "system_language", "theme", "accent_color", "account" })
                 if (preferences[field] is JsonValue value && value.TryGetValue<string>(out var text) && text.Length <= 256)
                     node[field] = text;
@@ -42,7 +40,7 @@ public sealed partial class Vault
         Disk.Write(path, node);
     }
 
-    internal ProcessStartInfo LoginCommand(World w, string account = "", string ticket = "", string target = "")
+    internal ProcessStartInfo LoginCommand(World w)
     {
         var root = WorldPath(w.Id);
         var server = Combine(root, "server");
@@ -55,13 +53,6 @@ public sealed partial class Vault
         start.ArgumentList.Add(w.Setup.Region);
         LocalEnvironment(start, w);
         UnifiedEntry.Apply(start, w, root);
-        start.Environment["RF4_HUB_CONTINUE"]="1";
-        if (account != "" && ticket != "" && target != "")
-        {
-            start.Environment["RF4_HUB_GUEST"] = account;
-            start.Environment["RF4_HUB_TICKET"] = ticket;
-            start.Environment["RF4_HUB_TARGET"] = target;
-        }
         if (State.Preferences.LocalResourcesOnly) start.Environment["RF4_HUB_LOCAL_ONLY"] = "1";
         return start;
     }
@@ -74,7 +65,7 @@ public sealed partial class Vault
             start.Environment["RF4_OFCM_PRIVATE_SERVER_ONLY"] = "1";
     }
 
-    public LiveState Login(string id, Work work, bool alreadyChecked = false, string account = "", string ticket = "")
+    public LiveState Login(string id, Work work, bool alreadyChecked = false, string account = "", string ticket = "", string password = "", bool remember = false)
     {
         var w = State.World(id);
         Standalone.RequireLaunch(State.Base(w.Setup.BaseId), Combine(WorldPath(id), "client"));
@@ -82,36 +73,30 @@ public sealed partial class Vault
             CheckWorld(id, work, false);
         var live = Runtime();
         Require(live.WorldId == id && live.Ready && live.Status != "game", "请等待本环境的服务就绪，再启动游戏。");
-        if (live.Status == "joining")
-        {
-            FocusLogin(id);
-            return live;
-        }
+        Require(live.Status != "joining", "正在处理上一次连接，请稍后重试。");
         if (!alreadyChecked)
             ActivateAssets(w, work);
         UnifiedEntry.CheckLogin();
         Require(ticket == "" || live.Lan, "房间已关闭，请重新开房。");
         if (w.Setup.HasClient && State.Package(w.Setup.ServerId).Kind=="enhanced")
             Configuration.BindClientIdentity(WorldPath(id));
-        var start = LoginCommand(w, account, ticket, JoinAddress);
-        work.Report("RF4 Hub 正在打开登录窗口");
-        SavedLogin? saved = null;
-        if (ticket == "" && !live.Lan)
+        var start = LoginCommand(w);
+        if (password == "" && ticket == "" && !live.Lan)
         {
-            try { saved = SoloLogin(id); }
+            try
+            {
+                if (SoloLogin(id) is { } saved) (account, password) = (saved.Account, saved.Password);
+            }
             catch (Exception e) when (e is HubError or IOException or JsonException or UnauthorizedAccessException)
-            { work.Report("无法读取登录收藏，请在登录窗口手动登录。"); }
+            { work.Report("无法读取登录收藏，请手动登录。"); }
         }
-        using var process = StartLoginProcess(start, saved);
-        if (process.WaitForExit(400))
-            throw new HubError("登录窗口提前退出，请返回 Hub 查看服务状态和诊断。");
-        Disk.NoLinks(LoginRecord);
-        Disk.Write(LoginRecord, new LocalLogin(id, process.Id, process.StartTime.ToUniversalTime().Ticks));
-        Commit("打开 RF4 Hub 登录窗口", w.Name, id);
-        return Runtime();
+        if (account == "" && !live.Lan)
+            account = Disk.Read<JsonObject>(Combine(start.WorkingDirectory, "join.json"), 131072)["account"]?.GetValue<string>() ?? "";
+        var target = new PlayerTarget(id, JoinAddress, "", "", live.Lan);
+        return LaunchPlayer(start, target, account, password, ticket, remember, work);
     }
     // A PID alone can be reused. Match start time and executable too, including
-    // after Hub restarts. Guest windows never receive a local ownership record.
+    // after Hub restarts. Guest sessions never receive a local ownership record.
     private sealed record LocalLogin(string World, int Pid, long Started);
     private string LoginRecord => Combine(Root, "reports", "local-login.json");
     internal string? LoginOwner(Running p)
@@ -127,20 +112,5 @@ public sealed partial class Vault
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or HubError) { }
         return null;
-    }
-    public void FocusLogin(string id)
-    {
-        var exe = Combine(WorldPath(State.World(id).Id), "server", "bin", "join.exe");
-        foreach (var item in Processes().Where(x => x.Name == "join" && (CI.Equals(x.Path, exe) || LoginOwner(x) == id)))
-        {
-            using var p = Process.GetProcessById(item.Id);
-            if (!CI.Equals(p.MainModule?.FileName, item.Path) || p.StartTime.ToUniversalTime() != item.Started || p.MainWindowHandle == IntPtr.Zero)
-                continue;
-            if (IsIconic(p.MainWindowHandle))
-                ShowWindowAsync(p.MainWindowHandle, 9);
-            SetForegroundWindow(p.MainWindowHandle);
-            return;
-        }
-        throw new HubError("登录窗口正在初始化，请稍后重试。");
     }
 }

@@ -127,7 +127,7 @@ public sealed partial class Vault
         {
             bool revoke=command=="roomRevoke";
             Require(command!="roomInvite" || LanInvitations(id).Contains(endpoint),"网络地址已变更，请重新选择。");
-            Require(command!="roomPlay" || live.Status=="launcher","请先退出当前游戏或登录窗口。");
+            Require(command!="roomPlay" || live.Status=="launcher","请先退出游戏并等待连接关闭。");
             var reply=await Call("room/invite",new {username=user,revoke});
             if (revoke) return new {revoked=true};
             var ticket=reply.GetProperty("ticket").GetString();

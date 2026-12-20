@@ -158,10 +158,3 @@ func restoreManagedConnection() error {
 	}
 	return hostErr
 }
-
-func finishManagedConnection() {
-	if err := restoreManagedConnection(); err != nil {
-		logf("连接还原未完成: %v", err)
-		messageBox("连接还原未完成。请打开登录窗口，选择「还原官方配置」重试。", appTitle, mbOK|mbIconError)
-	}
-}

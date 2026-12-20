@@ -12,6 +12,12 @@ function post(action, args = {}) {
   })
 }
 function receive({ data }) {
+  if (data.type === 'restoreWarning') {
+    const message = tr('连接还原未完成，请退出游戏后在设置中重试。')
+    if (dlg.open || wait.open) toast(message)
+    else popup(tr('还原连接设置'), note(esc(message), 'warning'), cancel() + hot(tr('还原连接设置'), 'restoreConnection'))
+    return
+  }
   if (data.type === 'diagnostic') {
     const { worldId, runs, notify } = data.update
     if (!model || !db || !world(worldId)) return

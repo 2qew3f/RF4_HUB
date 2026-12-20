@@ -204,6 +204,7 @@ internal sealed partial class HubForm : Form
             var update = await Task.Run(() => store.CaptureDiagnostics(current));
             if (operation != null || terminating || store != vault)
                 return;
+            if (store.TakeRestoreWarning()) Send(new { type = "restoreWarning" });
             if (update != null) Send(new { type = "diagnostic", update });
             if (adminWindow is { IsDisposed: false } panel && (current.Panel == null || current.WorldId != panel.WorldId))
                 panel.Close();

@@ -328,7 +328,7 @@ public sealed partial class Vault
         var gamePath = Configuration.Get(yaml, "launcher", "game_path");
         Require(CI.Equals(gamePath, Configuration.GameExe(root)) ||
             (allowRelocation && Configuration.IsManagedClient(root, gamePath)),
-            "登录器指向其他客户端，请修复环境。");
+            "登录配置指向其他客户端，请修复环境。");
         Configuration.CheckLocal(yaml, setup, enhanced, AllowedApis(setup));
         if (!setup.HasClient)
             Require(!LoaderTraces.Any(x => Path.Exists(Disk.Child(client, x))), "无扩展环境出现额外加载器。");

@@ -1,13 +1,6 @@
 //go:build windows
 
-// Command join is a one-click RF4 client launcher.
-//
-// It opens a "服务器连接配置" window where the player sets the server,
-// logs in, confirms the game directory, saves join.json, and can restore the
-// official configuration. On start it prepares certificate trust + hosts,
-// writes the cached login into Session.dat, and launches rf4_x64.exe. The first
-// run may show one UAC prompt because Windows requires administrator rights to
-// edit hosts.
+// Command join is the Hub session worker. Only Hub owns the player interface.
 package main
 
 import (
@@ -850,6 +843,9 @@ func uniqueStrings(values []string) []string {
 }
 
 func main() {
+	if len(os.Args) >= 2 && os.Args[1] == "--hub-session" {
+		os.Exit(serveHubSession(os.Stdin, os.Stdout, os.Args[2:]))
+	}
 	if len(os.Args) == 2 && os.Args[1] == "--hub-restore-hosts" {
 		if applyManagedHosts("") != nil {
 			os.Exit(1)
@@ -860,6 +856,9 @@ func main() {
 		if applyManagedHosts(os.Args[2]) != nil {
 			os.Exit(1)
 		}
+		return
+	}
+	if len(os.Args) == 1 && !diagnoseRequested() {
 		return
 	}
 	setJoinLanguage(resolveJoinLanguage(scanLanguageArg(os.Args[1:]), joinLanguageFromEnv(), ""))
@@ -919,7 +918,6 @@ func main() {
 		logf("模式: --apply-session %s", os.Args[2])
 		if err := applyGameSessionFile(os.Args[2], os.Args[3]); err != nil {
 			logf("写入游戏 Session.dat 失败: %v", err)
-			messageBox(err.Error(), appTitle, mbOK|mbIconError)
 			os.Exit(1)
 		}
 		logf("写入游戏 Session.dat 完成")
@@ -1000,56 +998,16 @@ func main() {
 	lang := resolveJoinLanguage(overrides.Language, joinLanguageFromEnv(), localCfg.Language)
 	setJoinLanguage(lang)
 	resolver := newRuntimeResolver()
-	var resolved runtimeConfig
-	if dryRun {
-		var resolveErr error
-		resolved, resolveErr = resolver.resolve(localCfg, overrides, false)
-		if resolveErr != nil {
-			logf("运行时配置解析失败: %v", resolveErr)
-			messageBox(resolveErr.Error(), appTitle, mbOK|mbIconError)
-			return
-		}
-	} else {
-		// 窗口先用本地/内置值立即出现；远程签名配置与登录缓存在窗口后台补齐，
-		// 否则慢网络或断网时「双击 → 窗口出现」会被网络超时拖住数秒。
-		preview, resolveErr := resolver.resolvePreview(localCfg, overrides)
-		if resolveErr != nil {
-			logf("运行时配置解析失败: %v", resolveErr)
-			messageBox(resolveErr.Error(), appTitle, mbOK|mbIconError)
-			return
-		}
-		resolved = preview
-	}
-	cfg := resolved.Config
-	logf("语言与区域: 系统语言=%s 界面语言=%s 游戏区域=%s", systemJoinLanguage(), lang, cfg.Region)
-	if dryRun {
-		logRuntimeConfig(resolved)
-		logf("配置: 游戏=%q 区域=%s 证书=%s", cfg.GamePath, cfg.Region, cfg.Cert)
-	}
 	if !dryRun {
-		started := time.Now()
-		if managedJoin() {
-			name, _ := windows.UTF16PtrFromString("Local\\RF4Hub-Managed-Join")
-			lock, err := windows.CreateMutex(nil, false, name)
-			if lock != 0 {
-				defer windows.CloseHandle(lock)
-			}
-			if err != nil || gameRunning() {
-				messageBox("请先退出当前游戏或登录窗口。", appTitle, mbOK|mbIconError)
-				return
-			}
-			if err := restoreManagedConnection(); err != nil {
-				messageBox(err.Error(), appTitle, mbOK|mbIconError)
-				return
-			}
-			defer finishManagedConnection()
-		}
-		promptConfig(resolved, localCfg, overrides)
-		logf("配置窗口已关闭，退出（窗口存活 %dms）", time.Since(started).Milliseconds())
-		logf("=== " + appTitle + " 退出 ===")
 		return
 	}
-
+	resolved, err := resolver.resolve(localCfg, overrides, false)
+	if err != nil {
+		logf("运行时配置解析失败: %v", err)
+		return
+	}
+	cfg := resolved.Config
+	logRuntimeConfig(resolved)
 	host, port := cfg.Host, cfg.Port
 	logf("服务器: %s:%d", host, port)
 	started := time.Now()
@@ -1161,13 +1119,6 @@ func canceledGameLaunch(res startTaskResult) startTaskResult {
 // executeGameLaunch 在后台完成配置收集、证书与 hosts 准备、登录代理、Session.dat 写入及启动游戏，
 // 期间不关闭启动器窗口，以便本地服务端与登录代理持续运行直到玩家手动关闭启动器。
 func executeGameLaunch(req launchRequest) (result startTaskResult) {
-	if managedJoin() {
-		defer func() {
-			if !result.Launched {
-				finishManagedConnection()
-			}
-		}()
-	}
 	res := startTaskResult{Field: targetNone}
 	if launchCanceled(req) {
 		return canceledGameLaunch(res)
@@ -1424,7 +1375,6 @@ func executeGameLaunch(req launchRequest) (result startTaskResult) {
 			for gameRunning() {
 				time.Sleep(time.Second)
 			}
-			finishManagedConnection()
 			if req.OnGameExit != nil {
 				req.OnGameExit(pid, nil)
 			}
@@ -1447,7 +1397,6 @@ func executeGameLaunch(req launchRequest) (result startTaskResult) {
 		go func() {
 			waitErr := <-waitCh
 			logf("游戏进程已退出 pid=%d: %v（启动器保持运行，本地服务端继续运行）", pid, waitErr)
-			finishManagedConnection()
 			if req.OnGameExit != nil {
 				req.OnGameExit(pid, waitErr)
 			}

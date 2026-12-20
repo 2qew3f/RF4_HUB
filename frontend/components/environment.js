@@ -2,7 +2,7 @@
 
 const environmentLabels = labels({
   archived: ['已归档', 'neutral'], launching: ['游戏启动中'], game: ['游戏运行中'],
-  joining: ['等待登录'], ready: ['服务已就绪'], partial: ['部分服务运行中'],
+  joining: ['正在连接'], ready: ['服务已就绪'], partial: ['部分服务运行中'],
   waiting: ['等待服务就绪'], fault: ['需要检查', 'bad'], legacy: ['Steam · 仅保留', 'neutral'],
   busy: ['等待切换', 'warm'], idle: ['可以启动'],
 })
@@ -10,7 +10,6 @@ const environmentButtons = labels({
   unarchive: ['取消归档', 'archive', '', ''],
   progress: ['Hub 正在准备', 'diagnose', 'info', ''],
   returnGame: ['返回游戏', 'returnGame', 'play'],
-  focusLogin: ['返回 Hub 登录窗口', 'focusLogin', 'external'],
   checkFiles: ['检查游戏文件', 'lib', 'refresh'],
   copy: ['创建本地副本', 'standaloneCopy', 'copy'],
   addGame: ['添加游戏文件', 'standaloneCopy', 'copy'],

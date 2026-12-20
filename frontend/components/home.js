@@ -57,7 +57,7 @@ function preparationCards(game) {
   }
   return (
     (model.entry?.managesServices && model.entry?.managesLogin
-      ? note(tr('RF4 Hub 是唯一入口。它会准备本地服务、打开登录窗口、管理 MOD 和保存进度，无需再运行启动 CMD。'), 'hubEntry')
+      ? note(tr('RF4 Hub 是唯一入口。它会准备本地服务、在 Hub 内登录、管理 MOD 和保存进度，无需再运行启动 CMD。'), 'hubEntry')
       : '') +
     bar(tr('游玩准备'), plain(tr('管理资料库'), 'lib', 'base', 'library')) +
     '<div class="grid prepGrid">' +

@@ -122,7 +122,7 @@ function updatePanel() {
   return bar(tr('Hub 更新'),link(tr('发布说明'),'hubReleases')) +
     group('<div class="row"><div><h3>RF4 Hub · v'+esc(model.version)+
       '</h3><p id="hubStatus" role="status">'+esc(updateStatus())+'</p></div>'+
-      '<div class="actions">'+plain(tr('从本地更新'),'localUpdate')+
+      '<div class="actions">'+plain(tr('还原连接设置'),'restoreConnection')+plain(tr('从本地更新'),'localUpdate')+
       button(tr('检查更新'),'checkHub','','','refresh')+'<span id="installSlot"></span></div></div>'+
       toggle('localResourcesOnly',db.preferences.localResourcesOnly,tr('仅使用本地资源'),
         tr('关闭在线更新、查询、下载和联网构建。保留本机与可信局域网连接。游戏和第三方 MOD 另计。'))+
@@ -177,7 +177,7 @@ async function checkHub(manual) {
 actions.localResourcesOnly = async () => {
   if (checkingHub || stagingHub) return toast(tr('请先等待当前任务完成。'))
   const enabled = !db.preferences.localResourcesOnly
-  if (enabled && live.busy) return toast(tr('请先关闭当前环境、游戏或登录窗口。'))
+  if (enabled && live.busy) return toast(tr('请先关闭当前环境或游戏。'))
   if (await changeAppearance({ localResourcesOnly:enabled, checkUpdates:false, installUpdates:false })) {
     hubRelease = null
     stagedHub = ''

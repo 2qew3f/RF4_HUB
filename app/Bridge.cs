@@ -82,7 +82,7 @@ internal sealed partial class HubForm
             if (action == "settings" && Read<Preferences>("prefs").LocalResourcesOnly && !localResources)
             {
                 Require(!checkingUpdate && backgroundStop == null, "请先等待当前任务完成。");
-                Require(!vault.Runtime().Busy, "请先关闭当前环境、游戏或登录窗口。");
+                Require(!vault.Runtime().Busy, "请先关闭当前环境或游戏。");
             }
             if (localResources && (action is "hubUpdates" or "hubBackground" || action == "installHub" && Text("path") == ""))
                 throw new HubError("已启用仅使用本地资源。请导入本地包，或在设置中关闭此选项。");
@@ -174,10 +174,6 @@ internal sealed partial class HubForm
                     return;
                 case "negotiation":
                     Result(vault.LatestNegotiation(id));
-                    return;
-                case "focusLogin":
-                    vault.FocusLogin(id);
-                    Result(true);
                     return;
                 case "returnGame":
                     vault.ReturnToGame(id);

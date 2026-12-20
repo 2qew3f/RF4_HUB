@@ -547,7 +547,7 @@ internal sealed partial class Offline
         var code = new string('a',64);
         var ticket = "192.168.1.42:443|" + key + "|lake|" + code + "|";
         var invited = UnifiedEntry.GuestCommand(ticket + "4102444800|4.0.25034");
-        Expect(invited.Environment["RF4_HUB_TICKET"]==code && !invited.ArgumentList.Contains(code), "ticket never appears in arguments");
+        Expect(!invited.Environment.Values.Contains(code) && !invited.ArgumentList.Contains(code), "ticket never appears in arguments or environment");
         Fails(()=>UnifiedEntry.GuestCommand(ticket+"1|4.0.25034"), "expired invitation");
         Fails(()=>UnifiedEntry.GuestCommand(ticket+"4102444800|4.0.00000"), "incompatible invitation");
         var host = new System.Diagnostics.ProcessStartInfo();

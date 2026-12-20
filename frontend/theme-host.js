@@ -71,7 +71,7 @@ const ThemeHost=(()=>{
       case 'standaloneCopy': return actions.standaloneCopy(id)
       case 'blocked': return actions.blocked(id)
       case 'archive': return nativePage('world',id)
-      case 'login': case 'returnGame': case 'focusLogin': case 'start':
+      case 'login': case 'returnGame': case 'start':
         return confirm(tr(label[0]),w.name,()=>actions[label[1]](id))
       default: return false
     }

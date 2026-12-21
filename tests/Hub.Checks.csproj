@@ -2,6 +2,8 @@
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
   <ItemGroup><ProjectReference Include="../core/Hub.Core.csproj" /></ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../core/HubSession*.cs" LogicalName="Routes.%(Filename).cs" WithCulture="false" />
+    <EmbeddedResource Include="SessionOutcomes.txt" LogicalName="SessionOutcomes" />
     <Compile Include="../mods/LocalPortrait/PortraitFile.cs;../mods/LocalPortrait/UnityPortrait.cs" Link="Portrait/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

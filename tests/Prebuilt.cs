@@ -125,6 +125,14 @@ internal sealed partial class Offline
         Fails(() => session.Execute("buildClient", args, new()).GetAwaiter().GetResult(),
             "release manager honors local-only settings despite a network flag");
         v.State.Preferences = prefs;
+        var cancelled = new CancellationToken(true);
+        var retry = session.Execute("buildClient", args, new(token: cancelled));
+        try { retry.GetAwaiter().GetResult(); throw new Exception("Expected cancellation"); }
+        catch (OperationCanceledException e)
+        {
+            Expect(e.CancellationToken == cancelled && retry.IsCanceled,
+                "failed client install preserves the review and retries with the new cancellation token");
+        }
         var actual = Environment.GetEnvironmentVariable("RF4HUB_INTEROP_ZIP");
         if (!string.IsNullOrEmpty(actual) && File.Exists(actual))
         {

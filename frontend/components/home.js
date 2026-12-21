@@ -311,6 +311,7 @@ function lanShortcuts(id = '') {
   return button(tr('开房或只开服'), 'confirmHost', id, '', 'server') +
     button(tr('加入朋友'), 'joinLan', '', '', 'play')
 }
+const homeServices = labels([['gameserver','游戏服务'],['gateway','登录服务'],['admin','管理后台']])
 function currentEnvironment(w, game) {
   if (!w) {
     const [state, title, sub, action] = gettingStarted(game)
@@ -337,8 +338,8 @@ function currentEnvironment(w, game) {
               ? tr('最近游玩　 /　') + time(w.lastRun)
               : tr('最近创建')),
     w.name,
-    (current && !fault ? [['gameserver','游戏服务'],['gateway','登录服务'],['admin','管理后台']]
-      .map(([name,label]) => tr(label) + ' · ' + (live.active?.includes(name) ? tr('运行中') : tr('待确认'))).join('　') + '<br>' : '') +
+    (current && !fault ? homeServices
+      .map(([name,label]) => label + ' · ' + (live.active?.includes(name) ? tr('运行中') : tr('待确认'))).join('　') + '<br>' : '') +
     (fault
       ? esc(w.problem || tr('游戏文件校验未通过，请先检查资料库中的文件。'))
       : retained

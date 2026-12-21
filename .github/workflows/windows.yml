@@ -40,6 +40,12 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+      - name: Check main UI translations
+        working-directory: tests
+        run: |
+          npm ci --ignore-scripts
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --test Translations.cjs
       - name: Build and run isolated tests
         shell: pwsh
         run: |

@@ -58,6 +58,10 @@ dotnet run --project tests -- build-client-check 'D:\Hub QA\hub-check-interop' '
 
 界面文字通过 `tr` 读取，[词表](frontend/translations.js) 以中文原文为键。同步更新英文、法文和俄文，保留变量和用户输入；检查[宽窄窗口及插画](docs/design/README.md)。
 
+在仓库根目录执行 `npm --prefix tests ci --ignore-scripts` 安装检查依赖，再运行 `node --test tests/Translations.cjs`。检查会在词表求值前查重，核对全表三语译文，并用实际的 `tr` 验证中文回退和译文。
+
+检查按 `frontend/index.html` 引用的脚本扫描 `tr` 的中文字符串、无插值模板及三元表达式的固定分支，也会递归检查 `labels` 数组和对象中的固定文案。查键前按 `trim()` 去掉首尾空白。变量、拼接、插值、其他间接调用、后端消息和独立主题仍需按场景验证。
+
 内置主题共用页面和操作。请在功能模块中改一次，再切换浅色与深色检查。新增配色从 [appearance.json](catalog/appearance.json) 进入，不必复制页面。自由主题参考 [API 4](docs/free-themes.md)。修改主题接口时用 Node.js 22+ 运行：
 
 ```powershell

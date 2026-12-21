@@ -88,6 +88,12 @@ internal sealed partial class Offline
         Expect(File.Exists(Combine(game, "winhttp.dll")), "switching libraries or failing a new scan invalidates move authorization");
 
         var client = vault.State.Bases[0];
+        // Both commands reject a missing ID identically. This indexed base can
+        // be verified, but its synthetic proof is not eligible for optimization.
+        var selection = new { id = client.Id };
+        Expect(Call("verifyBase", selection) is ClientBase { Healthy: true } verified && verified.Id == client.Id,
+            "verifyBase checks the selected base even without an optimization proof");
+        Reject(() => Call("optimize", selection), "此基底需要完整构建核验后才能优化。");
         vault.State.Bases[0] = client with { Channel = Standalone.Channel, Proof = Standalone.Proof };
         var issued = (FirstPlayPlan)Call("firstPlayPlan", new { id = client.Id })!;
         Reject(() => Call("firstPlay", new { token = issued.Token }, switched), changed);

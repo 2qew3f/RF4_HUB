@@ -22,13 +22,15 @@ internal static class SharedPlans
             return new PlanMod(m.Id, m.Version, pkg.Digest, slot.Enabled, settings);
         }).ToList();
         return new(1, b.Version, b.Build, server.Version, server.Digest, fw?.Version ?? "", fw?.Digest ?? "",
-            s.Region, s.Strict, slots, s.LogLevel, s.KeepPureServer);
+            s.Region, s.Strict, slots, s.LogLevel, s.KeepPureServer, s.RegionExplicit);
     }
 
     internal static PlanCheck Resolve(SharePlan plan, IReadOnlyList<ClientBase> bases, IReadOnlyList<Package> packages)
     {
-        Require(plan.Schema == 1 && plan.Mods is { Count: <= 200 } && plan.Region == "CN" && plan.ServerHash != null &&
-            plan.FrameworkHash != null && plan.Framework != null && plan.LogLevel is "info" or "debug" or "warn" or "error", "请提供 RF4 Hub v1 方案。");
+        var region = GameRegions.Normalize(plan.Region);
+        Require(plan.Schema == 1 && plan.Mods is { Count: <= 200 } && region.Length > 0 && plan.ServerHash != null &&
+            plan.FrameworkHash != null && plan.Framework != null && plan.LogLevel is "info" or "debug" or "warn" or "error",
+            "请提供 RF4 Hub v1 方案。");
         List<string> missing = [];
         var b = bases.FirstOrDefault(x => x.Healthy && x.Version == plan.GameVersion && x.Build == plan.Build);
         if (b == null)
@@ -49,8 +51,8 @@ internal static class SharedPlans
             else
                 slots.Add(new(pkg.Id, m.Enabled, m.Settings));
         }
-        var setup = new Setup(b?.Id ?? "", srv?.Id ?? "", fw?.Id ?? "", plan.Region, plan.LogLevel, slots,
-            plan.Strict, plan.KeepPureServer);
+        var setup = new Setup(b?.Id ?? "", srv?.Id ?? "", fw?.Id ?? "", region, plan.LogLevel, slots,
+            plan.Strict, plan.KeepPureServer, RegionExplicit: plan.RegionExplicit);
         return new(plan, setup, missing);
     }
 }

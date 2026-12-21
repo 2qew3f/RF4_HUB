@@ -52,6 +52,7 @@ internal static class Configuration
         Set(Section(root, "sqlite"), "path", "data/rf4server.db");
         Set(Section(root, "sqlite"), "static_path", "server_data/static.sqlite3");
         var gw = Section(root, "gateway");
+        Set(gw, "region", setup.Region);
         foreach (var (key, val) in new Dictionary<string, string>{{"login_addr","127.0.0.1:443"},{"login_compat_addr","127.0.0.1:7515"},
             {"realtime_addr","127.0.0.1:9341"},{"advertise_host","127.0.0.1"},{"obs_addr","127.0.0.1:9501"},
             {"userid_map_file","data/gateway_ip_uids.json"},{"portal_addr",""}})
@@ -88,6 +89,9 @@ internal static class Configuration
             ("admin","obs_addr","127.0.0.1:9503"),("sqlite","static_path","server_data/static.sqlite3"),
             ("gateway","userid_map_file","data/gateway_ip_uids.json")})
             Require(CI.Equals(Get(root, section, field), expected), "本机配置已变更：" + section + "." + field + "，请先修复文件。");
+        var gatewayRegion = Get(root, "gateway", "region");
+        Require(CI.Equals(gatewayRegion, setup.Region) || gatewayRegion == "" && CI.Equals(setup.Region, "CN"),
+            "本机配置已变更：gateway.region，请先修复文件。");
         foreach (string section in new[] { "gateway", "game" })
             Require(Get(Section(root, section), "tunnel", "addr") == "127.0.0.1:9401", "本机服务连接地址已变化。");
         if (enhanced)
@@ -143,11 +147,11 @@ internal static class Configuration
     }
 
     // Only migrate the known original pin. A different or edited pin requires explicit repair.
-    internal static void BindClientIdentity(string world)
+    internal static void BindClientIdentity(string world, string region = "CN")
     {
         var file=Disk.Child(world,OfcmCfg);
         Disk.NoLinks(file);
-        CheckClient(world,true);
+        CheckClient(world,true,region);
         var current=Pin(ActiveCertificate(world));
         var previous=Pin(Combine(world,"server","certs","server.crt"));
         if (CI.Equals(current,previous)) return;
@@ -166,10 +170,10 @@ internal static class Configuration
             }
             finally { File.Delete(temp); }
         }
-        CheckClient(world,true,requireActive:true);
+        CheckClient(world,true,region,requireActive:true);
     }
 
-    public static void CheckClient(string world, bool enhanced, bool requireActive=false)
+    public static void CheckClient(string world, bool enhanced, string region="CN", bool requireActive=false)
     {
         var file = Disk.Child(world, OfcmCfg);
         Disk.NoLinks(file);
@@ -193,6 +197,7 @@ internal static class Configuration
         string Get(string key) => values.GetValueOrDefault(key, "");
         Require(CI.Equals(Get("General.Enabled"), "true") && Get("General.GameVersion") == "4.0.25034" &&
             CI.Equals(Get("General.ModsDirectory").Replace('\\', '/'), "Mods/OFCM") &&
+            (Get("General.StartupRegion") == "" || CI.Equals(Get("General.StartupRegion"), region)) &&
             CI.Equals(Get("Negotiation.Enabled"), enhanced ? "true" : "false") &&
             Get("Negotiation.HandshakeUrl") == (enhanced ? "https://127.0.0.1/ofcm/v1/handshake" : "") &&
             CI.Equals(Get("Negotiation.AllowUntrustedServerCertificate"), "false"),
@@ -204,7 +209,7 @@ internal static class Configuration
             !requireActive && CI.Equals(pin,Pin(Combine(world,"server","certs","server.crt"))),
             "客户端绑定的本机证书与所选环境不一致。");
     }
-    public static void Client(string output, string cert, bool enhanced, bool overlay)
+    public static void Client(string output, string cert, bool enhanced, bool overlay, string region="CN")
     {
         Directory.CreateDirectory(GetDirectoryName(output)!);
         var pin = "";
@@ -220,7 +225,7 @@ internal static class Configuration
             Enabled = true
             ModsDirectory = Mods\OFCM
             GameVersion = 4.0.25034
-            StartupRegion = CN
+            StartupRegion = {region}
 
             [Ui]
             EnableDefaultOverlay = {(overlay ? "true" : "false")}

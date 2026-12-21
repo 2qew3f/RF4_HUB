@@ -121,6 +121,23 @@ function changeEdition(s, side, enabled, requested) {
   }
   return true
 }
+const gameRegionForLanguage = (lang = language()) =>
+  ({ zh: 'CN', en: 'EN', fr: 'FR', ru: 'RU', pt: 'EN' })[lang] || 'CN'
+const gameRegionOptions = () => [
+  ['CN', '中文 · CN'],
+  ['RU', 'Русский · RU'],
+  ['EN', 'English · EN'],
+  ['US', 'English (US) · US'],
+  ['GL', tr('全球') + ' · GL'],
+  ['DE', 'Deutsch · DE'],
+  ['FR', 'Français · FR'],
+  ['PL', 'Polski · PL'],
+  ['ES', 'Español · ES'],
+  ['IT', 'Italiano · IT'],
+  ['KR', '한국어 · KR'],
+  ['JP', '日本語 · JP'],
+  ['ID', 'Bahasa Indonesia · ID'],
+]
 actions.retryRevision=side=>popup(tr('增强版本'),hint(tr('找不到匹配的增强版本，请重新选择。')),
   button(tr('返回'),'draftBack')+hot(tr('最新兼容版本'),'pickLatest',side))
 actions.pickLatest=side=>{
@@ -134,7 +151,8 @@ function suggest(game = preferredBase()) {
     frameworkId: '',
     mods: [],
     strict: false,
-    region: 'CN',
+    region: gameRegionForLanguage(),
+    regionExplicit: true,
     logLevel: 'info',
   }
 }
@@ -418,6 +436,10 @@ function editDraft() {
         line(tr('游玩方式'), kinds[mode(s)])
     )
   }
+  if (!d.restore && !d.plan)
+    form +=
+      select('gameRegion', tr('游戏地区'), gameRegionOptions(), s.region) +
+      hint(tr('同时设置客户端启动地区和服务器地区。'))
   if (edit)
     form +=
       '<div class="row">' +
@@ -598,6 +620,7 @@ function previewBody(plan) {
       server: panel(tr('服务端'), '', '', 'beacon', list(plan.server, tr('保持原配置'))),
       summary: group(
       line(tr('方式'), kinds[mode(s)]) +
+        line(tr('游戏地区'), esc(s.region)) +
         line(tr('启用 MOD'), counts(s) + tr(' 个')) +
         line(tr('环境预计新增'), bytes(plan.additional)) +
         line(tr('部署所需空间'), bytes(plan.temporary)) +
@@ -634,6 +657,13 @@ function readDraft(validate = true) {
   if ($('keepPure')) s.keepPureServer = $('keepPure').checked
   if ($('level')) s.logLevel = $('level').value
   if ($('strict')) s.strict = !!$('strict').checked && mode(s) === 3
+  if ($('gameRegion')) {
+    const region = $('gameRegion').value
+    if (!d.id || region !== s.region) {
+      s.region = region
+      s.regionExplicit = true
+    }
+  }
   return true
 }
 async function previewDraft() {
@@ -833,7 +863,7 @@ function configPanel(w, game = base(w.setup.baseId), resolve = pkg) {
             const r=model.ofcm.builds?.find(x=>x.commit===pack.source)
             return line(tr(i?'服务端增强版本':'客户端增强版本'),esc(r?releaseName(r):pack.version))
           }).join('') +
-          line(tr('登录与启动'), tr('RF4 Hub · 本地单机 · ') + esc(s.region)) +
+          line(tr('游戏地区'), tr('RF4 Hub · 本地单机 · ') + esc(s.region)) +
           line(tr('日志级别'), esc(s.logLevel)) +
           line(
             tr('MOD 准入'),

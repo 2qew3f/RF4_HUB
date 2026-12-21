@@ -32,7 +32,7 @@ internal sealed class SetupPlanner(
             Require(framework.Kind == "framework", "请选择有效的客户端框架。");
         if (!b.Healthy)
             blocks.Add("基底需要重新检查。");
-        if (s.Region != "CN" || s.LogLevel is not ("info" or "debug" or "warn" or "error"))
+        if (!GameRegions.IsSupported(s.Region) || s.LogLevel is not ("info" or "debug" or "warn" or "error"))
             blocks.Add("本地环境配置不受支持。");
         if (srv.GameVersion != b.Version || (framework != null && framework.GameVersion != b.Version))
             blocks.Add("所选组件支持的游戏版本不同。");
@@ -146,6 +146,11 @@ internal sealed class SetupPlanner(
         }
         if (before != null && before.LogLevel != s.LogLevel)
             server.Add("日志级别 → " + s.LogLevel);
+        if (before != null && !CI.Equals(before.Region, s.Region))
+        {
+            client.Add("游戏地区 → " + s.Region);
+            server.Add("服务器地区 → " + s.Region);
+        }
         if (before != null && before.Strict != s.Strict)
             server.Add(s.Strict ? "启用严格协商" : "使用可选协商");
         return switching;

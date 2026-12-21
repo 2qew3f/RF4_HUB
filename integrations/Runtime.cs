@@ -174,7 +174,7 @@ public sealed partial class Vault
         // Never install those as the identity of a managed world, even for solo play.
         PrepareRoom(w, start, work);
         if (w.Setup.HasClient && State.Package(w.Setup.ServerId).Kind=="enhanced")
-            Configuration.BindClientIdentity(root);
+            Configuration.BindClientIdentity(root, w.Setup.Region);
         BindLogin(w, server, true);
         work.Report("RF4 Hub 正在启动本地服务");
         var log = LauncherLog(w);

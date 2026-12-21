@@ -32,7 +32,7 @@ internal sealed class WorldIntegrity(PackageFiles packages, WorldAssets assets,
         Disk.VerifyFiles(service, binaries.ToArray(), work, "检查服务组件");
         if (setup.HasClient)
         {
-            Configuration.CheckClient(root, enhanced);
+            Configuration.CheckClient(root, enhanced, setup.Region);
             var runtime = layout.Framework.Where(f => deep || f.Path is "winhttp.dll" or "doorstop_config.ini" ||
                 f.Path.StartsWith("BepInEx/plugins/") || OfcmInventory.SceneFile(f.Path));
             Disk.VerifyFiles(client, runtime.ToArray(), work, "检查框架");

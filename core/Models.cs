@@ -29,7 +29,8 @@ public record ModInfo(string Id, string Name, string Version, string ApiVersion,
     bool ClientBundle = false, string? ContentProvider = null, ModContract? Contract = null);
 public record Slot(string PackageId, bool Enabled = true, Dictionary<string, string>? Settings = null, bool Automatic = false);
 public record Setup(string BaseId, string ServerId, string FrameworkId, string Region, string LogLevel,
-    List<Slot> Mods, bool Strict = false, bool KeepPureServer = false, string ClientRevision = "", string ServerRevision = "", string? StockTag = null)
+    List<Slot> Mods, bool Strict = false, bool KeepPureServer = false, string ClientRevision = "", string ServerRevision = "",
+    string? StockTag = null, bool RegionExplicit = false)
 {
     [JsonIgnore] public bool HasClient => FrameworkId.Length > 0;
 }
@@ -41,7 +42,8 @@ public record Snapshot(string Id, string WorldId, string Name, Setup Setup, stri
 public record SavePoint(string Id, string WorldId, string Name, Setup Setup, string Created, string Digest, long Bytes, int Count);
 public record PlanMod(string Id, string Version, string Digest, bool Enabled, Dictionary<string, string>? Settings);
 public record SharePlan(int Schema, string GameVersion, string Build, string Server, string ServerHash, string Framework,
-    string FrameworkHash, string Region, bool Strict, List<PlanMod> Mods, string LogLevel = "info", bool KeepPureServer = false);
+    string FrameworkHash, string Region, bool Strict, List<PlanMod> Mods, string LogLevel = "info", bool KeepPureServer = false,
+    bool RegionExplicit = false);
 public record PlanCheck(SharePlan Plan, Setup Setup, List<string> Missing);
 public record PendingChange(string WorldId, string Created, Setup Setup);
 public record JobEvent(string When, string Task, string State, string Detail, string? WorldId);

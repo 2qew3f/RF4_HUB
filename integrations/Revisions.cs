@@ -112,14 +112,14 @@ public sealed partial class Vault
         Require(page is >= 1 and <= 50, "版本页码无效。");
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(work.Token);
         cancel.CancelAfter(TimeSpan.FromSeconds(first ? 10 : 45));
-        var preferMirror = false;
+        var preferMirror = !string.IsNullOrWhiteSpace(State.Preferences.UpdateMirror);
         async Task<string?> Read(string path, string api = OfcmRepo, bool json = true)
         {
             Exception? last = null;
             foreach (var url in GitHubSource.ApiUrls(State.Preferences.UpdateMirror, api + path, preferMirror))
             {
                 using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancel.Token);
-                attempt.CancelAfter(TimeSpan.FromSeconds(12));
+                attempt.CancelAfter(TimeSpan.FromSeconds(first && preferMirror ? 4 : 12));
                 try
                 {
                     using var request = new HttpRequestMessage(HttpMethod.Get, url);

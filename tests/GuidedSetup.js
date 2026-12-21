@@ -19,7 +19,40 @@
     const steam = { id: 'steam', healthy: true, version, channel: 'steam-win64' }
     const game = { ...steam, id: 'local', channel: 'standalone-win64', proof: 'package' }
     live = { busy: false }
-    db = { ...db, worlds: [], backups: [], packages: [], bases: [steam] }
+    db = { ...db, stableCheckedAt: new Date().toISOString(), worlds: [], backups: [], packages: [], bases: [steam] }
+    {
+      const saved = { post, model, db, live }
+      const calls = []
+      let stop
+      try {
+        post = async action => {
+          if (action === 'state') return { ...model, db, current: live }
+          calls.push(action)
+          if (action === 'create') return new Promise((_, reject) => { stop = reject })
+          if (action === 'cancel') return true
+          throw Error('offline')
+        }
+        popup('Confirm', '', cancel())
+        const pending = run('create')
+        const button = wait.querySelector('[data-action=cancel]')
+        button.click()
+        button.click()
+        progress({ stage: 'late' })
+        const stopped = button.disabled && $('phase').textContent === tr('正在等待安全停止…')
+        stop(Error('任务已停止，已完成的备份与下载进度将保留。'))
+        await pending
+        expect(stopped && calls.join() === 'create,cancel' && !job && !wait.open,
+          'Cancel works once above an open confirmation and ignores late progress')
+        dlg.close()
+        db = { ...db, stableCheckedAt: null, preferences: { ...db.preferences, localResourcesOnly: false } }
+        await newSetup(game, () => calls.push('cached'))
+        db.preferences.localResourcesOnly = true
+        await newSetup(game, () => calls.push('local'))
+        expect(calls.slice(2).join() === 'refresh,cached,local', 'Failed lookup uses cache and offline mode skips lookup')
+      } finally {
+        ;({ post, model, db, live } = saved)
+      }
+    }
     actions.guide()
     expect(main.querySelector('[data-action=joinLan]') && !main.querySelector('[data-action=confirmHost]'), 'Guest can join without a world')
     actions.joinLan()
@@ -51,6 +84,7 @@
           $('toast').textContent.includes(tr('更新源已保存')), 'Update mirror persists and triggers a background check')
       } finally {
         db.preferences = before
+        db.stableCheckedAt = new Date().toISOString()
         hubRelease = beforeHub.hubRelease
         stagedHub = beforeHub.stagedHub
         stageFailed = beforeHub.stageFailed
@@ -367,13 +401,18 @@
       }
       await actions.prepareRevision('client', published.commit)
       expect(calls.join(',') === 'reviewClient' && dlg.textContent.includes(bytes(autoStep.bytes)) &&
-        dlg.querySelector('[data-action=installReviewedClient]') && !dlg.querySelector('[data-action=startRevision]'),
-        'Library reviews the exact automatic transfer before asking for network permission')
+        dlg.querySelector('[data-action=installReviewedClient]') && dlg.querySelector('[data-action=startRevision][data-value=zip]') &&
+        dlg.querySelector('[data-action=startRevision][data-value=folder]'),
+        'Library reviews the exact automatic transfer and offers local alternatives before asking for network permission')
       dlg.close()
       db = {...db,preferences:{...db.preferences,localResourcesOnly:true}}
       await actions.prepareRevision('client', published.commit)
-      expect(!dlg.querySelector('[data-action=installReviewedClient]') && dlg.textContent.includes('仅使用本地资源'),
-        'Local-only library never offers an unavailable network download')
+      expect(dlg.querySelector('[data-action=installReviewedClient]')?.disabled && dlg.textContent.includes('仅使用本地资源') &&
+        dlg.querySelector('[data-action=clientSource]'), 'Offline review keeps the action visible with a source picker')
+      actions.clientSource()
+      expect($('sourceOnline') && !$('sourceOnline').checked && $('sourceMirror'), 'Changing sources never silently enables networking')
+      await actions.sourceBack()
+      expect(dlg.querySelector('[data-action=installReviewedClient]')?.disabled, 'Return to the same offline review')
       dlg.close()
     } finally {
       model = beforeReview.model; db = beforeReview.db; live = beforeReview.live; post = beforeReview.post
@@ -405,6 +444,7 @@
     const overlay = {...stock,id:'prebuilt',kind:'enhanced',source:compatible.commit,
       version:compatible.serverVersion, pair:{resourceTag:previewTag}}
     db.packages.push(overlay)
+    expect(serviceVersion(overlay).includes(previewTag), 'Show the resource version separately from the compiled server identity')
     const selectedPreview = {...suggest(game),serverId:'testpreview'}
     expect(changeEdition(selectedPreview,'server',true,compatible.commit) && selectedPreview.serverId===overlay.id &&
       changeEdition(selectedPreview,'server',false) && selectedPreview.serverId==='testpreview',
@@ -536,6 +576,27 @@
     db.worlds.pop()
     db.community = [{id:'sample',name:'Sample',version:'1',repo:'https://github.com/example/mod',
       sides:['client'],apiVersion:model.ofcm.api,author:'Example',description:'Example'}]
+    const localSample = pkg('sample')
+    expect(modRow(localSample).includes('installMod'), 'Local reserve always offers installation')
+    const priorApi = localSample.mod.apiVersion
+    const compatibleSample = { ...localSample, id: 'alternate', mod: { ...localSample.mod } }
+    db.packages.push(compatibleSample)
+    localSample.mod.apiVersion = '999'
+    actions.installMod(localSample.id)
+    expect($('supportReport').querySelector('[data-action=replaceSelection]'), 'Offer a compatible local version')
+    actions.replaceSelection('alternate')
+    expect(!$('matchActions').querySelector('[data-action=useMatch]').disabled &&
+      $('choices').querySelector('[data-package=alternate]').checked, 'Replace incompatible package in place')
+    db.packages.pop()
+    actions.installMod(localSample.id)
+    expect($('matchActions').querySelector('[data-action=useMatch]').disabled &&
+      $('supportReport').querySelector('[data-action=dropIncompatible]'), 'Keep primary action visible and offer a targeted fix')
+    actions.dropIncompatible()
+    expect(!$('matchActions').querySelector('[data-action=useMatch]').disabled &&
+      !$('chooseMod0').checked && !ok.setup.mods.some(x => x.packageId === localSample.id),
+      'Removing incompatible selection only changes the draft')
+    localSample.mod.apiVersion = priorApi
+    dlg.close()
     showListing('sample')
     expect(dlg.querySelector('[data-action=installListing]'), 'Community MOD can target the current game')
     dlg.close()

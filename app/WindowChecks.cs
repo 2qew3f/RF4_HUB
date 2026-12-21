@@ -504,6 +504,8 @@ internal sealed partial class HubForm
                 await Until("document.querySelectorAll('#modList button[data-action=reserveSample]').length===4 && document.querySelector('#modList [data-action=reserveSample][data-value=\"community.rf4hub.local-portrait\"]')");
         }
         await Click("nav", "library");
+        // Keep the navigation smoke offline. GuidedSetup exercises automatic refresh with a fake bridge.
+        await Js("db.stableCheckedAt = new Date().toISOString();true");
         foreach (var key in new[] { "servers", "framework", "external", "space" })
         {
             await Click("lib", key);

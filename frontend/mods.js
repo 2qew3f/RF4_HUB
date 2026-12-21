@@ -26,7 +26,7 @@ function modRow(p, slot) {
       (slot
         ? button(slot.enabled ? tr('停用') : tr('启用'), 'toggle', p.id) +
           plain(tr('移除'), 'removeMod', p.id)
-        : button(referenceList(p.id).length ? tr('查看引用') : tr('清理'), 'modRefs', p.id)),
+        : installModButton(p.id) + plain(referenceList(p.id).length ? tr('查看引用') : tr('清理'), 'modRefs', p.id)),
     'tackle'
   )
 }
@@ -117,11 +117,8 @@ function catalogCard(m) {
         : m.categories?.includes('ui')
           ? 'lantern'
           : 'journal'
-  const cta = exact
-      ? button(tr('本地详情'), 'modInfo', exact.id)
-      : sample
-        ? hot(tr('加入储备'), 'reserveSample', m.id, 'plus')
-        : hot(local.length ? tr('下载此版本') : tr('下载'), 'catalogInfo', m.id, 'download')
+  const cta = installModButton(exact?.id || '@mod:' + m.id) +
+    (sample && !exact ? button(tr('加入储备'), 'reserveSample', m.id, 'plus') : '')
   const custom = freeLayout('mod-card', {
     'mod.meta': '<div class="line">' + tag(side,'neutral') + (sample ? tag(tr('随附示例'),'neutral') : '') +
       '<small>' + esc(m.version) + '</small>' + state + '</div>',
@@ -201,11 +198,50 @@ pages.mods = () => {
       [['all', tr('全部')], ...['客户端', '服务端', '双端'].map(x => [x, tr(x)])], ui.side),
     'mods.notice': community
       ? '<p class="hint">' + (db.catalogTime ? tr('更新于 ') + time(db.catalogTime) : tr('随附社区名录')) +
-        tr('　·　选择玩法后点「安装到当前游戏」。随附示例可离线使用。') + '</p>'
-      : hint(tr('本地包可供多个环境复用，在「我的环境 → 环境配置」中选择和启用。')),
+        '　·　' + (latest() ? tr('安装到当前游戏') + ' · ' + esc(latest().name) : tr('新建环境并安装')) + '</p>'
+      : hint(latest() ? tr('安装到当前游戏') + ' · ' + latest().name : tr('新建环境并安装')),
     'mods.results': '<section id="modList">' + modRows() + '</section>',
   })
 }
+function installModButton(id) {
+  return hot(latest() ? tr('安装到当前游戏') : tr('新建环境并安装'), 'installMod', id, 'plus')
+}
+function installMod(id, targetId) {
+  const p = pkg(id)
+  if (!p?.mod) return toast(tr('名录已变化，请刷新页面。'))
+  const target = targetId ? world(targetId) : latest()
+  if (!target) {
+    const game = preferredBase()
+    if (!usableBase(game)) {
+      actions.scanForMod = () => { ui.pick = { pendingMod: id }; scanPage() }
+      return popup(p.mod.name, hint(tr('选择游戏目录后继续安装此 MOD。')),
+        cancel() + hot(tr('选择目录'), 'scanForMod', '', 'folder'))
+    }
+    return newSetup(game, () => compose({ choose: true,
+      setup: { ...suggest(game), mods: [{ packageId: id, enabled: true }] } }))
+  }
+  const game = base(target.setup.baseId)
+  if (!standalone(game)) return actions.standaloneCopy(target.id, id)
+  if (!game.healthy || target.problem) {
+    const resume = () => installMod(id, target.id)
+    actions.checkTarget = () => run(game.healthy ? 'verify' : 'verifyBase',
+      { id: game.healthy ? target.id : game.id }, resume)
+    actions.relocateTarget = () => actions.relink(game.id, resume)
+    actions.repairTarget = () => actions.repairAsk(target.id, resume)
+    return popup(p.mod.name, note(esc(target.problem || tr('游戏文件检查未通过，请在资料库重新校验。')), 'warning'),
+      cancel() + (game.healthy ? button(tr('修复文件'), 'repairTarget') :
+        game.linked ? button(tr('重新定位'), 'relocateTarget') : '') +
+      hot(tr('重新校验'), 'checkTarget', '', 'refresh'))
+  }
+  const mods = structuredClone(target.setup.mods)
+  const index = mods.findIndex(slot => pkg(slot.packageId)?.mod?.id === p.mod.id)
+  if (index < 0) mods.push({ packageId: id, enabled: true })
+  else if (mods[index].packageId === id) mods[index].enabled = true
+  else mods[index] = { packageId: id, enabled: true }
+  draft = { id: target.id, setup: structuredClone(target.setup), name: target.name, modAction: true }
+  return chooseDraftMods(mods, id.startsWith('@mod:') ? 'community' : 'local')
+}
+actions.installMod = id => installMod(id)
 function showListing(id, resume = null) {
   const m = getListing(id)
   const sample = sampleFor(id)
@@ -233,29 +269,16 @@ function showListing(id, resume = null) {
     actions.modTab('local')
     toast(tr('已存入本地储备 · ') + p.mod.name)
   }
-  actions.installListing = () => {
-    const target = latest()
-    if (!target) return toast(tr('请先创建一个游戏环境。'))
-    if (!canPlayLocal(target)) return toast(tr('请先修复当前游戏文件。'))
-    if (live.worldId === target.id) return actions.blocked(target.id)
-    const planned = plannedPack('@mod:' + id)
-    if (!planned) return toast(tr('名录已变化，请刷新页面。'))
-    draft = {
-      id: target.id,
-      setup: structuredClone(target.setup),
-      name: target.name,
-      modAction: true,
-    }
-    const mods = draft.setup.mods.filter(slot => pkg(slot.packageId)?.mod?.id !== planned.mod.id)
-    return chooseDraftMods([...mods, { packageId: planned.id, enabled: true }], 'community')
-  }
+  actions.installListing = () => installMod(exact?.id || '@mod:' + id)
   actions.backListing = resume ? actions.draftBack : actions.close
   actions.importListing = () => importModPrompt(done, () => showListing(id, resume))
   const footer =
     plain(tr('返回'), 'backListing') +
     link(tr('作者仓库'), 'community', id) +
     button(tr('导入本地包'), 'importListing')
-  actions.findAssets = () =>
+  const back = () => showListing(id, resume)
+  actions.listingSource = () => downloadOptions(back)
+  actions.findAssets = () => db.preferences.localResourcesOnly ? actions.listingSource() :
     run('modAssets', { id }, list => {
       actions.confirmAsset = index => {
         const asset = list[Number(index)]
@@ -287,9 +310,7 @@ function showListing(id, resume = null) {
         true
       )
     })
-  const install = current && !resume
-    ? hot(tr('安装到当前游戏'), 'installListing', id, 'plus')
-    : ''
+  const install = resume ? '' : hot(current ? tr('安装到当前游戏') : tr('新建环境并安装'), 'installListing', id, 'plus')
   popup(
     m.name,
     (resume ? note(tr('需要先取得 MOD 包才能检查前置。') + tr('此次检查未联网，导入或获取后将继续原方案。'), 'warning') : '') +
@@ -309,7 +330,7 @@ function showListing(id, resume = null) {
               line('SHA-256', esc(sample.sha256))
           )
         : ''),
-    footer + install +
+    footer + install + (sample ? '' : button(tr('自定义更新源'), 'listingSource')) +
       (sample
           ? exact
             ? button(tr('本地详情'), 'modInfo', exact.id)
@@ -362,15 +383,18 @@ function matchMods(s) {
   const version = base(s.baseId).version
   const { client, server, enabled } = supportNeeds(s)
   const issues = []
+  const incompatible = []
   const pending = new Set()
   const ids = new Set(enabled.map(m => m.id.toLowerCase()))
   if (ids.size !== enabled.length) issues.push(tr('同一个 MOD 只能选一个版本。'))
   for (const m of enabled) {
+    const before = issues.length
     if (m.nativePatch) issues.push(m.name + tr(' 需要修改原始场景，不能在共享环境使用。'))
     if (!supportedOfcmApis().includes(m.apiVersion))
       issues.push(m.name + tr(' 需要 MOD 接口 ') + m.apiVersion + tr('，当前支持 ') + supportedOfcmApis().join(' / ') + '。')
     if (!['*', version].includes(m.gameVersion))
       issues.push(m.name + tr(' 适配游戏 ') + m.gameVersion + tr('，当前为 ') + version + '。')
+    if (issues.length !== before) incompatible.push(m.id.toLowerCase())
     for (const id of m.dependencies)
       if (!ids.has(id.toLowerCase())) pending.add(id)
   }
@@ -403,7 +427,7 @@ function matchMods(s) {
       : needsClient || needsServer
         ? hint(tr('确认创建或应用时，Hub 会自动准备所需组件。'))
         : '')
-  return { report, issues }
+  return { report, issues, incompatible }
 }
 // Keep the picker draft outside the DOM and outside the payload submitted to the host.
 const reviewReturns = new WeakMap()
@@ -416,6 +440,7 @@ function chooseDraftMods(preselected = draft.setup.mods, view = 'local', editing
   const searches = { community: '', local: '' }
   const positions = {}
   let copyTarget = false
+  let unlock = false
   const local = () => [...findPack('mod'), ...[...planned].map(id => pkg(id)).filter(Boolean)]
   const community = () => db.community.map(m => {
     const p = catalogPacks(m).find(p => p.version === m.version) || pkg('@mod:' + m.id)
@@ -529,18 +554,21 @@ function chooseDraftMods(preselected = draft.setup.mods, view = 'local', editing
       disableDependents(s.mods, removed)
       s.mods = s.mods.filter(x => x.enabled || !x.packageId.startsWith('@'))
     }
-    const { report, issues } = matchMods(s)
+    if (unlock) s.keepPureServer = false
+    const { report, issues, incompatible } = matchMods(s)
     const disabled = s.mods.filter(x => !x.enabled && initial.get(x.packageId)?.enabled)
     const changed = d.id && (s.serverId !== d.setup.serverId || s.frameworkId !== d.setup.frameworkId)
     const protectedServer = s.keepPureServer && supportNeeds(s).server
-    const forceCopy = protectedServer ||
-      (d.id && resourceVersion(pkg(s.serverId)) !== resourceVersion(pkg(d.setup.serverId)))
+    const stockOf = setup => setup.serverId === '@enhanced' ? setup.stockTag || model.ofcm.stock :
+      resourceVersion(pkg(setup.serverId))
+    const forceCopy = !!d.id && (protectedServer || stockOf(s) !== stockOf(d.setup))
     const copyChoice = changed && !forceCopy
     $('supportReport').innerHTML =
       (s.mods.length ? report : hint(tr('选择需要的 MOD，Hub 会匹配客户端和服务端版本。'))) +
       (disabled.length
         ? note(tr('同时停用：') + disabled.map(x => esc(pkg(x.packageId).mod.name)).join('、'), 'warning')
         : '') +
+      (protectedServer && !d.id ? note(tr('纯净版服务端已锁定'), 'warning') : '') +
       (forceCopy
         ? note(
             protectedServer
@@ -551,20 +579,49 @@ function chooseDraftMods(preselected = draft.setup.mods, view = 'local', editing
         : copyChoice
           ? tick('copyTarget', tr('另建副本，保留原环境'), copyTarget)
           : '')
-    $('matchActions').innerHTML =
-      tag(tr('已选') + ' ' + selected.size, 'neutral') + (protectedServer && !d.id
-        ? tag(tr('请先解除锁定'), 'warm')
-        : issues.length
-          ? tag(tr('请调整选择'), 'warm')
-          : hot(
-              forceCopy ? tr('创建增强副本') : d.id ? tr('下一步') : tr('确认选择'),
-              'useMatch',
-              '',
-              'check'
-            ))
+    const blocked = issues.length || (protectedServer && !d.id)
+    const alternatives = incompatible.flatMap(id => {
+      const matches = findPack('mod').filter(p => key(p) === id && !p.mod.nativePatch &&
+        supportedOfcmApis().includes(p.mod.apiVersion) && ['*', base(s.baseId).version].includes(p.mod.gameVersion))
+      return matches.length === 1 ? matches : []
+    })
+    const resolve = alternatives.map(p => button(tr('使用本地兼容版本') + ' · ' + p.mod.name + ' ' + p.version,
+      'replaceSelection', p.id)).join('') +
+      (protectedServer && !d.id ? button(tr('解除锁定并启用增强'), 'unlockSelection') : '') +
+      (incompatible.length ? button(tr('移除不兼容的选择'), 'dropIncompatible') : '') +
+      (issues.length > incompatible.length ? button(tr('检查增强版本'), 'checkSelection') : '') +
+      (issues.length ? button(tr('导入本地包'), 'addDraftMod', '', '', 'folder') : '')
+    if (resolve) $('supportReport').insertAdjacentHTML('beforeend', '<div class="actions">' + resolve + '</div>')
+    $('matchActions').innerHTML = tag(tr('已选') + ' ' + selected.size, 'neutral') +
+      (blocked ? button(tr('处理问题'), 'showSelectionIssues') : '') +
+      hot(forceCopy ? tr('创建增强副本') : d.id ? tr('下一步') : tr('确认选择'), 'useMatch', '', 'check')
+    const primary = $('matchActions').querySelector('[data-action=useMatch]')
+    primary.disabled = !!blocked
+    primary.setAttribute('aria-describedby', 'supportReport')
+    actions.showSelectionIssues = () => {
+      $('supportReport').scrollIntoView({ block: 'nearest' })
+      $('supportReport').querySelector('button')?.focus({ preventScroll: true })
+    }
+    actions.unlockSelection = () => { unlock = true; update() }
+    actions.replaceSelection = id => {
+      const match = alternatives.find(p => p.id === id)
+      if (!match) return
+      include(match)
+      view = 'local'
+      searches.local = ''
+      open(id)
+    }
+    actions.dropIncompatible = () => {
+      for (const id of [...selected.keys()]) if (incompatible.includes(key(pkg(id)))) toggle(id, false)
+      refresh()
+    }
+    actions.checkSelection = () => {
+      positions[view] = rememberList()
+      return checkBuildCatalog(() => open(), () => open())
+    }
     if ($('copyTarget')) $('copyTarget').onchange = e => { copyTarget = e.target.checked }
     actions.useMatch = () => {
-      if (issues.length || (protectedServer && !d.id)) return
+      if (blocked) return actions.showSelectionIssues()
       if (forceCopy || (copyChoice && copyTarget))
         return compose({
           source: d.id, components: defaults,
@@ -652,7 +709,7 @@ function modInfo(id) {
           line(tr('声明能力'), esc(m.capabilities.join('、') || tr('无')))
       ) +
       settings,
-    (slot ? '' : plain(tr('引用与清理'), 'modRefs', id)) +
+    (slot ? '' : installModButton(id) + plain(tr('引用与清理'), 'modRefs', id)) +
       (settings ? hot(tr('预览设置'), 'modSettings', id) : button(tr('关闭'), 'close')),
     false, 'detail'
   )
@@ -665,8 +722,9 @@ function planResult(result) {
     popup(
       tr('方案还缺少组件'),
       group(result.missing.map(hint).join('')) +
-        note(tr('按名称、版本和内容摘要匹配。导入缺少的包后可从「我的环境」重新检查。')),
-      button(tr('打开资料库'), 'lib', 'base') + hot(tr('导入本地包'), 'pickMod')
+        hint(tr('导入后自动复查，已选方案会保留。')),
+      button(tr('打开资料库'), 'lib', 'base') + button(tr('重新检查'), 'retryPlan') +
+        button(tr('使用本地 ZIP'), 'planServer') + hot(tr('导入本地 MOD'), 'planMod')
     )
     return
   }
@@ -692,10 +750,11 @@ Object.assign(actions, {
   reserveSample,
   catalogInfo: id => showListing(id),
   pickMod: () =>
-    importModPrompt(() => {
+    importModPrompt(p => {
       ui.mods = 'local'
       ui.side = 'all'
       go('mods')
+      modInfo(p.id)
     }),
   modTab: key => {
     ui.mods = key
@@ -725,10 +784,14 @@ Object.assign(actions, {
       'settings',
       Object.fromEntries(Object.keys(pkg(id).mod.settings).map((k, i) => [k, $('setting' + i).value]))
     ),
-  refreshCommunity: () => run('community'),
+  refreshCommunity: () => db.preferences.localResourcesOnly
+    ? downloadOptions(() => db.preferences.localResourcesOnly ? actions.close() : run('community'), actions.close)
+    : run('community'),
   readPlan: async () => {
     const path = await pick('plan')
     if (path) planResult(await post('readPlan', { path }))
   },
+  planMod: () => importModPrompt(actions.retryPlan, actions.retryPlan),
+  planServer: () => importLocalServer(actions.retryPlan),
   retryPlan: async () => planResult(await post('resolve', { profile: ui.plan })),
 })

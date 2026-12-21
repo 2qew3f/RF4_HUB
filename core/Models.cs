@@ -120,6 +120,7 @@ public sealed class Library
     public List<CommunityMod> Community { get; init; } = [];
     public List<Vault.ModReceipt> ModReceipts { get; init; } = [];
     public Preferences Preferences { get; set; } = new();
+    public string? StableCheckedAt { get; set; }
     public string? CheckedAt
     {
         get; set;

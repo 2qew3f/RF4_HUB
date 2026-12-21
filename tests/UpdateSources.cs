@@ -96,6 +96,31 @@ internal sealed partial class Offline
         Expect(hubFeed.Requested.Contains(mirrorSidecar) && hubFeed.Requested.Contains(officialSidecar),
             "Hub sidecar tried the configured mirror before the official fallback");
 
+        // Exercise the actual on-disk staging stream, including re-reading the
+        // digest before extraction. A valid but incomplete archive must reach Unpack.
+        var appRoot = Combine(temp, "mirror-update-stage");
+        Put(appRoot, "RF4Hub.exe", "fixture");
+        using var bytes = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(bytes, System.IO.Compression.ZipArchiveMode.Create, true))
+            zip.CreateEntry("RF4-Hub/README.md");
+        var zipBytes = bytes.ToArray();
+        var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(zipBytes));
+        hubFeed.Texts["https://ghproxy.test/https://api.github.com/repos/OpenFisherCommunity/RF4_HUB/releases/latest"] =
+            JsonSerializer.Serialize(new { draft = false, prerelease = false, tag_name = "v0.4.10",
+                assets = new[] { new { name = zipName, state = "uploaded", size = zipBytes.Length, digest = "sha256:" + digest } } });
+        hubFeed.Files[mirrorSidecar[..^7]] = new byte[zipBytes.Length];
+        hubFeed.Files[officialSidecar[..^7]] = zipBytes;
+        try
+        {
+            updates.Prepare(appRoot, "0.4.10", null, new()).GetAwaiter().GetResult();
+            throw new Exception("incomplete update accepted");
+        }
+        catch (HubError error) when (error.Message == "更新包内容不完整。")
+        {
+            Expect(hubFeed.Requested.Contains(officialSidecar[..^7]),
+                "staged update digest mismatch retries official ZIP before checking archive contents");
+        }
+
         var serverZip = Combine(temp, "mirror-server.zip");
         var fixture = ServerFixture(serverZip);
         var serverJson = JsonSerializer.Serialize(new[]
@@ -120,7 +145,22 @@ internal sealed partial class Offline
         serverVault.State.Releases.Clear();
         serverVault.Preferences(serverVault.State.Preferences with { UpdateMirror = "https://ghproxy.test/" });
         var releases = serverVault.Releases(new()).GetAwaiter().GetResult();
-        Expect(releases.Single().Tag == fixture.Tag, "RF4SS release catalog falls back to the configured mirror");
+        const string api = "https://api.github.com/repos/OpenFisherCommunity/rf4_server_simulator/releases?per_page=100";
+        const string proxy = "https://ghproxy.test/" + api;
+        Expect(releases.Single().Tag == fixture.Tag && serverFeed.Requested.SequenceEqual([proxy]) &&
+            serverVault.State.StableCheckedAt != null, "RF4SS stable catalog checks the configured mirror first");
+        serverFeed.Fail.Remove(api);
+        serverFeed.Texts[api] = serverJson;
+        serverFeed.Texts[proxy] = "<html>proxy error</html>";
+        serverFeed.Requested.Clear();
+        serverVault.Releases(new()).GetAwaiter().GetResult();
+        Expect(serverFeed.Requested.SequenceEqual([proxy, api]), "invalid mirror metadata retries the official API");
+        serverFeed.Texts[proxy] = "[]";
+        serverFeed.Fail.Add(api);
+        string? checkedAt = serverVault.State.StableCheckedAt;
+        Fails(() => serverVault.Releases(new()).GetAwaiter().GetResult(), "broken feeds report failure");
+        Expect(serverVault.State.StableCheckedAt == checkedAt && serverVault.State.Releases.Single().Tag == fixture.Tag,
+            "failed refresh preserves verified metadata and freshness");
         var installed = serverVault.Download(fixture.Tag, new()).GetAwaiter().GetResult();
         Expect(installed.Version == fixture.Tag && serverFeed.Requested.Any(x =>
             x == mirrorAsset),
@@ -157,7 +197,7 @@ internal sealed partial class Offline
         using var communityVault = new Vault(Combine(temp, "community-mirror")) { ServerFeed = serverHttp, ModFeed = serverHttp };
         communityVault.Preferences(communityVault.State.Preferences with { UpdateMirror = "https://ghproxy.test/" });
         var community = communityVault.RefreshCommunity(new()).GetAwaiter().GetResult();
-        Expect(community.Single().Id == "demo.mod" && serverFeed.Requested.Contains(mirrorCatalog),
+        Expect(community.Single(x => x.Id == "demo.mod").Version == "1.0.0" && serverFeed.Requested.Contains(mirrorCatalog),
             "community catalog falls back to the configured mirror");
 
         var authorApi = "https://api.github.com/repos/OpenFisherCommunity/OFCM/releases?per_page=30";

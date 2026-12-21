@@ -930,6 +930,14 @@ button.stopEnv:hover {
 }
 .catalogFoot .actions {
   margin-inline-start: auto;
+  max-width: 100%;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.catalogFoot .actions button {
+  padding: 7px 10px;
+  min-height: 36px;
+  font-size: 14px;
 }
 .compactCards .modCard {
   padding: 14px;

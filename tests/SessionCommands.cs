@@ -52,9 +52,10 @@ internal sealed partial class Offline
         try { await failed; throw new Exception("Expected the feed error"); }
         catch (HubError e) when (ReferenceEquals(e, error) && failed.IsFaulted) { }
 
-        var retry = session.Execute("refresh", empty, new());
+        var retry = session.Execute("refresh", JsonSerializer.SerializeToElement(new { preview = true }), new());
         feed.Response.SetResult(new HttpResponseMessage { Content = new StringContent("[]") });
-        Expect(ReferenceEquals(await retry, vault.State.Releases), "async retry returns the underlying release list");
+        Expect(ReferenceEquals(await retry, vault.State.Releases) && vault.State.StableCheckedAt == null,
+            "async preview retry returns releases without marking the stable catalog current");
     }
 
     private static void Reject(Action call, string message)

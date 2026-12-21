@@ -65,6 +65,8 @@ main:has(.configLayout), .sampleStage {container-type:inline-size}
 :is([data-collection=grid],[data-collection=rail]) .choiceItem {display:grid;grid-template-rows:auto 1fr auto;align-items:start;gap:10px}
 :is([data-collection=grid],[data-collection=rail]) .choiceText {align-self:start}
 #supportReport {margin-top:12px}
+#supportReport > .actions,.reviewFixes {margin:12px 0;justify-content:flex-start;flex-wrap:wrap}
+#matchActions button:disabled,dialog[data-scene=review] footer button:disabled {opacity:.55;cursor:not-allowed}
 
 /* Modal and drawer share the actions, focus trap and scrolling body. */
 .sampleStage {padding:16px;background:color-mix(in srgb,var(--ink) 12%,transparent);border-radius:18px}

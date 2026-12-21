@@ -20,13 +20,14 @@ internal sealed partial class Offline
             CompatibilityBin = helpers ?? Combine(root, "no-helpers") };
         var local = new Work(internet:false);
         string Asset(string name) => Combine(GetFullPath(assets), name);
-        void Listing(string file, string sidecar)
+        bool Listing(string file, string sidecar)
         {
             using var doc = JsonDocument.Parse(File.ReadAllBytes(Asset(file)));
             var manifest = doc.RootElement.GetProperty("assets").EnumerateArray()
                 .Single(a => a.GetProperty("name").GetString() == sidecar);
             feed.Json = "[" + doc.RootElement.GetRawText() + "]";
             feed.Files[manifest.GetProperty("id").GetInt64()] = Asset(sidecar);
+            return doc.RootElement.GetProperty("prerelease").GetBoolean();
         }
         Listing("ofcm-release.json", OfcmRelease.Contract);
         Expect(await v.Discover(new()) == 1, "release contract discovered without a source checkout");
@@ -53,8 +54,8 @@ internal sealed partial class Offline
         if (coreListing == "-") coreListing = null;
         if (coreListing != null)
         {
-            Listing(coreListing, "rf4ss-compatibility.json");
-            await v.Releases(new(), true);
+            var preview = Listing(coreListing, "rf4ss-compatibility.json");
+            await v.Releases(new(), preview);
         }
         var stock = v.ImportServer(GetFullPath(stockZip), local);
         if (coreListing != null) Expect(stock.Host?.Resources == r.Host!.Resources && stock.Host != null,

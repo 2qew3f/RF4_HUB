@@ -16,6 +16,18 @@ if (args is ["distribution-check", var scratchRoot, var assets, var stockZip, ..
 }
 
 // Opt-in live smoke. No test handler, source checkout, user library or game directory.
+if (args is ["published-server-check", var catalogScratch])
+{
+    var scratch = GetFullPath(catalogScratch);
+    Require(GetFileName(scratch).StartsWith("hub-check-") && !Path.Exists(scratch), "需要全新的隔离测试库。");
+    using var v = new Vault(scratch);
+    var releases = await v.Releases(new());
+    var latest = releases.First(r => Vault.ValidServerTag(r.Tag, false));
+    Require(v.State.StableCheckedAt != null && latest.AssetId > 0, "未获取正式版本。");
+    Console.WriteLine($"Latest stable {latest.Tag} · {latest.Name} · {latest.Bytes} bytes");
+    return;
+}
+
 if (args is ["published-client-check", var publishedScratch])
 {
     var scratch = GetFullPath(publishedScratch);

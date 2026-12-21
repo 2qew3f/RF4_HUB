@@ -38,7 +38,7 @@ internal sealed partial class Offline
         }
         var a = Asset(zip, 1);
         var b = Asset(legacy, 2);
-        List(b,a);
+        List(b, a, new { name = GetFileName(zip) + ".sha256", id = 3, size = 65, digest = "sha256:" + new string('c', 64) });
         var rel = v.State.Releases.Single(r => r.Tag == tag);
         Expect(rel.CoreCommit == commit && rel.GameVersion == game && rel.Standalone?.Sha256 == Disk.Sha(legacy),
             "core wins independent of notes or asset ordering");

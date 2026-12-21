@@ -34,7 +34,7 @@ function showFirstPlay(plan) {
   const sources = {
     installed: tr('已安装'), cache: tr('下载缓存'), complete: tr('完整缓存'),
     offline: tr('离线资源包'), bundled: tr('随附资源'), library: tr('资料库'), invalid: tr('校验失败'),
-    partial: 'GitHub · OpenFisherCommunity', missing: 'GitHub · OpenFisherCommunity',
+    partial: releaseSource(), missing: releaseSource(),
   }
   const info = server ? group(
     line(tr('本地服务'), (plan.enhanced ? 'RF4SS Core ' : tr('纯净版 ')) + esc(server.tag) + ' · ' + esc(sources[server.kind])) +
@@ -45,7 +45,8 @@ function showFirstPlay(plan) {
   ) + (server.received && !server.local ? hint(tr('已接收 ') + bytes(server.received) + tr('，来源支持时可续传。')) : '') +
     (invalid ? note(tr('本地服务包校验失败。请选择匹配的原始 ZIP 或明确选择重新下载。'), 'warning') : '') :
     note(tr('缺少匹配的纯净版服务端，请刷新版本或导入完整包。'), 'warning')
-  const local = !server?.local ? button(tr('使用本地 ZIP'), 'quickZip', '', '', 'folder') : ''
+  const local = !server?.local ? button(tr('使用本地 ZIP'), 'quickZip', '', '', 'folder') +
+    button(tr('自定义更新源'), 'quickSource') : ''
   const localOnly = db.preferences.localResourcesOnly && !server?.local
   const primary = localOnly || !server ? button(tr('查看版本'), 'lib', 'servers')
     : invalid ? button(tr('重新下载并安装'), 'quickDownload', server.tag)
@@ -94,11 +95,15 @@ Object.assign(actions, {
   },
   quickRetry: () => {
     const prior = ui.quick
-    return run('firstPlayPlan', { id: prior?.baseId || '' }, plan => {
+    const review = checked => run('firstPlayPlan', { id: prior?.baseId || '' }, plan => {
+      if (!checked && plan.loginReady && !plan.server?.local && needsServerCheck())
+        return checkServerCatalog(() => review(true))
       if (plan.scan && prior?.scan?.directory === plan.scan.directory) plan.linked = prior.linked
       showFirstPlay(plan)
     })
+    return review(false)
   },
+  quickSource: () => downloadOptions(actions.quickRetry, () => showFirstPlay(ui.quick)),
   quickZip: () => importLocalServer(actions.quickRetry),
   quickDownload: tag => actions.downloadAsk(tag, actions.quickRetry, actions.quickRetry),
   quickStart: () => beginFirstPlay(false),

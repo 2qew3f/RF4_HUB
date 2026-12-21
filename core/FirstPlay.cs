@@ -95,13 +95,10 @@ public sealed partial class Vault
             server = new(installed.Version, "installed", installed.Digest, installed.Bytes, PackageId:installed.Id);
         else
         {
-            // Prefer a reviewed stable build for new downloads. A verified local
-            // copy still wins, and existing worlds never change their server.
-            var recommended = Disk.Read<List<ServerRelease>>(Combine(Catalog, "servers", "stable.json"))
-                .FirstOrDefault(r => r.GameVersion == version);
-            var choices = State.Releases.Where(x => x.GameVersion == version && !PreviewTag(x.Tag))
-                .OrderByDescending(x => recommended != null && (x.Sha256 == recommended.Sha256 ||
-                    x.Standalone?.Sha256 == recommended.Sha256));
+            // The session has already checked the release feed when needed.
+            // Prefer verified local files, then the newest matching stable release.
+            var choices = State.Releases.Where(x => x.GameVersion == version && ValidServerTag(x.Tag, false))
+                .OrderByDescending(x => Version.Parse(x.Tag[1..]));
             foreach (var release in choices)
             {
                 var candidate = CheckServer(release, work);

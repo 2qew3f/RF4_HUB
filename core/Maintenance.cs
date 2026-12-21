@@ -90,8 +90,10 @@ public sealed partial class Vault
         else
             prefs = prefs with { CheckUpdates = prefs.InstallUpdates };
         State.Preferences = prefs with { ThemeSelected = true };
+        var checkedAt = State.StableCheckedAt;
+        if (previous.UpdateMirror != prefs.UpdateMirror) State.StableCheckedAt = null;
         try { Commit(); }
-        catch { State.Preferences = previous; throw; }
+        catch { State.Preferences = previous; State.StableCheckedAt = checkedAt; throw; }
     }
     public long DownloadSize() => Disk.Files(Combine(Root, "downloads")).Sum(x => new FileInfo(x).Length);
     public void ClearDownloads()

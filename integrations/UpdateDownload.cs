@@ -25,7 +25,7 @@ public sealed partial class HubUpdates
                 {
                     Require(target.CanSeek, "更新包校验失败。");
                     target.Position = 0;
-                    var actual = Convert.ToHexStringLower(SHA256.HashData(target));
+                    var actual = Convert.ToHexStringLower(await SHA256.HashDataAsync(target, work.Token));
                     target.Position = 0;
                     Require(CI.Equals(actual, expectedSha), "更新包校验失败。");
                 }
@@ -74,7 +74,10 @@ public sealed partial class HubUpdates
                 "更新下载地址无效。");
             using var request = new HttpRequestMessage(HttpMethod.Get,url);
             request.Headers.UserAgent.ParseAdd("RF4-Hub");
-            using var response = await Transfer.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,work.Token);
+            using var connect = CancellationTokenSource.CreateLinkedTokenSource(work.Token);
+            connect.CancelAfter(TimeSpan.FromSeconds(20));
+            using var response = await Transfer.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,connect.Token);
+            connect.CancelAfter(Timeout.InfiniteTimeSpan);
             if ((int)response.StatusCode is 301 or 302 or 303 or 307 or 308 && response.Headers.Location is {} next)
             {
                 url = new Uri(url,next);
@@ -212,7 +215,7 @@ public sealed partial class HubUpdates
         var stage = HubPackage.Create(root,version);
         try
         {
-            using (var output = new FileStream(stage.Zip,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+            using (var output = new FileStream(stage.Zip,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None))
             {
                 if (local != null)
                 {

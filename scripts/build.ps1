@@ -40,7 +40,7 @@ try {
     if ($LASTEXITCODE) { throw 'Compatibility package failed.' }
 
     # Build archives from a new directory, never from a local installation.
-    foreach ($item in @('RF4Hub.exe','WebView2Loader.dll','web','catalog','docs')) {
+    foreach ($item in @('RF4Hub.exe','web','catalog','docs')) {
         Copy-Item -LiteralPath (Join-Path $output $item) -Destination $clean -Recurse
     }
     Copy-Item -LiteralPath $compatibility -Destination (Join-Path $clean 'compatibility') -Recurse
@@ -74,7 +74,7 @@ try {
 
     foreach ($file in Get-ChildItem -LiteralPath $clean -File -Recurse -Force) {
         $item = [IO.Path]::GetRelativePath($clean, $file.FullName).Replace('\','/')
-        if ($item -notmatch '^(LICENSE|RF4Hub\.exe|WebView2Loader\.dll|README\.md|web/[a-z0-9/_-]+\.(?:svg|webp|js|html|css)|catalog/[a-z0-9/_.-]+\.json|catalog/themes/[a-z0-9-]+\.rf4theme|docs/(?:unified-entry|migration-from-ofcl)\.md|notices/[\w.-]+\.(?:txt|md)|compatibility/(?:bin/(?:launcher|join|join-config-key)\.exe|docs/(?:README|join-exe|release|packaging|architecture|upgrade)\.md|README\.md|LICENSE|rf4hub-compatibility\.json|快速开始\.txt|发布说明\.md))$') {
+        if ($item -notmatch '^(LICENSE|RF4Hub\.exe|README\.md|web/[a-z0-9/_-]+\.(?:svg|webp|js|html|css)|catalog/[a-z0-9/_.-]+\.json|catalog/themes/[a-z0-9-]+\.rf4theme|docs/(?:unified-entry|migration-from-ofcl)\.md|notices/[\w.-]+\.(?:txt|md)|compatibility/(?:bin/(?:launcher|join|join-config-key)\.exe|docs/(?:README|join-exe|release|packaging|architecture|upgrade)\.md|README\.md|LICENSE|rf4hub-compatibility\.json|快速开始\.txt|发布说明\.md))$') {
             throw "Unexpected package file: $item"
         }
     }
@@ -108,7 +108,7 @@ try {
     [IO.Compression.ZipFile]::CreateFromDirectory($clean, $newZip, [IO.Compression.CompressionLevel]::Fastest, $true)
     $archive = [IO.Compression.ZipFile]::OpenRead($newZip)
     try {
-        foreach ($entry in @('RF4Hub.exe', 'WebView2Loader.dll', 'compatibility/bin/launcher.exe', 'compatibility/bin/join.exe', 'compatibility/bin/join-config-key.exe')) {
+        foreach ($entry in @('RF4Hub.exe', 'web/solo-accounts.js', 'compatibility/bin/launcher.exe', 'compatibility/bin/join.exe', 'compatibility/bin/join-config-key.exe')) {
             if (!$archive.GetEntry("RF4-Hub/$entry")) {
                 throw "Missing package file: $entry. Check build logs and security software quarantine history."
             }

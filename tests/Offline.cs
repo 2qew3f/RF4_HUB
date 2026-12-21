@@ -683,6 +683,28 @@ internal sealed partial class Offline
                     "explicit dark selection survives restart");
                 Fails(() => v.Preferences(v.State.Preferences with { Theme = "invalid" }), "reject unknown palette");
             }
+            var reloadRoot = Combine(temp, "reload-validation");
+            using (var v = new Vault(reloadRoot))
+            {
+                var state = Combine(reloadRoot, "library.json");
+                var valid = File.ReadAllBytes(state);
+                var original = v.State;
+                foreach (var invalid in new[] {
+                    """{"schema":4}""", """{"worlds":null}""", """{"events":null}""",
+                    """{"bases":null}""", """{"preferences":null}""",
+                    """{"worlds":[null]}""", """{"selectedWorldId":"missing"}""",
+                    """{"resourceWorld":"missing"}"""
+                })
+                {
+                    File.WriteAllText(state, invalid);
+                    Fails(v.Reload, "reload rejects semantically damaged library");
+                    Expect(ReferenceEquals(v.State, original), "failed reload keeps the last valid state");
+                }
+                File.WriteAllBytes(state, valid);
+                v.Reload();
+                Expect(v.State.Schema == 2 && v.State.Worlds.Count == 0 && v.State.Events.Count == 0,
+                    "valid library reloads after semantic damage is repaired");
+            }
             var affected = new EditionImpact(true, false, [
                 new("first", true, false, false, ["second"]),
                 new("second", true, false, false, ["shop"]),

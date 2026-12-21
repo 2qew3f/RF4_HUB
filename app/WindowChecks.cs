@@ -73,7 +73,10 @@ internal sealed partial class HubForm
                 File.ReadAllText(log).Contains("private-probe") || File.ReadAllText(state).Contains("private-probe"))
                 throw new Exception("Incorrect failure event or leaked request");
 
-            foreach (var invalid in new[] { "{", "null", """{"preferences":null}""" })
+            foreach (var invalid in new[] {
+                "{", "null", """{"preferences":null}""", """{"schema":4}""",
+                """{"worlds":null}""", """{"events":null}""", """{"bases":null}"""
+            })
             {
                 var saved = File.ReadAllBytes(state);
                 File.Delete(log);

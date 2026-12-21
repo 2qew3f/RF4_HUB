@@ -49,7 +49,7 @@ internal sealed partial class HubForm
             backgroundStop.Cancel();
             return false;
         }
-        if (checkingUpdate || prepared==null || !restartForUpdate && !AutoInstall) return true;
+        if (checkingUpdate || prepared==null || !restartForUpdate && (reloadRequired || !AutoInstall)) return true;
         try
         {
             UpdateIdle();

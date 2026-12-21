@@ -54,10 +54,12 @@
       actions.installHub()
       expect(dlg.open && dlg.querySelector('[data-action=accept]'), 'Let the native updater check unrelated listeners')
       dlg.close()
-      live = { busy: true, status: 'game', conflicts: [8080] }
-      actions.installHub()
-      expect(dlg.open && !dlg.querySelector('[data-action=accept]'), 'A running game blocks update confirmation')
-      dlg.close()
+      for (const activity of [{status:'game'}, {worldId:'world'}, {active:['launcher']}, {launching:true}, {conflicts:[]}]) {
+        live = { busy: true, status: 'occupied', conflicts: [8080], ...activity }
+        actions.installHub()
+        expect(dlg.open && !dlg.querySelector('[data-action=accept]'), 'Activity blocks update confirmation')
+        dlg.close()
+      }
       live = { busy: false }
       hubRelease = {status:'unavailable'}
       refreshUpdateStatus()

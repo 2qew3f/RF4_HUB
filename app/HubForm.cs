@@ -18,6 +18,10 @@ internal sealed partial class HubForm : Form
     private const string Origin = "https://hub.rf4.local";
     private WebView2 view;
     private bool browserFailed;
+    private long documentVersion;
+    private bool openingDocument;
+    private bool foregroundRequest;
+    private TaskCompletionSource? sessionIdle;
     private WebView2 CreateView() => new() { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor, AllowExternalDrop = false };
     private readonly System.Windows.Forms.Timer pulse = new() { Interval = 3200 };
     private CancellationTokenSource? operation;
@@ -60,7 +64,7 @@ internal sealed partial class HubForm : Form
         pulse.Tick += async (_, _) => await Pulse();
         FormClosing += (_, e) =>
         {
-            if (operation != null)
+            if (operation is { } current)
             {
                 e.Cancel = true;
                 if (MessageBox.Show(this, UiText("任务仍在进行。取消后会在可中断的步骤停止，已完成的操作会保留。",
@@ -68,8 +72,8 @@ internal sealed partial class HubForm : Form
                     "Arrêter dès que possible ? Les opérations terminées seront conservées.",
                     "Остановить задачу при первой возможности? Выполненные действия сохранятся."),
                     UiText("返回还是取消？","Cancel task?","Annuler la tâche ?","Отменить задачу?"),
-                    MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK)
-                    operation?.Cancel();
+                    MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK && operation == current)
+                    current.Cancel();
             }
             else
             {
@@ -135,16 +139,12 @@ internal sealed partial class HubForm : Form
                 // Leave WebView2's event callback before disposing its controller.
                 // The new page must not race the old operation for its initial state.
                 await Task.Yield();
-                while (!WindowClosed && operation != null) await Task.Delay(100);
+                await WaitForSession();
                 if (WindowClosed) return;
                 view.Dispose();
                 browserCache?.Dispose();
                 view = CreateView();
                 Controls.Add(view);
-                picks.Clear();
-                previewReport = null;
-                session = NewSession();
-                liveJson = null;
             }
             browserCache = BrowserCache.Rent();
             var directory = browserCache.Folder;
@@ -180,10 +180,21 @@ internal sealed partial class HubForm : Form
                     failure.ProcessFailedKind is not (CoreWebView2ProcessFailedKind.BrowserProcessExited or
                         CoreWebView2ProcessFailedKind.RenderProcessExited)) return;
                 browserFailed = true;
+                documentVersion++;
                 pulse.Stop();
                 await OpenBrowser(recovering: true);
             };
-            core.WebMessageReceived += Receive;
+            // A reload can replace the document without replacing the control.
+            core.ContentLoading += (_, _) =>
+            {
+                if (owner != view || BridgeClosed) return;
+                documentVersion++;
+                openingDocument = true;
+            };
+            core.WebMessageReceived += (_, message) =>
+            {
+                if (owner == view && !BridgeClosed) Receive(message);
+            };
             browserFailed = false;
             Mark("navigation");
             core.Navigate(Origin + "/index.html");
@@ -229,6 +240,19 @@ internal sealed partial class HubForm : Form
     }
     private bool WindowClosed => terminating || Disposing || IsDisposed;
     private bool BridgeClosed => WindowClosed || browserFailed || view.Disposing || view.IsDisposed;
+
+    // All transitions run on the UI thread. A reload or process exit blocks
+    // new work immediately, but the old request and timer may both be awaiting I/O.
+    private Task WaitForSession() => !foregroundRequest && !checking ? Task.CompletedTask :
+        (sessionIdle ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+
+    private void SignalSessionIdle()
+    {
+        if (foregroundRequest || checking) return;
+        sessionIdle?.TrySetResult();
+        sessionIdle = null;
+    }
+
     private void Send(object message) => PostJson(JsonSerializer.Serialize(message, Disk.Json));
     private void PostJson(string json)
     {
@@ -245,17 +269,18 @@ internal sealed partial class HubForm : Form
     }
     private async Task Pulse()
     {
-        if (operation != null || checking || terminating || reloadRequired)
+        if (foregroundRequest || checking || BridgeClosed || openingDocument || reloadRequired)
             return;
         checking = true;
         try
         {
             var store = vault;
+            var version = documentVersion;
+            bool Stale() => BridgeClosed || version != documentVersion || store != vault || foregroundRequest || reloadRequired;
             var current = await Task.Run(store.Runtime);
-            if (operation != null || terminating || reloadRequired || store != vault) return;
+            if (Stale()) return;
             var update = await Task.Run(() => store.CaptureDiagnostics(current));
-            if (operation != null || terminating || reloadRequired || store != vault)
-                return;
+            if (Stale()) return;
             if (store.TakeRestoreWarning()) Send(new { type = "restoreWarning" });
             if (update != null) Send(new { type = "diagnostic", update });
             if (adminWindow is { IsDisposed: false } panel && (current.Panel == null || current.WorldId != panel.WorldId))
@@ -272,6 +297,7 @@ internal sealed partial class HubForm : Form
                 }
                 catch (Exception) { nextReturnAttempt = DateTime.UtcNow.AddMinutes(1); }
                 finally { operation.Dispose(); operation = null; }
+                if (Stale()) return;
             }
             var json = JsonSerializer.Serialize(current);
             if (json == liveJson)
@@ -296,7 +322,11 @@ internal sealed partial class HubForm : Form
             });
         }
         catch (Exception) { liveJson = null; }
-        finally { checking = false; }
+        finally
+        {
+            checking = false;
+            SignalSessionIdle();
+        }
     }
     private string UiText(string zh, string en, string fr, string ru)
     {

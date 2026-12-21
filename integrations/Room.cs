@@ -12,14 +12,15 @@ internal static class ListenerOwners
     [DllImport("iphlpapi.dll")]
     private static extern uint GetExtendedTcpTable(IntPtr ptr, ref int size, bool order, int family, int table, int reserved);
 
-    internal static HashSet<(int Port,int Pid)> Read(bool wildcardOnly = false)
+    internal static HashSet<(int Port,int Pid)> Read(bool wildcardOnly = false, bool requireComplete = false)
     {
         HashSet<(int,int)> result = [];
         if (!OperatingSystem.IsWindows()) return result;
-        foreach (int family in new[]{2,23}) ReadFamily(family);
+        foreach (int family in new[]{2,23})
+            if (!ReadFamily(family) && requireComplete) return [];
         return result;
 
-        void ReadFamily(int family)
+        bool ReadFamily(int family)
         {
             int stride = family==2 ? 24 : 56;
             int size = 0;
@@ -43,10 +44,11 @@ internal static class ListenerOwners
                         int port=Marshal.ReadByte(p,row+8)*256+Marshal.ReadByte(p,row+9);
                         result.Add((port,Marshal.ReadInt32(p,start+stride-4)));
                     }
-                    break;
+                    return true;
                 }
                 finally { if (p!=IntPtr.Zero) Marshal.FreeHGlobal(p); }
             }
+            return false;
         }
     }
 }

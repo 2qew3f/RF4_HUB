@@ -140,6 +140,62 @@ internal sealed partial class HubForm
             await js("chrome.webview.removeEventListener('message',bridgeTest.onMessage);delete window.bridgeTest");
         }
     }
+    private async Task CheckReloadDuringRequest(CoreWebView2 core)
+    {
+        using var release = new ManualResetEventSlim();
+        session = new HubSession(vault, _ =>
+        {
+            if (!release.Wait(15000)) throw new TimeoutException();
+            throw new HubError("Old page failure");
+        }, null, false, "");
+        var script = await core.AddScriptToExecuteOnDocumentCreatedAsync("""
+            window.oldReplies = 0
+            chrome.webview.addEventListener('message', ({data}) => {
+              if (data.error === 'Old page failure') oldReplies++
+            })
+            """);
+        try
+        {
+            // Deliberately collide with the first state request in each new document.
+            Guard.Require(await core.ExecuteScriptAsync("""
+                (() => {
+                  if (pending.size) return false
+                  seq = 0
+                  post('scan',{path:'probe'}).catch(()=>{})
+                  return pending.has('1')
+                })()
+                """) == "true", "Could not reserve the reused id");
+            for (int i = 0; i < 100 && operation == null; i++) await Task.Delay(30);
+            Guard.Require(operation != null, "Scan did not start");
+            for (int pass = 0; pass < 2; pass++)
+            {
+                var before = documentVersion;
+                core.Reload();
+                for (int i = 0; i < 150; i++)
+                {
+                    await Task.Delay(30);
+                    if (documentVersion != before && await core.ExecuteScriptAsync("window.oldReplies === 0 && pending.has('1')") == "true")
+                        break;
+                }
+                Guard.Require(documentVersion != before && await core.ExecuteScriptAsync("pending.has('1')") == "true",
+                    "New page did not wait for the previous scan");
+            }
+            release.Set();
+            for (int i = 0; i < 150; i++)
+            {
+                await Task.Delay(30);
+                Guard.Require(await core.ExecuteScriptAsync("window.oldReplies") == "0", "Old request reached new document");
+                if (await core.ExecuteScriptAsync("!!document.querySelector('#main header') && !pending.size && db.events[0]?.detail === 'Old page failure'") == "true")
+                    return;
+            }
+            throw new Exception("New document failed to load after previous request finished");
+        }
+        finally
+        {
+            release.Set();
+            core.RemoveScriptToExecuteOnDocumentCreated(script);
+        }
+    }
     private async Task CheckBrowserExit(bool renderer)
     {
         var core = view.CoreWebView2;
@@ -153,8 +209,10 @@ internal sealed partial class HubForm
                 CoreWebView2ProcessFailedKind.BrowserProcessExited))
                 failed.Set();
         };
-        for (int i = 0; i < 200 && await core.ExecuteScriptAsync("!!window.chrome?.webview && !!document.querySelector('#main header')") != "true"; i++)
+        for (int i = 0; i < 200 && await core.ExecuteScriptAsync("!!document.querySelector('#main header') && !pending.size") != "true"; i++)
             await Task.Delay(50);
+        await CheckReloadDuringRequest(core);
+        File.WriteAllText(log, "Two reloads during scan, reused request id isolated.\n");
         var target = renderer ? (await core.Environment.GetProcessExtendedInfosAsync())
             .Single(p => p.AssociatedFrameInfos.Any(f => f.FrameId == core.FrameId)).ProcessInfo.ProcessId : (int)browser;
         session = new HubSession(vault, _ =>
@@ -166,7 +224,7 @@ internal sealed partial class HubForm
         await core.ExecuteScriptAsync("post('scan',{path:'probe'}).catch(()=>{})");
         for (int i = 0; i < 500 && (!failed.IsSet || operation != null); i++) await Task.Delay(50);
         Guard.Require(failed.IsSet && operation == null, "Browser did not exit or operation not released");
-        File.WriteAllText(log, $"{(renderer ? "Renderer" : "Browser")} {target} exited. Operation released.\n");
+        File.AppendAllText(log, $"{(renderer ? "Renderer" : "Browser")} {target} exited. Operation released.\n");
         for (int i = 0; i < 200; i++)
         {
             await Task.Delay(50);

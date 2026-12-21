@@ -119,9 +119,11 @@ internal sealed partial class HubForm
             reader.Read() && reader.TokenType == JsonTokenType.String ? reader.GetString() : null;
     }
 
-    private async void Receive(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    private async void Receive(CoreWebView2WebMessageReceivedEventArgs e)
     {
-        var requestView = view;
+        var version = documentVersion;
+        bool Current() => version == documentVersion && !BridgeClosed;
+        bool foreground = false;
         string? request = null, reply = null;
         string action = "", world = "";
         CancellationTokenSource? running = null;
@@ -134,7 +136,7 @@ internal sealed partial class HubForm
         }
         try
         {
-            if (BridgeClosed || e.Source != Origin + "/index.html")
+            if (e.Source != Origin + "/index.html")
                 return;
             var message = e.WebMessageAsJson;
             request = LeadingRequestId(message);
@@ -157,6 +159,22 @@ internal sealed partial class HubForm
                 id = request,
                 result = value
             }, Disk.Json);
+            if (openingDocument)
+            {
+                // The new page starts with state. Let the old session finish, including
+                // any file picker running a nested message loop, before clearing it.
+                Require(action == "state", "请先等待当前任务完成。");
+                await WaitForSession();
+                if (!Current()) return;
+                if (openingDocument)
+                {
+                    picks.Clear();
+                    previewReport = null;
+                    session = NewSession();
+                    liveJson = null;
+                    openingDocument = false;
+                }
+            }
             if (action == "cancel")
             {
                 operation?.Cancel();
@@ -187,7 +205,8 @@ internal sealed partial class HubForm
                 if (!terminating) Result(ready);
                 return;
             }
-            Require(operation == null, "请先等待当前任务完成。");
+            Require(!foregroundRequest && operation == null, "请先等待当前任务完成。");
+            foregroundRequest = foreground = true;
             switch (action)
             {
                 case "hubFile":
@@ -270,7 +289,7 @@ internal sealed partial class HubForm
                     bool modAdmin = action == "modAdmin";
                     operation = running = new CancellationTokenSource();
                     var snapshot = await vault.Controller(id, running.Token);
-                    if (BridgeClosed) return;
+                    if (!Current()) return;
                     Require(snapshot.PathMatches && snapshot.RegionMatches && snapshot.AdminReady,
                         "请等待本环境的管理后台就绪，并确认控制中心的路径和区域。");
                     Require(!modAdmin || snapshot.Mods != null, "MOD 后台暂不可用，请刷新服务状态。");
@@ -345,7 +364,7 @@ internal sealed partial class HubForm
             operation = running = new CancellationTokenSource();
             var progress = new Progress<ProgressUpdate>(p =>
             {
-                if (!BridgeClosed && running != null && operation == running)
+                if (Current() && running != null && operation == running)
                     Send(new
                     {
                         type = "progress",
@@ -392,8 +411,12 @@ internal sealed partial class HubForm
         finally
         {
             ReleaseOperation();
-            // A replacement document starts its request ids at 1 again.
-            if (reply != null && view == requestView)
+            if (foreground)
+            {
+                foregroundRequest = false;
+                SignalSessionIdle();
+            }
+            if (reply != null && Current())
                 PostJson(reply);
         }
     }

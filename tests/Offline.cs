@@ -525,13 +525,26 @@ internal sealed partial class Offline
         CheckInteropBundle();
         CheckPrebuilt();
         var occupied = new LiveState(null, "occupied", true, [], [8080], null);
-        Expect(Vault.IdleForHubUpdate(occupied, false, []) && occupied.Busy,
+        var idleForUpdate = new LiveState(null, "idle", false, [], [], null);
+        bool CanUpdate(LiveState live, bool links, Running[] processes) =>
+            Vault.IdleForHubUpdate(live, links, processes, ports => Vault.UnrelatedListeners(ports, [(8080, 42)], pid => pid == 42));
+        Expect(CanUpdate(idleForUpdate, false, []) &&
+            !CanUpdate(idleForUpdate, false, [new("gameserver", 3, null, null)]),
+            "a starting service with no listening ports blocks a Hub update");
+        Expect(CanUpdate(occupied, false, []) && occupied.Busy,
             "unrelated port conflict allows Hub update only");
-        Expect(!Vault.IdleForHubUpdate(occupied, true, []) &&
-            !Vault.IdleForHubUpdate(occupied with { WorldId = "world" }, false, []) &&
-            !Vault.IdleForHubUpdate(occupied with { Launching = true }, false, []) &&
-            !Vault.IdleForHubUpdate(occupied, false, [new("rf4_x64", 1, null, null)]) &&
-            !Vault.IdleForHubUpdate(occupied, false, [new("gateway", 2, null, null)]),
+        Expect(!CanUpdate(occupied with { Conflicts = [8080, 443] }, false, []) &&
+            !Vault.UnrelatedListeners([8080], [], _ => true) &&
+            !Vault.UnrelatedListeners([8080], [(8080, 42), (8080, 43)], pid => pid == 42) &&
+            !CanUpdate(occupied with { Conflicts = [] }, false, []) &&
+            !CanUpdate(occupied with { Status = "service" }, false, []),
+            "missing, mixed and inconsistent listener ownership blocks updates");
+        Expect(!CanUpdate(occupied, true, []) &&
+            !CanUpdate(occupied with { WorldId = "world" }, false, []) &&
+            !CanUpdate(occupied with { Launching = true }, false, []) &&
+            !CanUpdate(occupied with { Active = ["launcher"] }, false, []) &&
+            !CanUpdate(occupied, false, [new("rf4_x64", 1, null, null)]) &&
+            !CanUpdate(occupied, false, [new("gateway", 2, null, null)]),
             "games, services and linked assets still block a Hub update despite port conflicts");
         var supervisorRoot = Combine(temp, "supervisor");
         var oldLauncher = Combine(supervisorRoot, "server", "bin", "launcher.exe");

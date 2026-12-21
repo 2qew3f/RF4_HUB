@@ -129,8 +129,8 @@ internal sealed class BuildCatalog(
         return tags.OrderByDescending(tag => r.Release?.Tag == bundledRelease && tag == bundledStock)
             .ThenBy(tag => FindStock(r, tag) == null)
             .ThenBy(tag => Vault.PreviewTag(tag))
-            .ThenBy(tag => tag != r.Stock)
             .ThenByDescending(tag => Version.TryParse(tag[1..], out var v) ? v : null)
+            .ThenBy(tag => tag != r.Stock)
             .ThenByDescending(tag => tag, StringComparer.Ordinal)
             .FirstOrDefault() ?? throw new HubError("缺少匹配的纯净版服务端，请刷新版本或导入完整包。");
     }

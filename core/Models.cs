@@ -67,7 +67,7 @@ public record LiveState(string? WorldId, string Status, bool Busy, string[] Acti
     public PlayerPrompt? SignIn { get; init; }
     public bool RememberFailed { get; init; }
 }
-public sealed record PlayerPrompt(string Token, string Server, string Account, string Reason, bool CanRemember);
+public sealed record PlayerPrompt(string Token, string Server, string Account, string Reason, bool CanRemember, bool DefaultPlayer = false);
 public record ProgressUpdate(string Stage, long Done = 0, long Total = 0, string? Item = null);
 public sealed class Work(Action<ProgressUpdate>? onProgress = null, CancellationToken token = default, bool internet = true, bool restricted = false)
 {
@@ -120,6 +120,7 @@ public sealed class Library
     public List<CommunityMod> Community { get; init; } = [];
     public List<Vault.ModReceipt> ModReceipts { get; init; } = [];
     public Preferences Preferences { get; set; } = new();
+    public string? StableCheckedAt { get; set; }
     public string? CheckedAt
     {
         get; set;

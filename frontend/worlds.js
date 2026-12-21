@@ -286,6 +286,14 @@ actions.linkVersions = value => {
 actions.refreshBuilds = async value => {
   const editing = value === 'draft'
   if (editing) readDraft(false)
+  if (db.preferences.localResourcesOnly) {
+    const back = editing ? editDraft : actions.close
+    return downloadOptions(() => {
+      if (db.preferences.localResourcesOnly) return back()
+      if (editing) editDraft()
+      return actions.refreshBuilds(value)
+    }, back)
+  }
   const sources = value === 'sources'
   const page = sources ? sourcePage + 1 : Number(value) || 1
   return run('revisions',{page,sources}, count=>{
@@ -359,21 +367,26 @@ async function switchEdition(side,override) {
   if (side === 'client') {
     if (!changeEdition(s,'client',!s.frameworkId,override)) return actions.retryRevision('client')
   } else {
-    if (s.keepPureServer)
-      return popup(
-        tr('纯净版服务端已锁定'),
-        hint(tr('返回后取消勾选「锁定纯净版服务端」，再开启增强。')),
-        button(tr('返回'), 'draftBack')
-      )
+    if (s.keepPureServer) {
+      actions.unlockEdition = () => {
+        d.setup.keepPureServer = false
+        editDraft()
+        return switchEdition('server', override)
+      }
+      return popup(tr('纯净版服务端已锁定'), hint(tr('确认后自动准备')),
+        button(tr('返回'), 'draftBack') + hot(tr('解除锁定并启用增强'), 'unlockEdition'))
+    }
     const switched=changeEdition(s,'server',service.kind==='server',override)
     if (!switched && !override && service.kind==='server' && s.serverRevision && s.serverRevision!=='latest')
       return actions.retryRevision('server')
-    if (!switched)
-      return popup(
-        tr('需要匹配的服务端'),
-        hint(tr('当前支持自动准备 ') + model.ofcm.stock + tr('。优先使用预编译服务端。')),
-        button(tr('返回'), 'draftBack')
-      )
+    if (!switched) {
+      actions.checkEdition = () => checkBuildCatalog(() => {
+        editDraft()
+        return switchEdition('server', 'latest')
+      }, back)
+      return popup(tr('需要匹配的服务端'), hint(tr('找不到匹配的增强版本，请重新选择。')),
+        button(tr('返回'), 'draftBack') + hot(tr('检查增强版本'), 'checkEdition'))
+    }
   }
   const editor = $('envName')
   const affected = await affectedMods(s)
@@ -549,11 +562,12 @@ function editDraft() {
   }
   summary()
 }
-function installRows(steps = []) {
+function installRows(steps = [], importAction = 'reviewAsset') {
   if (!steps?.length) return ''
   const size = steps.reduce((sum, p) => sum + p.bytes, 0)
   const build = steps.some(x => x.buildOnline)
   const choose = steps.find(x => x.key === '@client' && x.action === '缺少本地组件')
+  const ofcm = steps.some(x => x.revision?.release && x.bytes > 0)
   return (
     bar(tr('确认后由 Hub 准备'), size ? tag(tr('下载约 ') + bytes(size), 'neutral') :
       build ? tag(tr('构建需要联网'), 'warm') :
@@ -567,7 +581,7 @@ function installRows(steps = []) {
               tag(nativeText(x.action), x.action === '已就绪' ? 'good' : 'warm')
             ) + (x.revision ? '<small>OFCM · '+esc(releaseName(x.revision))+'</small>' : '') +
             (x.client?.publishedInterop ? hint(tr('Hub 会自动准备 BepInEx 和匹配的运行组件。')) : '') +
-            (x.source ? '<small>' + esc(x.source) + '</small>' : '') +
+            (x.source && !(x.stock && x.bytes) ? '<small>' + esc(x.source) + '</small>' : '') +
             (x.stock?.received ? hint(tr('已接收 ') + bytes(x.stock.received) + tr('，来源支持时可续传。')) : '')
         )
         .join('')
@@ -575,6 +589,8 @@ function installRows(steps = []) {
     (build
       ? note(tr('构建需要联网'),'warning') + hint(tr('首次构建需要几分钟，源码与构建依赖的下载量另计。'))
       : '') +
+    (size && !db.preferences.localResourcesOnly ? hint(esc(releaseSource())) : '') +
+    (ofcm ? button(tr('导入本地组件 ZIP'), importAction, '', '', 'folder') : '') +
     (steps.some(x => x.stock && !x.stock.local) ? button(tr('使用本地 ZIP'), 'draftServer', '', '', 'folder') : '') +
     (choose
       ? hint(tr('也可选择游戏对应的 BepInEx/interop 目录或独立 interop ZIP，Hub 将校验并安装运行库。')) + '<div class="actions">' +
@@ -680,11 +696,16 @@ async function previewSetup() {
   // withdrawn bootstrap preview must never become the default first download.
   const oldCatalog = s.frameworkId === '@client' && s.clientRevision === 'latest' && needsLocalClient(s)
   if (floating && (model.ofcm.needsCatalog || oldCatalog) && !db.preferences.localResourcesOnly && !d.checkedCatalog) {
-    return ask(tr('检查增强版本'), hint(tr('先从 GitHub 查看可用版本。确认搭配后才会下载组件。')),
-      tr('检查并继续'), () => run('revisions',{page:1},async () => {
-        d.checkedCatalog = true
-        if (draft === d) await previewSetup()
-      }), false, () => editDraft())
+    const back = () => actions.draftBack()
+    const checked = () => {
+      d.checkedCatalog = true
+      if (draft === d) return previewSetup()
+    }
+    actions.checkDraftBuilds = () => checkBuildCatalog(checked, back)
+    actions.configureDraftSource = () => downloadOptions(() => previewSetup(), back)
+    return popup(tr('检查增强版本'), hint(tr('先从 GitHub 查看可用版本。确认搭配后才会下载组件。')),
+      plain(tr('返回'), 'draftBack') + button(tr('自定义更新源'), 'configureDraftSource') +
+      hot(tr('检查并继续'), 'checkDraftBuilds'), false, '', back)
   }
   const args = { id: d.id || '', setup: d.setup, componentPath: d.componentPath || '' }
   if (
@@ -692,6 +713,24 @@ async function previewSetup() {
   )
     return run('plan', args, plan => renderPreview(d, plan))
   renderPreview(d, await post('plan', args))
+}
+function draftRemedies(d, plan) {
+  const s = d.setup
+  const enhanced = s.serverId === '@enhanced' || s.frameworkId === '@client'
+  const blocked = !plan || plan.blocks.length > 0
+  const actions = []
+  if (blocked && s.mods.length) {
+    actions.push(button(tr('调整 MOD'), 'reviewModsAgain'), button(tr('导入本地 MOD'), 'reviewModFile', '', '', 'folder'))
+  }
+  const invalid = plan?.steps?.find(step => step.stock?.kind === 'invalid')?.stock
+  if (invalid?.tag && !db.preferences.localResourcesOnly)
+    actions.push(button(tr('重新下载并安装'), 'reviewDownload', invalid.tag, '', 'download'))
+  if (blocked && enhanced) actions.push(button(tr('检查增强版本'), 'reviewBuilds'))
+  if (blocked && !plan && enhanced) actions.push(button(tr('导入本地组件 ZIP'), 'reviewAsset'))
+  if (!plan && (s.serverId.startsWith('@stock:') || s.serverId === '@enhanced'))
+    actions.push(button(tr('使用本地 ZIP'), 'draftServer', '', '', 'folder'))
+  if (!plan || plan.requiresNetwork || invalid || (blocked && enhanced)) actions.push(button(tr('自定义更新源'), 'reviewSource'))
+  return actions.length ? '<div class="actions reviewFixes">' + actions.join('') + '</div>' : ''
 }
 function renderPreview(d, plan) {
   if (plan.missingMod) return showListing(plan.missingMod, () => previewSetup())
@@ -703,20 +742,16 @@ function renderPreview(d, plan) {
   const lowSpace = spaceWarning(plan.temporary)
   const offline = d.network && db.preferences.localResourcesOnly
   const blocked = plan.blocks.length || lowSpace || offline
-  const proceed = lowSpace
-    ? button(tr('切换资料库'), 'switchRoot')
-    : queued
-      ? button(tr('查看排队任务'), 'nav', 'history')
-      : noChanges
-        ? plain(tr('关闭'), 'close')
-        : blocked
-          ? plain(tr('重新检查'), 'previewDraftAgain')
-          : running
-            ? hot(d.network ? tr('联网准备并排队') : tr('加入等待队列'), 'queue')
-            : hot(d.network ? tr('联网获取并确认') : d.id ? tr('确认应用') : tr('确认创建'), 'commitDraft')
+  const confirmText = running ? (d.network ? tr('联网准备并排队') : tr('加入等待队列')) :
+    d.network ? tr('联网获取并确认') : d.id ? tr('确认应用') : tr('确认创建')
+  const proceed = (lowSpace ? button(tr('切换资料库'), 'switchRoot') : '') +
+    (queued ? button(tr('查看排队任务'), 'nav', 'history') : '') +
+    (blocked ? button(tr('重新检查'), 'previewDraftAgain', '', '', 'refresh') : '') +
+    (noChanges && !blocked && !queued ? plain(tr('关闭'), 'close') :
+      button(confirmText, running ? 'queue' : 'commitDraft', '', 'hot', '', blocked || queued))
   popup(
     tr('确认变更 · ') + d.name,
-    previewBody(plan) +
+    draftRemedies(d, plan) + previewBody(plan) +
       (offline ? note(tr('已启用仅使用本地资源。请导入本地包，或在设置中关闭此选项。'),'warning') :
         d.network ? note(tr('本次操作需要联网。确认后才会获取所列文件和构建依赖。'),'warning') : '') +
       modChanges(d.id ? world(d.id).setup.mods : [], plan.proposed.mods) +
@@ -737,6 +772,15 @@ function renderPreview(d, plan) {
 }
 Object.assign(actions, {
   draftServer: () => importLocalServer(() => previewSetup()),
+  reviewAsset: () => importOfcmAsset(previewSetup),
+  reviewDownload: tag => actions.downloadAsk(tag, previewSetup, previewSetup),
+  reviewModsAgain: () => chooseDraftMods(draft.setup.mods, 'local', true),
+  reviewModFile: () => importModPrompt(previewSetup, previewSetup),
+  reviewSource: () => downloadOptions(previewSetup),
+  reviewBuilds: () => checkBuildCatalog(() => {
+    draft.checkedCatalog = true
+    return previewSetup()
+  }, actions.draftBack),
   previewDraftAgain: previewSetup,
   autoComponent: () => { delete draft.componentPath; return previewSetup() },
   componentPath: async kind => {
@@ -747,12 +791,12 @@ Object.assign(actions, {
     }
   },
   switchEdition:side=>switchEdition(side),
-  new: () => compose(),
+  new: () => newSetup(preferredBase(), () => compose()),
   fromBase: id =>
     standalone(base(id))
-      ? compose({ setup: { ...suggest(base(id)), baseId: id } })
+      ? newSetup(base(id), () => compose({ setup: { ...suggest(base(id)), baseId: id } }))
       : actions.standaloneCopy(''),
-  standaloneCopy: id => {
+  standaloneCopy: (id, modId) => {
     const source = world(id)
     const target = localBase(source ? base(source.setup.baseId)?.version : '')
     if (!target) {
@@ -770,10 +814,16 @@ Object.assign(actions, {
     }
     if (!source) return actions.fromBase(target.id)
     if (live.worldId === id) return actions.blocked(id)
+    const setup = { ...structuredClone(source.setup), baseId: target.id }
+    const adding = typeof modId === 'string' && pkg(modId)?.mod
+    if (adding) {
+      setup.mods = setup.mods.filter(slot => pkg(slot.packageId)?.mod?.id !== adding.id)
+      setup.mods.push({ packageId: modId, enabled: true })
+    }
     compose({
-      source: id,
+      source: id, choose: !!adding,
       name: newName(source.name.slice(0, 27) + tr(' · 本地副本')),
-      setup: { ...structuredClone(source.setup), baseId: target.id },
+      setup,
       cover: source.cover,
       clone: model.saveIds.includes(id) ? id : '',
     })
@@ -1227,7 +1277,7 @@ Object.assign(actions, {
       'removeWorld',
       tr('备份后移除')
     ),
-  repairAsk: id =>
+  repairAsk: (id, resume) =>
     ask(
       tr('修复 · ') + world(id).name,
       hint(
@@ -1236,7 +1286,7 @@ Object.assign(actions, {
         )
       ) + note(tr('会重建受管配置。旧文件保留在资料库的 recovery 文件夹，供你取回自定义内容。'), 'warning'),
       tr('备份并修复'),
-      () => run('repair', { id }, () => go('world', id, 'diagnose'))
+      () => run('repair', { id }, typeof resume === 'function' ? resume : () => go('world', id, 'diagnose'))
     ),
   compare,
   verify: id =>

@@ -28,6 +28,7 @@ public sealed partial class Vault
     {
         var pending = pendingPlayer;
         pendingPlayer = null;
+        soloAccounts = null;
         Require(pending.HasValue && pending.Value.Token == token && pending.Value.Until > DateTime.UtcNow,
             "登录请求已失效，请重新启动游戏。");
         var target = pending.Value.Target;
@@ -50,6 +51,7 @@ public sealed partial class Vault
         string ticket, bool remember, Work work)
     {
         pendingPlayer = null;
+        soloAccounts = null;
         string game = "";
         if (target.World == "")
         {
@@ -62,12 +64,7 @@ public sealed partial class Vault
         }
         var request = new { target.World, target.Server, target.Key, game, account, password, ticket };
         var result = RunPlayer(start, request, target.World, work);
-        if (result != "started")
-        {
-            var token = NewId();
-            pendingPlayer = (token, target, DateTime.UtcNow.AddMinutes(10));
-            return Runtime() with { SignIn = new(token, target.Server, account, result, !target.Lan) };
-        }
+        if (result != "started") return PromptPlayer(target, account, result);
         var failed = false;
         if (remember && !target.Lan)
         {
@@ -77,6 +74,16 @@ public sealed partial class Vault
         }
         if (target.World != "") Commit("启动游戏", State.World(target.World).Name, target.World);
         return Runtime() with { RememberFailed = failed };
+    }
+
+    private LiveState PromptPlayer(PlayerTarget target, string account, string reason)
+    {
+        var token = NewId();
+        pendingPlayer = (token, target, DateTime.UtcNow.AddMinutes(10));
+        var live = Runtime();
+        var stock = !target.Lan && target.World != "" && Configuration.HasDefaultPlayer(
+            Combine(WorldPath(target.World), "server", "config.yaml"));
+        return live with { SignIn = new(token, target.Server, account, reason, !target.Lan, stock) };
     }
 
     internal void RestoreConnection(Work work)

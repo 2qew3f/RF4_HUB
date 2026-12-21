@@ -58,6 +58,10 @@ internal sealed partial class Offline
         Expect(Review().Server?.Tag != preview.Version, "first play skips installed and catalog previews");
         v.State.Packages.Remove(preview);
         v.State.Releases.RemoveAt(0);
+        var newer = v.State.Releases[0] with { Tag = "v1.0.0", GameVersion = game.Version, Sha256 = new string('a', 64) };
+        v.State.Releases.Add(newer);
+        Expect(Review().Server?.Tag == newer.Tag, "a newer stable download outranks the bundled catalog");
+        v.State.Releases.Remove(newer);
         var missing = Review();
         Expect(missing.Server is { Local:false }, "no silent fallback to enhanced or other services");
         Fails(() => Create(missing), "no first-play download without consent");

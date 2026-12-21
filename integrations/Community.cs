@@ -34,30 +34,59 @@ public sealed partial class Vault
         work.Report("检查社区发布版本");
         using var token = CancellationTokenSource.CreateLinkedTokenSource(work.Token);
         token.CancelAfter(TimeSpan.FromSeconds(30));
-        byte[]? bytes = null;
         Exception? last = null;
         var official = Api + "/releases?per_page=100";
-        var preferMirror = false;
-        foreach (var url in GitHubSource.ApiUrls(State.Preferences.UpdateMirror, official))
+        var mirror = State.Preferences.UpdateMirror;
+        var latest = $"https://github.com/{Repo}/releases/latest/download/rf4ss-compatibility.json";
+        var feeds = GitHubSource.ApiUrls(mirror, official, mirrorFirst:true).Select(url => (Url: url, Asset: false));
+        if (!preview) feeds = feeds.Concat(GitHubSource.ApiUrls(mirror, latest, mirrorFirst:true).Select(url => (url, true)));
+        var tryingAssets = false;
+        foreach (var (url, asset) in feeds)
         {
-            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token.Token);
-            attempt.CancelAfter(TimeSpan.FromSeconds(12));
+            // API rate limits and long runs of preview builds must not pin new
+            // installations to an old offline catalog. Never mask a digest conflict.
+            if (asset && !tryingAssets && last is not (HttpRequestException or IOException or OperationCanceledException)) break;
+            tryingAssets = asset;
+            List<ServerRelease> known;
             try
             {
-                bytes = await ServerFeed.GetByteArrayAsync(url, attempt.Token);
-                preferMirror = url != official;
-                break;
+                using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token.Token);
+                attempt.CancelAfter(TimeSpan.FromSeconds(asset ? 12 : 8));
+                if (asset) known = await LatestServerAssets(url, url == latest ? "" : mirror, attempt.Token);
+                else
+                {
+                    var bytes = await ReleaseMetadata(url, 6 << 20, attempt.Token);
+                    using var doc = Contracts.Parse(bytes);
+                    Require(doc.RootElement.ValueKind == JsonValueKind.Array, "无法读取社区发布版本。");
+                    known = await ReadServerReleases(doc, preview, url != official, token.Token);
+                }
             }
-            catch (Exception e) when (!token.IsCancellationRequested &&
-                e is HttpRequestException or TaskCanceledException or IOException)
+            catch (Exception e) when (!work.Token.IsCancellationRequested &&
+                e is HttpRequestException or OperationCanceledException or IOException or JsonException or
+                    InvalidOperationException or KeyNotFoundException or FormatException or OverflowException or HubError)
             {
                 last = e;
+                if (token.IsCancellationRequested) break;
+                continue;
             }
+            work.Token.ThrowIfCancellationRequested();
+            State.Releases.Clear();
+            State.Releases.AddRange(known.OrderByDescending(x => Version.TryParse(x.Tag[1..], out var v) ? v : null)
+                .ThenByDescending(x => x.Tag, StringComparer.Ordinal));
+            State.CheckedAt = Now();
+            if (!preview) State.StableCheckedAt = State.CheckedAt;
+            Commit("检查服务端更新", preview ? "预览版" : "正式版");
+            return State.Releases;
         }
-        if (bytes == null) throw last ?? new HubError("无法读取社区发布版本。");
-        Require(bytes.Length < 6 << 20, "发布记录超过上限。");
-        using var doc = JsonDocument.Parse(bytes);
+        work.Token.ThrowIfCancellationRequested();
+        throw last as HubError ?? new HubError("无法读取社区发布版本。");
+    }
+
+    private async Task<List<ServerRelease>> ReadServerReleases(JsonDocument doc, bool preview,
+        bool preferMirror, CancellationToken token)
+    {
         var known = State.Releases.ToList();
+        var found = false;
         foreach (var release in doc.RootElement.EnumerateArray())
         {
             if (release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean() != preview)
@@ -80,7 +109,8 @@ public sealed partial class Vault
                     Require(manifest is { Bytes: <= 65536 }, Contracts.Error);
                     continue;
                 }
-                bool isCore = name.StartsWith(prefix, StringComparison.Ordinal);
+                // GitHub also lists the adjacent .zip.sha256 file as a release asset.
+                bool isCore = name.StartsWith(prefix, StringComparison.Ordinal) && name.EndsWith(".zip", StringComparison.Ordinal);
                 if (!isCore && name != legacy) continue;
                 var hash = file.TryGetProperty("digest", out var d) ? d.GetString() ?? "" : "";
                 var size = file.GetProperty("size").GetInt64();
@@ -121,26 +151,26 @@ public sealed partial class Vault
             }
             var candidate = core != null ? core with { Standalone = standalone } : full! with { GameVersion = version };
             Require(old?.Manifest == null || old.Manifest == manifest, Contracts.Error);
+            Require(old?.Host == null || manifest != null, Contracts.Error);
             if (manifest != null)
             {
                 Require(manifest.Id != core?.AssetId && manifest.Id != full?.AssetId, Contracts.Error);
                 var host = old?.Manifest == manifest ? old.Host : null;
                 if (host == null)
                 {
-                    using var data = await Contracts.Download(ServerFeed, Api + "/", manifest, token.Token,
+                    using var data = await Contracts.Download(ServerFeed, Api + "/", manifest, token,
                         State.Preferences.UpdateMirror, preferMirror);
                     host = Contracts.ReleaseHost(data.RootElement, candidate);
                 }
+                Require(old?.Host == null || old.Host == host, Contracts.Error);
                 candidate = candidate with { Host=host, Manifest=manifest };
             }
             known.Add(candidate);
+            found = true;
         }
-        State.Releases.Clear();
-        State.Releases.AddRange(known.OrderByDescending(x => Version.TryParse(x.Tag[1..], out var v) ? v : null)
-            .ThenByDescending(x => x.Tag, StringComparer.Ordinal));
-        State.CheckedAt = Now();
-        Commit("检查服务端更新", preview ? "预览版" : "正式版");
-        return State.Releases;
+        // An empty mirror response must not make the offline seed look current.
+        if (!preview && !found) throw new HttpRequestException("No stable release on the first page.");
+        return known;
     }
     public async Task<List<CommunityMod>> RefreshCommunity(Work work)
     {
@@ -247,7 +277,11 @@ public sealed partial class Vault
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/octet-stream"));
         if (offset > 0)
             request.Headers.Range = new RangeHeaderValue(offset, null);
-        using var response = await (client ?? Http).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, work.Token);
+        // Bound time to first response separately from idle time between chunks.
+        using var connect = CancellationTokenSource.CreateLinkedTokenSource(work.Token);
+        connect.CancelAfter(TimeSpan.FromSeconds(30));
+        using var response = await (client ?? Http).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, connect.Token);
+        connect.CancelAfter(Timeout.InfiniteTimeSpan);
         if (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
         {
             if (File.Exists(part))
@@ -265,6 +299,7 @@ public sealed partial class Vault
         }
         await using var src = await response.Content.ReadAsStreamAsync(work.Token);
         await using var dest = new FileStream(part, offset > 0 ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.Read, 131072, true);
+        var source = rel.Tag + " · " + new Uri(url).Host;
         var buffer = new byte[131072];
         using var idle = CancellationTokenSource.CreateLinkedTokenSource(work.Token);
         while (true)
@@ -275,7 +310,7 @@ public sealed partial class Vault
                 break;
             Require(offset + n <= rel.Bytes, "下载内容超过预期大小。");
             await dest.WriteAsync(buffer.AsMemory(0, n), work.Token);
-            work.Report(title, offset += n, rel.Bytes, rel.Tag);
+            work.Report(title, offset += n, rel.Bytes, source);
         }
     }
 }

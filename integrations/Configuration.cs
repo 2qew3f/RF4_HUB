@@ -2,7 +2,7 @@ using YamlDotNet.RepresentationModel;
 using System.Security.Cryptography.X509Certificates;
 namespace Rf4Hub;
 
-internal static class Configuration
+internal static partial class Configuration
 {
     internal static string AllowedApis(Package server) => server.ServerApi == Vault.WaterApi
         ? Vault.OfcmVersion + "," + Vault.WaterApi : Vault.OfcmVersion;

@@ -194,7 +194,7 @@ async function rememberWorld(id) {
 
 function gameRows(rows) {
   return rows.map(w => panel(esc(w.name) + '　' + status(w),
-    kinds[mode(w.setup)] + ' · ' + esc(pkg(w.setup.serverId)?.version || '') + ' · ' +
+    kinds[mode(w.setup)] + ' · ' + esc(serviceVersion(pkg(w.setup.serverId))) + ' · ' +
     (w.lastRun ? time(w.lastRun) : tr('独立新档')),
     button(tr('选中此游戏'), 'chooseWorld', w.id) + play(w))).join('')
 }
@@ -346,7 +346,7 @@ function currentEnvironment(w, game) {
         ? tr('原进度已保留。请创建本地副本，再从 Hub 启动。')
         : missingLogin ? tr('缺少登录组件。请核对安装包，原档已保留。')
         : kinds[mode(s)] +
-          ' · ' + esc(pkg(s.serverId)?.version || '') +
+          ' · ' + esc(serviceVersion(pkg(s.serverId))) +
           '　·　' +
           counts(s) +
           tr(' 个 MOD　·　') +

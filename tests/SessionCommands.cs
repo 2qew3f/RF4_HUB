@@ -52,9 +52,10 @@ internal sealed partial class Offline
         try { await failed; throw new Exception("Expected the feed error"); }
         catch (HubError e) when (ReferenceEquals(e, error) && failed.IsFaulted) { }
 
-        var retry = session.Execute("refresh", empty, new());
+        var retry = session.Execute("refresh", JsonSerializer.SerializeToElement(new { preview = true }), new());
         feed.Response.SetResult(new HttpResponseMessage { Content = new StringContent("[]") });
-        Expect(ReferenceEquals(await retry, vault.State.Releases), "async retry returns the underlying release list");
+        Expect(ReferenceEquals(await retry, vault.State.Releases) && vault.State.StableCheckedAt == null,
+            "async preview retry returns releases without marking the stable catalog current");
     }
 
     private static void Reject(Action call, string message)
@@ -88,6 +89,8 @@ internal sealed partial class Offline
             Reject(() => Call(action, new { }), "此操作不受支持。");
         foreach (var action in new[] { "roomLogin", "roomStatus", "roomCreate", "roomInvite", "roomRevoke", "roomPlay" })
             Reject(() => Call(action, new { }), "请先开启局域网服务。");
+        foreach (var action in new[] { "soloAccounts", "soloAdminLogin", "soloCreate", "soloReset", "soloRestart" })
+            Reject(() => Call(action, new { id = "untrusted", token = "expired" }), "登录请求已失效，请重新启动游戏。");
         Expect(Call("favoriteList", new { }) is Array { Length: 0 }, "empty favorites are returned as a list");
         Reject(() => Call("joinLan", new { path = game }), "picker denied");
 

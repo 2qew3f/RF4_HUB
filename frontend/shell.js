@@ -136,7 +136,7 @@ function updatePanel() {
       tr('自定义更新源'),
       input('updateMirror', tr('GitHub 镜像前缀'), db.preferences.updateMirror || '',
         'https://ghproxy.net/', 200) +
-        hint(tr('留空使用 GitHub；可填写 GHPROXY 等 HTTPS 前缀，或用 {url} 表示原始链接。适用于 Hub、OFCM、RF4SS 与社区 MOD；下载优先走镜像，API 优先官方地址。')) +
+        hint(tr('留空使用 GitHub；可填写 GHPROXY 等 HTTPS 前缀，或用 {url} 表示原始链接。适用于 Hub、OFCM、RF4SS 与社区 MOD；下载和 RF4SS 版本查询优先走镜像。')) +
         button(tr('保存更新源'), 'saveUpdateMirror', '', '', 'check')
     )
 }
@@ -203,7 +203,9 @@ actions.saveUpdateMirror = async () => {
   if (checkingHub || stagingHub || job || savingPreferences) return toast(tr('请先等待当前任务完成。'))
   const value = ($('updateMirror')?.value || '').trim()
   try {
+    const changed = value !== db.preferences.updateMirror
     if (!await changeAppearance({ updateMirror: value })) return
+    if (changed) db.stableCheckedAt = null
     hubRelease = null
     stagedHub = ''
     refreshUpdateStatus()

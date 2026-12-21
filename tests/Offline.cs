@@ -611,10 +611,12 @@ internal sealed partial class Offline
             CheckLocalResources();
             CheckServerReleases();
             CheckUpdateSources();
+            CheckStableAssets();
             CheckCore();
             CheckRequestArguments();
             CheckSessionRoutes().GetAwaiter().GetResult();
             CheckSessionCommands();
+            CheckSoloAccounts();
             CheckAsyncCommands().GetAwaiter().GetResult();
             CheckTransferCommands();
             CheckOfflineResources();

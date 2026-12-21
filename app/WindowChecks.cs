@@ -318,6 +318,20 @@ internal sealed partial class HubForm
             using var fixture = new StreamReader(typeof(HubForm).Assembly.GetManifestResourceStream("GuidedSetup.js")!);
             await Js("window.guidedResult=null;window.captureServiceCheck=true;" + await fixture.ReadToEndAsync() +
                 ".then(x=>window.guidedResult=x, e=>window.guidedResult=String(e))");
+            await Until("window.soloCheckReady || window.guidedResult !== null");
+            if (await Js("!!window.soloCheckReady") == "true")
+            {
+                var originalSize = ClientSize;
+                foreach (var width in new[] { 1350, 710 })
+                {
+                    ClientSize = new Size(width, width == 1350 ? 940 : 590);
+                    await Capture("solo-accounts-" + width);
+                    if (await Js("dlg.querySelector('.dialogBody').scrollWidth > dlg.querySelector('.dialogBody').clientWidth + 2") == "true")
+                        throw new Exception("Account dialog overflow");
+                }
+                ClientSize = originalSize;
+                await Js("window.continueSoloCheck()");
+            }
             await Until("window.serviceCheckReady || window.guidedResult !== null");
             if (await Js("!!window.serviceCheckReady") == "true")
             {
@@ -504,6 +518,8 @@ internal sealed partial class HubForm
                 await Until("document.querySelectorAll('#modList button[data-action=reserveSample]').length===4 && document.querySelector('#modList [data-action=reserveSample][data-value=\"community.rf4hub.local-portrait\"]')");
         }
         await Click("nav", "library");
+        // Keep the navigation smoke offline. GuidedSetup exercises automatic refresh with a fake bridge.
+        await Js("db.stableCheckedAt = new Date().toISOString();true");
         foreach (var key in new[] { "servers", "framework", "external", "space" })
         {
             await Click("lib", key);

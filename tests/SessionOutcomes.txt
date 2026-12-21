@@ -76,3 +76,9 @@ F015346AE3563D83 | 4656E781D294D43C | Faulted/InvalidOperationException
 A12DD3A7FD3203A4 | 42ED1EE55239C41A | Faulted/HubError/找不到该环境。
 91B8C5D95521654C | C2E7FF4C50709DA6 | Faulted/HubError/请先添加已检查的客户端基底。
 2CD6C226896BBAB8 | ED42F420D067C7DC | Faulted/HubError/picker/picked=untrusted
+3BEBF260828C4B37 | 5EE8F4A0CA8CEDD9 | Faulted/HubError/登录请求已失效，请重新启动游戏。
+784B68A9B6C5E9D7 | 5EE8F4A0CA8CEDD9 | Faulted/HubError/登录请求已失效，请重新启动游戏。
+85B5E4F18F2315A1 | 5EE8F4A0CA8CEDD9 | Faulted/HubError/登录请求已失效，请重新启动游戏。
+1297B9F8AA7D1479 | 5EE8F4A0CA8CEDD9 | Faulted/HubError/登录请求已失效，请重新启动游戏。
+7E38452540A95854 | 0AD031E97C30935F | Faulted/HubError/登录请求已失效，请重新启动游戏。
+63FB6957C6168A58 | 77C5E18808BE4FD0 | Faulted/HubError/找不到该环境。

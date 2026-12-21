@@ -66,10 +66,18 @@ const preferredBase = () =>
   db.bases.find(b => usableBase(b) && findPack('server', b.version).length) ||
   db.bases.find(b => usableBase(b) && servers(b.version).length) ||
   localBase()
-const serverTitle = p => (p.kind === 'server' ? tr('纯净版 ') : tr('MOD 增强版 ')) + p.version.split('+')[0]
+function serviceVersion(p) {
+  if (!p?.pair?.resourceTag) return p?.version || ''
+  const release = model.ofcm.builds?.find(r => r.commit === p.pair.overlay)?.release?.tag
+  const ofcm = release ? 'OFCM ' + release : p.serverApi ? 'OFCM API ' + p.serverApi : 'OFCM'
+  return ofcm + ' · ' + tr('服务端资源') + ' ' + p.pair.resourceTag
+}
+const serverTitle = p => (p.kind === 'server' ? tr('纯净版 ') : tr('MOD 增强版 ')) +
+  (p.pair ? serviceVersion(p) : p.version.split('+')[0])
 const serverHint = r => model.serverSources?.find(p => p.tag === r?.tag)
-const orderedReleases = version => db.releases.filter(r => r.gameVersion === version)
-  .sort((a,b) => Number(serverHint(b)?.kind === 'candidate') - Number(serverHint(a)?.kind === 'candidate'))
+const orderedReleases = version => db.releases.filter(r => !version || r.gameVersion === version)
+  .sort((a,b) => Number(serverHint(b)?.kind === 'candidate') - Number(serverHint(a)?.kind === 'candidate') ||
+    b.tag.localeCompare(a.tag, 'en', { numeric: true }))
 const matchingRelease = version => orderedReleases(version).find(r => !previewServer(r.tag))
 const canPlayLocal = w => standalone(base(w.setup.baseId))
 const latest = () => {
@@ -158,8 +166,8 @@ const icon = k =>
   '" stroke-linecap="round" stroke-linejoin="round"><path d="' +
   icons[k] +
   '"/></svg>'
-const button = (text, action, value = '', style = '', ic = '') =>
-  '<button type="button" class="' +
+const button = (text, action, value = '', style = '', ic = '', disabled = false) =>
+  '<button type="button" ' + (disabled ? 'disabled ' : '') + 'class="' +
   style +
   '" data-action="' +
   action +
@@ -272,6 +280,7 @@ function toast(text) {
   messageTimer = setTimeout(() => ($('toast').textContent = ''), 3300)
 }
 function progress({ stage, done, total, item }) {
+  if (job?.cancelRequested) return
   $('phase').textContent = nativeText(stage)
   const meter = $('meter')
   if (total) {
@@ -366,7 +375,7 @@ const tasks = labels({
   removeSnapshot: '移除配置快照',
   repair: '修复受管文件',
 })
-async function run(action, args = {}, after = null) {
+async function run(action, args = {}, after = null, onFailure = null) {
   if (job) return
   const start = performance.now()
   const title =
@@ -374,7 +383,7 @@ async function run(action, args = {}, after = null) {
       ? tr('提取并校验随附示例')
       : tasks[action] || tr('正在处理')
   const id = String(seq + 1)
-  job = { action, id }
+  job = { action, id, cancelRequested: false }
   wait.innerHTML =
     '<h2 id="job-title">' +
     esc(title) +
@@ -425,17 +434,22 @@ async function run(action, args = {}, after = null) {
       toast(tr('已停止下载。再次安装同一版本时会优先续传。'))
       return
     }
+    if (job?.id === id && onFailure && !job.cancelRequested && !error.message.includes('任务已停止')) {
+      clearInterval(timer)
+      job = null
+      return onFailure(error)
+    }
     if (draft && ['plan', 'create', 'apply', 'enqueue'].includes(action)) {
       retry = previewSetup
       popup(
         title + tr('未完成'),
         note(esc(nativeText(error.message)), 'warning') +
-          hint(tr('已保留本次选择。重试时会重新检查已准备好的组件。')),
+          hint(tr('已保留本次选择。重试时会重新检查已准备好的组件。')) + draftRemedies(draft),
         plain(tr('关闭'), 'close') + button(tr('返回修改'), 'draftBack') + hot(tr('重新检查'), 'retry')
       )
       return
     }
-    retry = () => run(action, args, after)
+    retry = () => run(action, args, after, onFailure)
     popup(
       title + tr('未完成'),
       note(esc(nativeText(error.message)), 'warning') +
@@ -446,6 +460,9 @@ async function run(action, args = {}, after = null) {
         ),
       plain(tr('关闭'), 'close') +
         (error.message.includes('存储空间不足') ? button(tr('存储空间'), 'lib', 'space') : '') +
+        (action === 'download' ? button(tr('使用本地 ZIP'), 'offerLocalZip') + button(tr('自定义更新源'), 'serverSource') : '') +
+        (action === 'refresh' ? button(tr('导入服务或离线资源 ZIP'), 'importServer') + button(tr('自定义更新源'), 'librarySource') : '') +
+        (action === 'buildClient' && actions.reviewClientAsset ? button(tr('导入本地组件 ZIP'), 'reviewClientAsset') : '') +
         (!args.asset?.bundledCommit && ['modAssets', 'acquireMod'].includes(action)
           ? link(tr('作者仓库'), 'community', args.id) + button(tr('导入本地包'), 'importListing')
           : '') +
@@ -588,9 +605,19 @@ Object.assign(actions, {
   },
   world: id => go('world', id),
   retry: () => retry?.(),
-  cancel: async () => {
-    await post('cancel')
+  cancel: () => {
+    if (!job || job.cancelRequested) return
+    const current = job
+    current.cancelRequested = true
+    const button = wait.querySelector('[data-action="cancel"]')
+    if (button) button.disabled = true
     $('phase').textContent = tr('正在等待安全停止…')
+    return post('cancel').catch(error => {
+      if (job !== current || !wait.open) return
+      current.cancelRequested = false
+      if (button) button.disabled = false
+      $('phase').textContent = nativeText(error.message)
+    })
   },
   open: v => {
     const [kind, id] = v.split('|')
@@ -605,7 +632,8 @@ dlg.addEventListener('close', () => {
   delete actions.copyRoom
   delete actions.accept
   delete actions.askBack
-  for (const input of dlg.querySelectorAll('#playerPassword, #lanInvite, #roomPassword, #guestPassword, #favoritePassword, #favoriteInvite')) input.value = ''
+  soloDialog = null
+  for (const input of dlg.querySelectorAll('#playerPassword, #soloPassword, #soloRepeat, #lanInvite, #roomPassword, #guestPassword, #favoritePassword, #favoriteInvite')) input.value = ''
 })
 wait.addEventListener('cancel', e => {
   e.preventDefault()
@@ -620,8 +648,13 @@ document.addEventListener('click', async event => {
     return
   }
   try {
+    // A task can sit above its still-open confirmation dialog.
+    if (wait.open) {
+      if (wait.contains(el) && el.dataset.action === 'cancel') await fn()
+      return
+    }
     while (savingPreferences) await savingPreferences.catch(() => {})
-    if (!el.isConnected || (dlg.open && !dlg.contains(el))) return
+    if (wait.open || !el.isConnected || (dlg.open && !dlg.contains(el))) return
     await fn(el.dataset.value || '', el)
   } catch (e) {
     errorBox(e)
@@ -696,7 +729,10 @@ function editLogin(item, worldId = '', invite = '') {
   const [host = '', port = '443'] = (f.server || '').split(':')
   const back = local ? cancel() : plain(tr('返回收藏夹'), 'favorites')
   popup(local ? tr('单机账号') + ' · ' + w.name : tr(item ? '编辑收藏' : '收藏房间'),
-    (local ? hint(tr('保存后，启动这个存档会自动登录。每个存档单独设置。')) :
+    (local ? (live.busy && (live.worldId !== worldId || live.lan || live.status !== 'launcher') ? '' :
+      '<div class="soloTools">' + button(tr('账号管理'), 'soloPrompt', worldId, '', 'prefs') +
+      hint(live.busy ? tr('管理此存档的玩家和管理员。') : tr('只启动本地服务，不启动游戏。')) + '</div>') +
+      hint(tr('保存后，启动这个存档会自动登录。每个存档单独设置。')) :
      input('favoriteName', tr('房间名称'), f.name, tr('例如，老张的钓鱼房')) +
      input('favoriteInvite', tr('粘贴房主邀请，自动填写地址和公钥')).replace('maxlength="80"', 'maxlength="512"') +
      '<div class="row">' + input('favoriteHost', tr('局域网 IP'), host, '192.168.1.10') +

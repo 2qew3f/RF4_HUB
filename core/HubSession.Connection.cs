@@ -22,6 +22,11 @@ public sealed partial class HubSession
             case "joinLan":
                 return Reply(vault.JoinGuest(Chosen(args.Text("path")), action == "favoriteUse" ? args.Text("favoriteId") : "",
                     action == "joinLan" ? args.Text("invitation") : "", work));
+            case "soloAccounts": case "soloAdminLogin": case "soloCreate": case "soloReset":
+                return ReplyAsync(vault.ManageSolo(id, args.Text("token"), action, args.Text("account"),
+                    args.Text("password"), args.Text("target"), work));
+            case "soloPrompt": return Reply(vault.OpenSolo(id, work));
+            case "soloRestart": return Reply(vault.RestartSolo(id, args.Text("token"), work));
             case "playerLogin":
                 return Reply(vault.SubmitPlayer(args.Text("token"), args.Text("account"), args.Text("password"),
                     args.Flag("remember"), work));

@@ -19,7 +19,40 @@
     const steam = { id: 'steam', healthy: true, version, channel: 'steam-win64' }
     const game = { ...steam, id: 'local', channel: 'standalone-win64', proof: 'package' }
     live = { busy: false }
-    db = { ...db, worlds: [], backups: [], packages: [], bases: [steam] }
+    db = { ...db, stableCheckedAt: new Date().toISOString(), worlds: [], backups: [], packages: [], bases: [steam] }
+    {
+      const saved = { post, model, db, live }
+      const calls = []
+      let stop
+      try {
+        post = async action => {
+          if (action === 'state') return { ...model, db, current: live }
+          calls.push(action)
+          if (action === 'create') return new Promise((_, reject) => { stop = reject })
+          if (action === 'cancel') return true
+          throw Error('offline')
+        }
+        popup('Confirm', '', cancel())
+        const pending = run('create')
+        const button = wait.querySelector('[data-action=cancel]')
+        button.click()
+        button.click()
+        progress({ stage: 'late' })
+        const stopped = button.disabled && $('phase').textContent === tr('正在等待安全停止…')
+        stop(Error('任务已停止，已完成的备份与下载进度将保留。'))
+        await pending
+        expect(stopped && calls.join() === 'create,cancel' && !job && !wait.open,
+          'Cancel works once above an open confirmation and ignores late progress')
+        dlg.close()
+        db = { ...db, stableCheckedAt: null, preferences: { ...db.preferences, localResourcesOnly: false } }
+        await newSetup(game, () => calls.push('cached'))
+        db.preferences.localResourcesOnly = true
+        await newSetup(game, () => calls.push('local'))
+        expect(calls.slice(2).join() === 'refresh,cached,local', 'Failed lookup uses cache and offline mode skips lookup')
+      } finally {
+        ;({ post, model, db, live } = saved)
+      }
+    }
     actions.guide()
     expect(main.querySelector('[data-action=joinLan]') && !main.querySelector('[data-action=confirmHost]'), 'Guest can join without a world')
     actions.joinLan()
@@ -51,6 +84,7 @@
           $('toast').textContent.includes(tr('更新源已保存')), 'Update mirror persists and triggers a background check')
       } finally {
         db.preferences = before
+        db.stableCheckedAt = new Date().toISOString()
         hubRelease = beforeHub.hubRelease
         stagedHub = beforeHub.stagedHub
         stageFailed = beforeHub.stageFailed
@@ -234,6 +268,7 @@
       expect(!dlg.querySelector('[data-action=quickOnline],[data-action=quickStart]') &&
         dlg.querySelector('[data-action=quickZip]'), 'A damaged package cannot fall through to online play')
       const calls = []
+      let requireAdmin = false
       post = async (action, args) => {
         if (action === 'state') return model
         calls.push(action)
@@ -248,7 +283,26 @@
           model.controls.solo = { status:'idle', primary:'start' }
           return solo
         }
-        if (action === 'start' && args.id === 'solo') return {worldId:'solo', signIn:{token:'first', account:'', canRemember:true}}
+        if (action === 'start' && args.id === 'solo') return {worldId:'solo', signIn:{token:'first', account:'', canRemember:true, defaultPlayer:true}}
+        if (action === 'soloAccounts' || action === 'soloAdminLogin') {
+          expect(args.id === 'solo' && args.token === 'first', 'Account management uses the local player prompt')
+          if (action === 'soloAccounts' && requireAdmin) return { login: 'owner' }
+          if (action === 'soloAdminLogin' && args.password !== 'test-admin') return { login: 'owner', denied: true }
+          return { accounts: [
+            {key:'p1', account:'angler_01', profile:'海边小渔夫', kind:'player'},
+            {key:'p2', account:'night_owl', profile:'<b>Test</b>', kind:'player', disabled:true},
+            {key:'p3', account:'player', profile:'', kind:'gateway'},
+            {key:'p4', account:'owner', profile:'', kind:'admin'}
+          ] }
+        }
+        if (action === 'soloCreate') {
+          expect(args.account === 'angler_02' && args.password === 'fixture' && !args.target, 'Create only sends player credentials')
+          return { account: args.account }
+        }
+        if (action === 'soloReset') {
+          expect(args.target === 'p2' && args.password === 'another' && !args.account, 'Reset uses an opaque account handle')
+          return { account:'night_owl', disabled:true }
+        }
         if (action === 'playerLogin') {
           expect(!('id' in args) && args.account === 'alice' && args.password === 'fixture' && !args.remember, 'Only player fields go to the bridge')
           return args.token === 'first' ? {worldId:'solo', signIn:{token:'again', account:'alice', reason:'denied', canRemember:true}} : {worldId:'solo', status:'game'}
@@ -264,18 +318,61 @@
       expect(calls.join(',') === 'pick,scan,firstPlayPlan,firstPlay,start' && db.worlds.length === 1 &&
         db.worlds[0].name === '我的单机' && !job, 'Two actions prepare and start exactly one local game')
       expect(dlg.open && $('playerPassword').type === 'password' && !$('rememberPlayer').checked, 'Hub owns login and remembering is opt-in')
+      expect(dlg.querySelector('[data-action=soloFill]') && dlg.querySelector('[data-action=soloOpen]'), 'Stock local login offers defaults and account management')
+      dlg.querySelector('[data-action=soloFill]').click()
+      expect($('playerAccount').value === 'player' && $('playerPassword').value === 'player123' &&
+        !$('rememberPlayer').checked && !calls.includes('playerLogin'), 'Default fill never logs in or saves automatically')
+      await actions.soloOpen('create')
+      expect($('soloName') && !$('playerPassword') && !$('soloPassword').value, 'Create directly from the login dialog')
+      $('soloName').value = 'angler_02'
+      $('soloPassword').value = 'fixture'
+      $('soloRepeat').value = 'differs'
+      await actions.soloSave('')
+      expect($('soloError').textContent && !calls.includes('soloCreate'), 'Mismatched passwords stay local')
+      $('soloRepeat').value = 'fixture'
+      await Promise.all([actions.soloSave(''), actions.soloSave('')])
+      expect(calls.filter(x => x === 'soloCreate').length === 1 && $('playerAccount').value === 'angler_02' &&
+        !$('playerPassword').value, 'Create returns to login once, with no password echo')
+      requireAdmin = true
+      await actions.soloOpen()
+      expect($('soloPassword') && !$('soloName') && !$('soloRows'), 'Custom admin requires verification')
+      $('soloPassword').value = 'wrong'
+      await actions.soloVerify()
+      expect(!$('soloPassword').value && $('soloError').textContent, 'Failed admin login clears the password and stays in place')
+      $('soloPassword').value = 'test-admin'
+      await actions.soloVerify()
+      expect($('soloRows').children.length === 4 && !$('soloRows').querySelector('b') &&
+        $('soloRows').querySelectorAll('[data-action=soloUse]').length === 2, 'Escaped account list excludes admin and disabled accounts from game sign-in')
+      if (window.captureServiceCheck) {
+        soloDialog.rows[1].profile = '夜钓客'
+        soloList()
+        window.soloCheckReady = true
+        await new Promise(resolve => { window.continueSoloCheck = resolve })
+      }
+      $('soloSearch').value = 'owl'
+      $('soloSearch').dispatchEvent(new Event('input'))
+      expect($('soloRows').children.length === 1, 'Account list filters as you type')
+      actions.soloEdit('p4')
+      expect(!$('soloName') && $('soloRepeat'), 'Administrator has a password reset form')
+      actions.dialogBack()
+      actions.soloEdit('p2')
+      $('soloPassword').value = $('soloRepeat').value = 'another'
+      await actions.soloSave('p2')
+      expect(!$('playerPassword').value && !$('playerAccount').value && dlg.textContent.includes('停用'), 'Reset preserves the disabled state')
       $('playerAccount').value = 'alice'
       $('playerPassword').value = 'fixture'
       dlg.querySelector('[data-action=playerLogin]').click()
       for (let i=0; i<100 && job; ++i) await new Promise(resolve => setTimeout(resolve, 10))
       expect(dlg.open && !$('playerPassword').value && dlg.querySelector('[data-action=playerLogin]').dataset.value === 'again', 'Rejected login clears password and rotates token')
+      expect(!dlg.querySelector('[data-action=soloFill]') && dlg.querySelector('[data-action=soloOpen]'), 'Custom credentials suppress the stock hint')
       $('playerPassword').value = 'fixture'
       await actions.playerLogin('again')
       expect(!dlg.open && !job, 'Successful login completes in Hub')
       actions.joinLan()
       $('lanInvite').value = '192.168.1.2:443|fixture'
       await actions.openGuest()
-      expect(dlg.open && $('playerPassword') && !$('rememberPlayer'), 'Guest sign-in stays in Hub')
+      expect(dlg.open && $('playerPassword') && !$('rememberPlayer') && !dlg.querySelector('[data-action=soloOpen]') &&
+        !dlg.querySelector('[data-action=soloFill]') && !soloDialog, 'Guest sign-in cannot manage local accounts or see defaults')
       dlg.close()
       await actions.useFavorite('test')
       expect(dlg.open && $('playerPassword') && !$('rememberPlayer'), 'Favorite uses guest sign-in')
@@ -367,13 +464,18 @@
       }
       await actions.prepareRevision('client', published.commit)
       expect(calls.join(',') === 'reviewClient' && dlg.textContent.includes(bytes(autoStep.bytes)) &&
-        dlg.querySelector('[data-action=installReviewedClient]') && !dlg.querySelector('[data-action=startRevision]'),
-        'Library reviews the exact automatic transfer before asking for network permission')
+        dlg.querySelector('[data-action=installReviewedClient]') && dlg.querySelector('[data-action=startRevision][data-value=zip]') &&
+        dlg.querySelector('[data-action=startRevision][data-value=folder]'),
+        'Library reviews the exact automatic transfer and offers local alternatives before asking for network permission')
       dlg.close()
       db = {...db,preferences:{...db.preferences,localResourcesOnly:true}}
       await actions.prepareRevision('client', published.commit)
-      expect(!dlg.querySelector('[data-action=installReviewedClient]') && dlg.textContent.includes('仅使用本地资源'),
-        'Local-only library never offers an unavailable network download')
+      expect(dlg.querySelector('[data-action=installReviewedClient]')?.disabled && dlg.textContent.includes('仅使用本地资源') &&
+        dlg.querySelector('[data-action=clientSource]'), 'Offline review keeps the action visible with a source picker')
+      actions.clientSource()
+      expect($('sourceOnline') && !$('sourceOnline').checked && $('sourceMirror'), 'Changing sources never silently enables networking')
+      await actions.sourceBack()
+      expect(dlg.querySelector('[data-action=installReviewedClient]')?.disabled, 'Return to the same offline review')
       dlg.close()
     } finally {
       model = beforeReview.model; db = beforeReview.db; live = beforeReview.live; post = beforeReview.post
@@ -405,6 +507,7 @@
     const overlay = {...stock,id:'prebuilt',kind:'enhanced',source:compatible.commit,
       version:compatible.serverVersion, pair:{resourceTag:previewTag}}
     db.packages.push(overlay)
+    expect(serviceVersion(overlay).includes(previewTag), 'Show the resource version separately from the compiled server identity')
     const selectedPreview = {...suggest(game),serverId:'testpreview'}
     expect(changeEdition(selectedPreview,'server',true,compatible.commit) && selectedPreview.serverId===overlay.id &&
       changeEdition(selectedPreview,'server',false) && selectedPreview.serverId==='testpreview',
@@ -536,6 +639,27 @@
     db.worlds.pop()
     db.community = [{id:'sample',name:'Sample',version:'1',repo:'https://github.com/example/mod',
       sides:['client'],apiVersion:model.ofcm.api,author:'Example',description:'Example'}]
+    const localSample = pkg('sample')
+    expect(modRow(localSample).includes('installMod'), 'Local reserve always offers installation')
+    const priorApi = localSample.mod.apiVersion
+    const compatibleSample = { ...localSample, id: 'alternate', mod: { ...localSample.mod } }
+    db.packages.push(compatibleSample)
+    localSample.mod.apiVersion = '999'
+    actions.installMod(localSample.id)
+    expect($('supportReport').querySelector('[data-action=replaceSelection]'), 'Offer a compatible local version')
+    actions.replaceSelection('alternate')
+    expect(!$('matchActions').querySelector('[data-action=useMatch]').disabled &&
+      $('choices').querySelector('[data-package=alternate]').checked, 'Replace incompatible package in place')
+    db.packages.pop()
+    actions.installMod(localSample.id)
+    expect($('matchActions').querySelector('[data-action=useMatch]').disabled &&
+      $('supportReport').querySelector('[data-action=dropIncompatible]'), 'Keep primary action visible and offer a targeted fix')
+    actions.dropIncompatible()
+    expect(!$('matchActions').querySelector('[data-action=useMatch]').disabled &&
+      !$('chooseMod0').checked && !ok.setup.mods.some(x => x.packageId === localSample.id),
+      'Removing incompatible selection only changes the draft')
+    localSample.mod.apiVersion = priorApi
+    dlg.close()
     showListing('sample')
     expect(dlg.querySelector('[data-action=installListing]'), 'Community MOD can target the current game')
     dlg.close()

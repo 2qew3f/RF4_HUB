@@ -8,9 +8,76 @@ const libTabs = labels([
   ['space', '存储空间'],
 ])
 let spaceSnapshot
+// Resume the same review after changing the source. Never turn a settings
+// change into consent to download, deploy a package or modify a save.
+function downloadOptions(resume, back = resume) {
+  const offline = db.preferences.localResourcesOnly
+  actions.sourceBack = back
+  actions.applySource = async () => {
+    const field = $('sourceMirror')
+    const value = field.value.trim()
+    const enable = $('sourceOnline')?.checked
+    const changed = value !== db.preferences.updateMirror
+    try {
+      if (!await changeAppearance({ updateMirror: value, ...(enable ? { localResourcesOnly: false } : {}) })) return
+    } catch (e) {
+      field.setCustomValidity(nativeText(e.message))
+      field.oninput = () => field.setCustomValidity('')
+      return field.reportValidity()
+    }
+    if (changed) {
+      db.stableCheckedAt = null
+      hubRelease = null
+      stagedHub = ''
+    }
+    if (enable) startHubSelfCheck()
+    return resume()
+  }
+  popup(tr('自定义更新源'),
+    input('sourceMirror', tr('GitHub 镜像前缀'), db.preferences.updateMirror || '', 'https://ghproxy.net/', 200) +
+    hint(tr('留空使用 GitHub；可填写 GHPROXY 等 HTTPS 前缀，或用 {url} 表示原始链接。适用于 Hub、OFCM、RF4SS 与社区 MOD；下载和 RF4SS 版本查询优先走镜像。')) +
+    (offline ? tick('sourceOnline', tr('关闭仅使用本地资源，允许联网查询'), false) : ''),
+    plain(tr('返回'), 'sourceBack') + hot(tr('保存更新源'), 'applySource'), false, '', back)
+}
+function checkBuildCatalog(resume, back) {
+  const check = () => db.preferences.localResourcesOnly ? back() :
+    run('revisions', { page: 1 }, resume, error => {
+      actions.catalogBack = back
+      actions.catalogSource = () => downloadOptions(check, back)
+      actions.catalogRetry = check
+      popup(tr('检查增强版本'), note(esc(nativeText(error.message)), 'warning'),
+        plain(tr('返回'), 'catalogBack') + button(tr('自定义更新源'), 'catalogSource') +
+        hot(tr('重试'), 'catalogRetry'), false, '', back)
+    })
+  return db.preferences.localResourcesOnly ? downloadOptions(check, back) : check()
+}
+function releaseSource() {
+  const mirror = db.preferences.updateMirror
+  if (mirror) {
+    try { return new URL(mirror.replace('{url}', 'https://github.com')).host + ' → GitHub' } catch {}
+  }
+  return 'GitHub · OpenFisherCommunity'
+}
+function needsServerCheck() {
+  const age = Date.now() - Date.parse(db.stableCheckedAt)
+  return !db.preferences.localResourcesOnly && !(age >= 0 && age < 6 * 60 * 60 * 1000)
+}
+function checkServerCatalog(next) {
+  return run('refresh', {}, next, () => {
+    toast(tr('无法获取最新正式版，暂用本地版本列表。'))
+    return next()
+  })
+}
+function newSetup(game, next) {
+  if (game && needsServerCheck() && !findPack('server', game.version).some(p => !previewServer(p.version)) &&
+      !orderedReleases(game.version).some(r => !previewServer(r.tag) && serverHint(r)?.kind === 'candidate'))
+    return checkServerCatalog(next)
+  return next()
+}
 function library(tab) {
   ui.lib = tab
   go('library')
+  if (tab === 'servers' && needsServerCheck()) return checkServerCatalog(() => {})
   if (tab === 'space')
     return run('measure', {}, r => {
       spaceSnapshot = { ...r, root: model.root }
@@ -156,6 +223,7 @@ function serverPage() {
       tr('单机游玩也需要它来运行游戏世界和保存进度。普通游玩选纯净版即可。'),
       'beacon',
       button(tr('导入服务或离线资源 ZIP'), 'importServer', '', 'folder') +
+        button(tr('自定义更新源'), 'librarySource') +
         button(tr('检查更新'), 'refresh', '', 'refresh') +
         button(tr('检查预览版'), 'refreshPreview', '', 'refresh')
     ),
@@ -236,12 +304,13 @@ actions.selectBuild=sha=>{
   $('localBuild').scrollTop=scroll
   $('localBuild').querySelector('[aria-pressed=true]')?.focus({preventScroll:true})
 }
-actions.importOfcmAsset=async()=>{
+actions.importOfcmAsset=()=>importOfcmAsset()
+async function importOfcmAsset(after){
   const path=await pick('zip')
   if(!path) return
   return run('ofcmAsset',{path},info=>{
     toast(tr('已导入本地 OFCM 组件')+' · '+info.name)
-    draw()
+    if (after) return after()
   })
 }
 actions.prepareRevision=(side,requested)=>{
@@ -249,6 +318,7 @@ actions.prepareRevision=(side,requested)=>{
   const r=model.ofcm.builds.find(x=>x.commit===revision)
   if (!r || r[side+'Available']===false) return false
   const client=side==='client'
+  delete actions.reviewClientAsset
   const existing=findPack(client?'framework':'enhanced',r.game).find(p=>matchesDistribution(p,r))
   if(existing) return actions.packageInfo(existing.id)
   const install = client ? r.release : r.release?.server
@@ -256,9 +326,15 @@ actions.prepareRevision=(side,requested)=>{
     const network=step.bytes>0
     const offline=network && db.preferences.localResourcesOnly
     actions.installReviewedClient=()=>run('buildClient',{revision,network},p=>actions.packageInfo(p.id))
-    popup(tr('安装客户端'),installRows([step])+
+    actions.reviewClientAsset = () => importOfcmAsset(() => review(path))
+    actions.clientSource = () => downloadOptions(() => review(path))
+    const local = step.client?.interopBytes > 0
+      ? button(tr('指定本地 ZIP'),'startRevision','zip')+button(tr('指定已有目录'),'startRevision','folder')
+      : ''
+    popup(tr('安装客户端'),installRows([step], 'reviewClientAsset')+
       (offline ? note(tr('已启用仅使用本地资源。请导入本地包，或在设置中关闭此选项。'),'warning') : ''),
-      cancel()+(offline?'':hot(tr(network?'联网获取并确认':'安装发布包'),'installReviewedClient')))
+      cancel()+local+(network ? button(tr('自定义更新源'), 'clientSource') : '') +
+        button(tr(network?'联网获取并确认':'安装发布包'),'installReviewedClient','','hot','',offline))
   })
   actions.startRevision=async kind=>{
     const path=kind?await pick(kind):''
@@ -273,7 +349,7 @@ actions.prepareRevision=(side,requested)=>{
     (client ? hint(tr(install ? '此版本需要本地客户端组件。' : '复用本地运行库，重新编译客户端插件。')) +
       (!model.localClient ? hint(tr('也可选择游戏对应的 BepInEx/interop 目录或独立 interop ZIP，Hub 将校验并安装运行库。')) : '') :
       install ? hint(tr('直接安装已编译的服务端，无需构建工具。')) : note(tr('首次构建需要几分钟，源码与构建依赖的下载量另计。'),'warning')),
-    cancel()+(client&&!model.localClient && !r.release?.interop ?
+    cancel()+(client&&!model.localClient ?
       button(tr('指定本地 ZIP'),'startRevision','zip')+hot(tr('指定已有目录'),'startRevision','folder') :
       hot(tr(install?'安装发布包':'本地构建'),'startRevision')))
 }
@@ -801,8 +877,16 @@ function scanResult(c) {
 Object.assign(actions, {
   lib: library,
   baseGames: id => existingGames(base(id)),
-  useBase: id => db.worlds.some(w => w.setup.baseId === id) || db.backups.some(p => p.setup.baseId === id)
-    ? existingGames(base(id)) : actions.fromBase(id),
+  useBase: id => {
+    const pending = ui.pick?.pendingMod
+    if (pending && usableBase(base(id))) {
+      delete ui.pick.pendingMod
+      return newSetup(base(id), () => compose({ choose: true,
+        setup: { ...suggest(base(id)), mods: [{ packageId: pending, enabled: true }] } }))
+    }
+    return db.worlds.some(w => w.setup.baseId === id) || db.backups.some(p => p.setup.baseId === id)
+      ? existingGames(base(id)) : actions.fromBase(id)
+  },
   relinkScan: id => run('relinkScan', { id }, b => existingGames(b)),
   spaceBackups: id => {
     ui.saveScope = world(id) ? 'world' : 'all'
@@ -852,7 +936,8 @@ Object.assign(actions, {
       return
     }
     s.backup = $('useOld').checked
-    return run('scan', s, scanResult)
+    const { pendingMod, ...scan } = s
+    return run('scan', scan, scanResult)
   },
   serviceInfo: id => {
     const x = db.externals.find(e => e.id === id)
@@ -905,14 +990,14 @@ Object.assign(actions, {
       () => run('changeStorage', { id, linked, path }, () => library('base'))
     )
   },
-  relink: async id => {
+  relink: async (id, resume) => {
     const path = await pick('folder')
     if (path)
       ask(
         tr('重新定位原游戏'),
         hint(path) + note(tr('核对同版本的原游戏目录。全部校验通过后更新来源，现有环境和进度保留。')),
         tr('校验并连接'),
-        () => run('relink', { id, path }, () => library('base'))
+        () => run('relink', { id, path }, typeof resume === 'function' ? resume : () => library('base'))
       )
   },
   baseInfo: id => {
@@ -1021,20 +1106,22 @@ Object.assign(actions, {
     ask(tr('清理下载缓存'), hint(tr('移除所有已下载及未完成的安装包。已安装内容保留。')), tr('清理'), () =>
       run('clear')
     ),
-  refresh: () => run('refresh'),
-  refreshPreview: () => run('refresh', { preview: true }),
+  librarySource: () => downloadOptions(() => library('servers'), actions.close),
+  refresh: () => db.preferences.localResourcesOnly ? actions.librarySource() : run('refresh'),
+  refreshPreview: () => db.preferences.localResourcesOnly ? actions.librarySource() : run('refresh', { preview: true }),
   downloadAsk: (tag, after, back) => run('inspectServer', { tag }, source => {
     const r = db.releases.find(x => x.tag === tag)
     const done = typeof after === 'function' ? after : () => library('servers')
     actions.offerLocalZip = () => importLocalServer(done)
+    actions.serverSource = () => downloadOptions(() => actions.downloadAsk(tag, after, back))
     if (db.preferences.localResourcesOnly && !source.local)
       return popup(tr('本地服务'), hint(tr('已启用仅使用本地资源。请导入本地包，或在设置中关闭此选项。')),
-        cancel() + hot(tr('使用本地 ZIP'), 'offerLocalZip', '', 'folder'))
+        cancel() + button(tr('自定义更新源'), 'serverSource') + hot(tr('使用本地 ZIP'), 'offerLocalZip', '', 'folder'))
     const invalid = source.kind === 'invalid'
     ask(
       tr('安装纯净版 ') + tag,
       group(
-        line(tr('发布方'), source.local ? tr('使用本地服务包') : 'GitHub · OpenFisherCommunity') +
+        line(tr('发布方'), source.local ? tr('使用本地服务包') : esc(releaseSource())) +
           line(tr('客户端'), esc(r.gameVersion)) +
           line(tr('下载'), source.local ? '0 B' : bytes(r.bytes))
       ) +
@@ -1042,7 +1129,8 @@ Object.assign(actions, {
         (source.received ? hint(tr('已接收 ') + bytes(source.received) + tr('，来源支持时可续传。')) : '') +
         detailBox(tr('校验信息'), hint(source.resourceName || r.name) + hint('SHA-256: ' + (source.resourceHash || r.sha256))) +
         hint(tr('将安装到资料库，已创建的环境继续使用原版本。')) +
-        (!source.local ? button(tr('使用本地 ZIP'), 'offerLocalZip', '', '', 'folder') : ''),
+        (!source.local ? button(tr('使用本地 ZIP'), 'offerLocalZip', '', '', 'folder') +
+          button(tr('自定义更新源'), 'serverSource') : ''),
       source.local ? tr('本地安装') : invalid ? tr('重新下载并安装') : tr('下载并安装'),
       () => run('download', { tag, sha256: source.sha256, network: !source.local }, done),
       false,

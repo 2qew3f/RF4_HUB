@@ -15,6 +15,6 @@
 
 ## 服务核心与兼容目录
 
-RF4SS 先构建 RF4SS-Core，再为独立服补齐 Hub 组件。Hub 从 GitHub 附件读取完整提交和游戏版本，按 SHA-256 核对 ZIP、检查白名单与文件摘要，并比对 rf4ss-build.json、version.json。已收录的同一构建不得换包。旧版发布仍由完整包与发布说明识别。新档优先使用 catalog/servers/stable.json 中已验证的版本。
+RF4SS 先构建 RF4SS-Core，再为独立服补齐 Hub 组件。Hub 从 GitHub 附件读取完整提交和游戏版本，按 SHA-256 核对 ZIP、检查白名单与文件摘要，并比对 rf4ss-build.json、version.json。已收录的同一构建不得换包。旧版发布仍由完整包与发布说明识别。新档优先复用已校验的本地包。需要下载时，Hub 通过所配置的镜像或 GitHub Releases API 查询与客户端匹配的最新正式版。成功结果缓存 6 小时，手动刷新可立即检查。查询失败时沿用本地记录，首次离线时使用随附清单。
 
 常规打包、升级、启动无需目录签名。需要在维护者之间离线核对推荐清单时，可独立使用 scripts/sign-catalog.ps1 和 scripts/verify-catalog.ps1。输入 JSON 包含 schema（1）、revision（正整数）、servers 数组和 enhanced 数组。签名使用加密 PKCS#8 P-256 私钥，交互输入口令。公钥需由接收方事先核实，验签只确认清单来源和内容。测试可运行 tests/SignCatalog.ps1，仅在内存生成临时密钥。不要把私钥放入仓库或发布目录。

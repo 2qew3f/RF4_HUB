@@ -200,12 +200,14 @@ const empty = (title, sub, extra = '', art = 'boat') =>
   '<div class="actions">' +
   extra +
   '</div></div>'
-const input = (id, title, value = '', placeholder = '') =>
+const input = (id, title, value = '', placeholder = '', maxLength = 80) =>
   '<label class="field">' +
   esc(title) +
   '<input id="' +
   id +
-  '" maxlength="80" placeholder="' +
+  '" maxlength="' +
+  maxLength +
+  '" placeholder="' +
   esc(placeholder) +
   '" value="' +
   esc(value) +

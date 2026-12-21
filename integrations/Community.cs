@@ -34,7 +34,27 @@ public sealed partial class Vault
         work.Report("检查社区发布版本");
         using var token = CancellationTokenSource.CreateLinkedTokenSource(work.Token);
         token.CancelAfter(TimeSpan.FromSeconds(30));
-        var bytes = await ServerFeed.GetByteArrayAsync(Api + "/releases?per_page=100", token.Token);
+        byte[]? bytes = null;
+        Exception? last = null;
+        var official = Api + "/releases?per_page=100";
+        var preferMirror = false;
+        foreach (var url in GitHubSource.ApiUrls(State.Preferences.UpdateMirror, official))
+        {
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token.Token);
+            attempt.CancelAfter(TimeSpan.FromSeconds(12));
+            try
+            {
+                bytes = await ServerFeed.GetByteArrayAsync(url, attempt.Token);
+                preferMirror = url != official;
+                break;
+            }
+            catch (Exception e) when (!token.IsCancellationRequested &&
+                e is HttpRequestException or TaskCanceledException or IOException)
+            {
+                last = e;
+            }
+        }
+        if (bytes == null) throw last ?? new HubError("无法读取社区发布版本。");
         Require(bytes.Length < 6 << 20, "发布记录超过上限。");
         using var doc = JsonDocument.Parse(bytes);
         var known = State.Releases.ToList();
@@ -107,7 +127,8 @@ public sealed partial class Vault
                 var host = old?.Manifest == manifest ? old.Host : null;
                 if (host == null)
                 {
-                    using var data = await Contracts.Download(ServerFeed, Api + "/", manifest, token.Token);
+                    using var data = await Contracts.Download(ServerFeed, Api + "/", manifest, token.Token,
+                        State.Preferences.UpdateMirror, preferMirror);
                     host = Contracts.ReleaseHost(data.RootElement, candidate);
                 }
                 candidate = candidate with { Host=host, Manifest=manifest };
@@ -125,7 +146,21 @@ public sealed partial class Vault
     {
         work.RequireInternet();
         work.Report("更新社区名录");
-        byte[] bytes = await Http.GetByteArrayAsync("https://raw.githubusercontent.com/OpenFisherCommunity/OFCM/main/community-mods/mods.json", work.Token);
+        byte[]? bytes = null;
+        foreach (var url in GitHubSource.DownloadUrls(State.Preferences.UpdateMirror,
+            "https://raw.githubusercontent.com/OpenFisherCommunity/OFCM/main/community-mods/mods.json"))
+        {
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(work.Token);
+            attempt.CancelAfter(TimeSpan.FromSeconds(15));
+            try
+            {
+                bytes = await ServerFeed.GetByteArrayAsync(url, attempt.Token);
+                break;
+            }
+            catch (Exception e) when (!work.Token.IsCancellationRequested &&
+                e is HttpRequestException or TaskCanceledException or IOException) { }
+        }
+        Require(bytes != null, "没有可读取的社区名录。");
         Require(bytes.Length < 2 << 20, "名录过大。");
         using var doc = JsonDocument.Parse(bytes);
         Require(doc.RootElement.GetProperty("schema").GetInt32() == 1, "社区名录格式已更新。");
@@ -160,12 +195,15 @@ public sealed partial class Vault
         Disk.NoLinks(final);
         if (File.Exists(final) && Disk.Sha(final) == release.Sha256)
             return ImportServer(final, work, release);
-        var urls = new List<string>();
+        var official = new List<string>();
         if (release.AssetId > 0)
-            urls.Add(Api + "/releases/assets/" + release.AssetId);
-        urls.Add("https://github.com/" + Repo + "/releases/download/" + tag + "/" + release.Name);
+            official.Add(Api + "/releases/assets/" + release.AssetId);
+        official.Add("https://github.com/" + Repo + "/releases/download/" + tag + "/" + release.Name);
+        var urls = GitHubSource.DownloadUrls(State.Preferences.UpdateMirror, official.ToArray()).ToList();
+        var mirrored = urls.Except(official, StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
         Disk.Space(Root, release.Bytes);
-        for (int i = 0; i < 3; i++)
+        var attempts = Math.Max(3, urls.Count);
+        for (int i = 0; i < attempts; i++)
         {
             work.Report(i == 0 ? "连接社区发布页" : "重新连接下载", 0, release.Bytes, tag);
             try
@@ -175,16 +213,22 @@ public sealed partial class Vault
                 if (Disk.Transfer(part, null, release.Name, work, "核对发布摘要").Sha256 != release.Sha256)
                 {
                     File.Delete(part);
-                    if (i < 2) continue; // A corrupt partial file must not poison every retry.
+                    if (i < attempts - 1) continue;
                     throw new HubError("服务端 SHA-256 不匹配，已丢弃未通过校验的下载。");
                 }
                 File.Move(part, final, true);
                 return ImportServer(final, work, release);
             }
-            catch (Exception e) when ((e is IOException or HttpRequestException or TaskCanceledException) &&
-                !work.Token.IsCancellationRequested && i < 2)
+            catch (Exception e) when (!work.Token.IsCancellationRequested &&
+                e is IOException or HttpRequestException or TaskCanceledException)
             {
+                if (i == attempts - 1) break;
                 await Task.Delay(400 * (1 + i), work.Token);
+            }
+            catch (HubError) when (!work.Token.IsCancellationRequested &&
+                mirrored.Contains(urls[i % urls.Count]) && i < attempts - 1)
+            {
+                if (File.Exists(part)) File.Delete(part);
             }
         }
         throw new HubError("社区发布页连接中断，已保留可续传的部分。");

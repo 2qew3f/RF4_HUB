@@ -366,6 +366,11 @@ internal sealed partial class Offline
             new HubUpdates(temp, "0.4.10").Recent() == null, "daily cache tied to installed version");
         Disk.Write(path, available with { CheckedAt = available.CheckedAt.AddHours(-25) });
         Expect(updates.Recent() == null, "expire update result");
+        var failed = available with { Status = "failed", CheckedAt = DateTimeOffset.UtcNow.AddMinutes(-20) };
+        Disk.Write(path, failed);
+        Expect(updates.Recent() == null, "retry transient update failures sooner");
+        Disk.Write(path, failed with { CheckedAt = DateTimeOffset.UtcNow.AddMinutes(-5) });
+        Expect(updates.Recent()?.Status == "failed", "short cache for transient update failures");
     }
 
     private void CheckOfcmPackages()
@@ -605,6 +610,7 @@ internal sealed partial class Offline
             CheckHomeSelection();
             CheckLocalResources();
             CheckServerReleases();
+            CheckUpdateSources();
             CheckCore();
             CheckRequestArguments();
             CheckSessionRoutes().GetAwaiter().GetResult();

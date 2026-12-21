@@ -94,10 +94,14 @@ function draw() {
 
 // Keep update traffic independent of game tasks and author frames.
 let hubRelease = null, checkingHub = false, stagingHub = false, stagedHub = '', stageFailed = false
+let hubSelfCheckTimer = 0
+function startHubSelfCheck() {
+  if (!hubSelfCheckTimer) hubSelfCheckTimer = setInterval(() => void checkHub(false), 60 * 60 * 1000)
+}
 function updateStatus() {
   if (db.preferences.localResourcesOnly) return tr('仅使用本地资源')
   if (checkingHub) return tr('正在检查 Hub 更新…')
-  if (!hubRelease) return tr('可在线更新，或选择本地便携包和同名 .sha256 文件。')
+  if (!hubRelease) return tr('后台自动检查更新；也可选择本地便携包和同名 .sha256 文件。')
   if (stagingHub) return tr('正在后台准备更新…')
   if (stagedHub && db.preferences.installUpdates && stagedHub===hubRelease.latest)
     return 'v'+stagedHub+' · '+tr('已准备好，退出时安装。')
@@ -126,16 +130,22 @@ function updatePanel() {
       button(tr('检查更新'),'checkHub','','','refresh')+'<span id="installSlot"></span></div></div>'+
       toggle('localResourcesOnly',db.preferences.localResourcesOnly,tr('仅使用本地资源'),
         tr('关闭在线更新、查询、下载和联网构建。保留本机与可信局域网连接。游戏和第三方 MOD 另计。'))+
-      toggle('autoHub',db.preferences.checkUpdates,tr('启动时检查 Hub 更新'),tr('每 24 小时最多一次，仅向 GitHub 查询版本。'))+
-      toggle('autoInstall',db.preferences.installUpdates,tr('退出时自动更新'),
-        tr('自动检查并下载正式版。正常退出且环境已停止时安装，下次打开生效。')))
+      toggle('autoInstall',db.preferences.installUpdates,tr('自动更新'),
+        tr('后台自检始终开启；开启后会自动下载正式版，正常退出且环境已停止时安装，下次打开生效。'))) +
+    detailBox(
+      tr('自定义更新源'),
+      input('updateMirror', tr('GitHub 镜像前缀'), db.preferences.updateMirror || '',
+        'https://ghproxy.net/', 200) +
+        hint(tr('留空使用 GitHub；可填写 GHPROXY 等 HTTPS 前缀，或用 {url} 表示原始链接。适用于 Hub、OFCM、RF4SS 与社区 MOD；下载优先走镜像，API 优先官方地址。')) +
+        button(tr('保存更新源'), 'saveUpdateMirror', '', '', 'check')
+    )
 }
 function refreshUpdateStatus() {
   const status = $('hubStatus')
   if (status) status.textContent = updateStatus()
   const button = main.querySelector('[data-action="checkHub"]')
   if (button) button.disabled = checkingHub || stagingHub || !!db.preferences.localResourcesOnly
-  for (const item of main.querySelectorAll('[data-action=autoHub],[data-action=autoInstall]'))
+  for (const item of main.querySelectorAll('[data-action=autoInstall]'))
     item.disabled = !!db.preferences.localResourcesOnly
   const available = hubRelease?.status === 'available'
   const slot=$('installSlot')
@@ -151,10 +161,10 @@ function refreshUpdateStatus() {
   if (label) label.textContent = available ? ' · ' + tr('可更新至') + ' v' + hubRelease.latest : ''
 }
 async function checkHub(manual) {
-  if (db.preferences.localResourcesOnly || checkingHub || stagingHub || (!manual && !db.preferences.checkUpdates)) return
+  if (db.preferences.localResourcesOnly || checkingHub || stagingHub || (!manual && (job || savingPreferences))) return
   stageFailed=false
   checkingHub = true
-  refreshUpdateStatus()
+  if (manual) refreshUpdateStatus()
   try {
     hubRelease = await post('hubUpdates', { manual })
   } catch {
@@ -164,7 +174,7 @@ async function checkHub(manual) {
     checkingHub = false
     refreshUpdateStatus()
   }
-  if (hubRelease?.status==='available' && db.preferences.installUpdates && db.preferences.checkUpdates && stagedHub!==hubRelease.latest) {
+  if (hubRelease?.status==='available' && db.preferences.installUpdates && stagedHub!==hubRelease.latest) {
     stagingHub=true
     refreshUpdateStatus()
     try {
@@ -182,22 +192,33 @@ actions.localResourcesOnly = async () => {
     hubRelease = null
     stagedHub = ''
     refreshUpdateStatus()
+    if (!enabled) {
+      startHubSelfCheck()
+      void checkHub(false)
+    }
   }
 }
 actions.checkHub = () => checkHub(true)
-actions.autoHub = async () => {
-  if (db.preferences.localResourcesOnly) return
-  const enabled=!db.preferences.checkUpdates
-  if (!await changeAppearance(enabled ? {checkUpdates:true} : {checkUpdates:false,installUpdates:false})) return
-  if (enabled) await checkHub(false)
-  else stagedHub=''
+actions.saveUpdateMirror = async () => {
+  if (checkingHub || stagingHub || job || savingPreferences) return toast(tr('请先等待当前任务完成。'))
+  const value = ($('updateMirror')?.value || '').trim()
+  try {
+    if (!await changeAppearance({ updateMirror: value })) return
+    hubRelease = null
+    stagedHub = ''
+    refreshUpdateStatus()
+    toast(tr('更新源已保存'))
+    if (!db.preferences.localResourcesOnly) void checkHub(false)
+  } catch (error) {
+    toast(error.message)
+  }
 }
 actions.autoInstall = async () => {
   if (db.preferences.localResourcesOnly) return
   const enabled=!db.preferences.installUpdates
-  if (!await changeAppearance(enabled ? {installUpdates:true,checkUpdates:true} : {installUpdates:false})) return
+  if (!await changeAppearance({installUpdates:enabled, checkUpdates:enabled})) return
   if (enabled) await checkHub(false)
-  else stagedHub=''
+  else { stagedHub=''; refreshUpdateStatus() }
 }
 function confirmHubUpdate(selection) {
   // Only the native updater can distinguish an unrelated listener from a running game.

@@ -83,9 +83,12 @@ public sealed partial class Vault
         }
         Require(prefs.LocalTheme == "" || ids.Contains(prefs.LocalTheme), "未知主题。");
         ThemeBundle.CheckPreferences(prefs);
+        prefs = prefs with { UpdateMirror = GitHubSource.NormalizeMirror(prefs.UpdateMirror) };
         var previous = State.Preferences;
         if (prefs.LocalResourcesOnly)
             prefs = prefs with { CheckUpdates = false, InstallUpdates = false };
+        else
+            prefs = prefs with { CheckUpdates = prefs.InstallUpdates };
         State.Preferences = prefs with { ThemeSelected = true };
         try { Commit(); }
         catch { State.Preferences = previous; throw; }

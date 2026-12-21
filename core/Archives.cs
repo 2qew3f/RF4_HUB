@@ -102,10 +102,25 @@ public sealed partial class Vault
         zip = Disk.Input(zip);
         Require(File.Exists(zip) && new FileInfo(zip).Length <= 512L << 20, "请选择社区 Windows 服务端 ZIP。");
         using var locked = File.OpenRead(zip);
-        var import = ServerImport.Inspect(locked, () => State.Releases, ResourcePin, expected, expectedHash, work);
+        ServerRelease? local = null;
+        if (expected == null && expectedHash == null)
+        {
+            var size = locked.Length;
+            var sha = Disk.Sha(zip);
+            if (!State.Releases.Any(x => x.Bytes == size && CI.Equals(x.Sha256, sha) ||
+                    x.Standalone is { } full && full.Bytes == size && CI.Equals(full.Sha256, sha)))
+                local = ServerLocalRelease.Read(zip, work, sha);
+        }
+        if (local != null)
+            Require(!State.Releases.Any(x => x.Tag == local.Tag &&
+                (x.Bytes != local.Bytes || !CI.Equals(x.Sha256, local.Sha256))), "该版本已有不同的发布包。");
+        var import = ServerImport.Inspect(locked, () => local == null ? State.Releases : State.Releases.Concat([local]).ToList(),
+            ResourcePin, expected ?? local,
+            expectedHash ?? local?.Sha256, work);
         if (import.FindInitialized(State.Packages) is {} existing) return existing;
         using var stage = new Stage(this);
         var staged = import.Prepare(stage.Path, work, new OfflineResources(CompatibilityBin, InitializeIdentity));
+        if (local != null) State.Releases.Add(local);
         return RegisterPackage(stage, staged, work);
     }
 }

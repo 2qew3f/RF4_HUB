@@ -121,5 +121,24 @@ internal sealed partial class Offline
         feed.Json = JsonSerializer.Serialize(new[] { Entry(preview.Tag, true, 2, digest:hashes[1]) });
         Fails(() => Check(true), "known preview digest cannot change");
         Expect("sha256:" + v.State.Releases.Last().Sha256 == hashes[2], "failed refresh preserves trusted digest");
+
+        var localZip = Combine(temp, "local-unlisted-release.zip");
+        ServerFixture(localZip);
+        using (var archive = ZipFile.Open(localZip, ZipArchiveMode.Update))
+        {
+            var entry = archive.CreateEntry("bundle/rf4ss-build.json");
+            using var writer = new StreamWriter(entry.Open());
+            writer.Write(JsonSerializer.Serialize(new
+            {
+                schema = 1, component = "rf4ss", channel = "stable", game = "4.0.25034",
+                version = "v8.9.99", commit = new string('a', 40)
+            }));
+        }
+        using var localVault = new Vault(Combine(temp, "local-unlisted-vault"));
+        localVault.State.Releases.Clear();
+        var localInstalled = localVault.ImportServer(localZip, new(internet: false));
+        Expect(localInstalled.Version == "v8.9.99" && localVault.State.Releases.Any(x =>
+                x.Tag == "v8.9.99" && x.Sha256 == Disk.Sha(localZip)),
+            "unlisted local RF4SS ReleaseZip is identified from its build metadata");
     }
 }

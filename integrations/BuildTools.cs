@@ -51,8 +51,25 @@ public sealed partial class Vault
         if (!File.Exists(zip) || Disk.Sha(zip) != tool.Sha256)
         {
             var tmp = Combine(stage, tool.File);
-            await Fetch(tool.Url, tmp, new(tool.Name,"",tool.File,tool.Bytes,tool.Sha256),work,"下载构建工具");
-            Require(Disk.Sha(tmp)==tool.Sha256,tool.Name+" 下载校验失败。");
+            var urls = GitHubSource.DownloadUrls(State.Preferences.UpdateMirror, tool.Url).ToArray();
+            Exception? last = null;
+            foreach (var url in urls)
+            {
+                try
+                {
+                    await Fetch(url, tmp, new(tool.Name,"",tool.File,tool.Bytes,tool.Sha256),work,"下载构建工具");
+                    Require(Disk.Sha(tmp)==tool.Sha256,tool.Name+" 下载校验失败。");
+                    last = null;
+                    break;
+                }
+                catch (Exception e) when (!work.Token.IsCancellationRequested &&
+                    e is IOException or HttpRequestException or TaskCanceledException or HubError)
+                {
+                    last = e;
+                    if (e is HubError && File.Exists(tmp)) File.Delete(tmp);
+                }
+            }
+            if (last != null) throw last;
             File.Move(tmp,zip,true);
         }
         var folder = Combine(stage,tool.Name);

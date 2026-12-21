@@ -123,21 +123,37 @@ internal static class Contracts
         return host;
     }
 
-    internal static async Task<JsonDocument> Download(HttpClient client, string repoApi, OfcmFile file, CancellationToken token)
+    internal static async Task<JsonDocument> Download(HttpClient client, string repoApi, OfcmFile file, CancellationToken token,
+        string mirror = "", bool mirrorFirst = false)
     {
         Require(OfcmRelease.Valid(file) && file.Bytes <= 65536, Error);
-        using var request = new HttpRequestMessage(HttpMethod.Get, repoApi + "releases/assets/" + file.Id);
-        request.Headers.UserAgent.ParseAdd("RF4-Hub");
-        request.Headers.Accept.ParseAdd("application/octet-stream");
-        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
-        response.EnsureSuccessStatusCode();
-        Require(response.Content.Headers.ContentLength is not long length || length == file.Bytes, Error);
-        await using var stream = await response.Content.ReadAsStreamAsync(token);
-        var bytes = new byte[file.Bytes];
-        try { await stream.ReadExactlyAsync(bytes, token); }
-        catch (EndOfStreamException) { throw new HubError(Error); }
-        Require(await stream.ReadAsync(new byte[1], token) == 0 &&
-            Convert.ToHexStringLower(SHA256.HashData(bytes)) == file.Sha256, Error);
-        return Parse(bytes);
+        Exception? last = null;
+        foreach (var url in GitHubSource.ApiUrls(mirror, repoApi + "releases/assets/" + file.Id, mirrorFirst))
+        {
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
+            attempt.CancelAfter(TimeSpan.FromSeconds(12));
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                request.Headers.UserAgent.ParseAdd("RF4-Hub");
+                request.Headers.Accept.ParseAdd("application/octet-stream");
+                using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, attempt.Token);
+                response.EnsureSuccessStatusCode();
+                Require(response.Content.Headers.ContentLength is not long length || length == file.Bytes, Error);
+                await using var stream = await response.Content.ReadAsStreamAsync(attempt.Token);
+                var bytes = new byte[file.Bytes];
+                try { await stream.ReadExactlyAsync(bytes, attempt.Token); }
+                catch (EndOfStreamException) { throw new HubError(Error); }
+                Require(await stream.ReadAsync(new byte[1], attempt.Token) == 0 &&
+                    Convert.ToHexStringLower(SHA256.HashData(bytes)) == file.Sha256, Error);
+                return Parse(bytes);
+            }
+            catch (Exception e) when (!token.IsCancellationRequested &&
+                e is HttpRequestException or IOException or TaskCanceledException or HubError or JsonException)
+            {
+                last = e;
+            }
+        }
+        throw last as HubError ?? new HubError(Error);
     }
 }

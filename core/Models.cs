@@ -51,7 +51,8 @@ public record Preferences(string Theme = "morning", bool ReducedMotion = false, 
     bool CheckUpdates = false, int KeepBackups = 0, bool ThemeSelected = false, string Language = "", string Layout = "classic",
     JsonElement[]? LocalThemes = null, string LocalTheme = "", bool ThemeLayout = false,
     string FreeTheme = "", FreeDesign[]? FreeThemes = null,
-    string[]? FreeFavorites = null, bool FreeList = false, bool InstallUpdates = false, bool LocalResourcesOnly = false);
+    string[]? FreeFavorites = null, bool FreeList = false, bool InstallUpdates = false, bool LocalResourcesOnly = false,
+    string UpdateMirror = "");
 public record CommunityMod(string Id, string Name, string Author, string Repo, string Version, string ApiVersion,
     string[] Sides, string[] Categories, string Description);
 public record ChangeSet(Setup Proposed, List<string> Client, List<string> Server, List<string> Notices,

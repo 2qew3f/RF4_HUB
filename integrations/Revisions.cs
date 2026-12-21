@@ -112,15 +112,35 @@ public sealed partial class Vault
         Require(page is >= 1 and <= 50, "版本页码无效。");
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(work.Token);
         cancel.CancelAfter(TimeSpan.FromSeconds(first ? 10 : 45));
-        async Task<string?> Read(string path, string api = OfcmRepo)
+        var preferMirror = false;
+        async Task<string?> Read(string path, string api = OfcmRepo, bool json = true)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, api + path);
-            request.Headers.UserAgent.ParseAdd("RF4-Hub");
-            request.Headers.Accept.ParseAdd("application/vnd.github.raw+json");
-            using var response = await RevisionFeed.SendAsync(request, cancel.Token);
-            if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
-            response.EnsureSuccessStatusCode();
-            return await response.Content.ReadAsStringAsync(cancel.Token);
+            Exception? last = null;
+            foreach (var url in GitHubSource.ApiUrls(State.Preferences.UpdateMirror, api + path, preferMirror))
+            {
+                using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancel.Token);
+                attempt.CancelAfter(TimeSpan.FromSeconds(12));
+                try
+                {
+                    using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                    request.Headers.UserAgent.ParseAdd("RF4-Hub");
+                    request.Headers.Accept.ParseAdd("application/vnd.github.raw+json");
+                    using var response = await RevisionFeed.SendAsync(request, attempt.Token);
+                    if (response.StatusCode == System.Net.HttpStatusCode.NotFound) continue;
+                    response.EnsureSuccessStatusCode();
+                    var text = await response.Content.ReadAsStringAsync(attempt.Token);
+                    if (json) using (JsonDocument.Parse(text)) { }
+                    preferMirror = url != api + path;
+                    return text;
+                }
+                catch (Exception e) when (!cancel.IsCancellationRequested &&
+                    e is HttpRequestException or TaskCanceledException or IOException or JsonException)
+                {
+                    last = e;
+                }
+            }
+            if (last != null) throw last;
+            return null;
         }
         work.Report("检查增强版本");
         using var doc = JsonDocument.Parse(await Read((sources ? "commits" : "releases")+"?per_page=8&page="+page) ?? throw new HubError("找不到增强版本目录。"));
@@ -180,7 +200,8 @@ public sealed partial class Vault
                         next = known with { Date=date, Title=title, Release=release };
                     else
                     {
-                        using var data = await Contracts.Download(RevisionFeed, OfcmRepo, asset, cancel.Token);
+                        using var data = await Contracts.Download(RevisionFeed, OfcmRepo, asset, cancel.Token,
+                            State.Preferences.UpdateMirror, preferMirror);
                         var manifest = data.RootElement;
                         // A future game, platform or OFCM API may coexist with compatible releases.
                         // Unsupported versions are not permission to install a legacy source build.
@@ -212,7 +233,7 @@ public sealed partial class Vault
                         using var contract = Contracts.Parse(Encoding.UTF8.GetBytes(raw));
                         host = Contracts.Host(contract.RootElement, simulator);
                     }
-                    var api = await Read("contents/client/src/Rf4.Ofcm.Api/OfcmApi.cs?ref=" + sha);
+                    var api = await Read("contents/client/src/Rf4.Ofcm.Api/OfcmApi.cs?ref=" + sha, json: false);
                     next = InspectRevision(sha, date, title, data.RootElement, api ?? "", compatDoc?.RootElement, host)
                         with { Release=release };
                     Require(Supported(next), Contracts.Error);

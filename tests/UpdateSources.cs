@@ -1,0 +1,181 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Rf4Hub;
+using static Scenarios;
+using static System.IO.Path;
+
+internal sealed partial class Offline
+{
+    private sealed class MirrorFeed : HttpMessageHandler
+    {
+        public Dictionary<string, byte[]> Files = new(StringComparer.Ordinal);
+        public Dictionary<string, string> Texts = new(StringComparer.Ordinal);
+        public HashSet<string> Fail = new(StringComparer.Ordinal);
+        public List<string> Requested = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var url = request.RequestUri!.AbsoluteUri;
+            Requested.Add(url);
+            if (Fail.Contains(url))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+            if (Texts.TryGetValue(url, out var text))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(text, Encoding.UTF8) });
+            if (Files.TryGetValue(url, out var file))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(file) });
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
+    }
+
+    private void CheckUpdateSources()
+    {
+        var official = "https://github.com/OpenFisherCommunity/RF4_HUB/releases/download/v0.4.10/RF4-Hub-Desktop-v0.4.10-win-x64.zip";
+        Expect(GitHubSource.NormalizeMirror(" https://ghproxy.net/ ") == "https://ghproxy.net/" &&
+            GitHubSource.NormalizeMirror("https://mirror.test/?url={url}") == "https://mirror.test/?url={url}",
+            "mirror preferences accept HTTPS prefixes and URL templates");
+        Fails(() => GitHubSource.NormalizeMirror("http://mirror.test/"), "reject insecure update mirror");
+        Fails(() => GitHubSource.NormalizeMirror("https://user:pass@mirror.test/"), "reject credentials in update mirror");
+        Fails(() => GitHubSource.NormalizeMirror("https://mirror.test/?url="), "reject query mirror without a URL placeholder");
+        Fails(() => GitHubSource.NormalizeMirror("https://mirror.test/{url}/{url}"), "reject duplicate URL placeholders");
+        Fails(() => GitHubSource.NormalizeMirror("https://mirror.test/{url}#fragment"), "reject fragments in update mirror");
+        Expect(GitHubSource.DownloadUrls("https://ghproxy.net/", official).SequenceEqual([
+                "https://ghproxy.net/" + official, official]) &&
+            GitHubSource.ApiUrls("https://ghproxy.net/", "https://api.github.com/repos/test").SequenceEqual([
+                "https://api.github.com/repos/test", "https://ghproxy.net/https://api.github.com/repos/test"]) &&
+            GitHubSource.DownloadUrls("https://ghproxy.net/", "https://go.dev/dl/go.zip")
+                .SequenceEqual(["https://go.dev/dl/go.zip"]),
+            "GitHub mirror applies to GitHub URLs and preserves official fallback");
+        var apiQuery = "https://api.github.com/repos/OpenFisherCommunity/OFCM/releases?per_page=8&page=1";
+        Expect(GitHubSource.Mirror("https://mirror.test/?url={url}", apiQuery) ==
+            "https://mirror.test/?url=" + Uri.EscapeDataString(apiQuery) &&
+            GitHubSource.Mirror("https://mirror.test/{url}", apiQuery) == "https://mirror.test/" + apiQuery,
+            "URL templates encode query strings and keep path templates intact");
+
+        using var preferences = new Vault(Combine(temp, "update-source-prefs"));
+        preferences.Preferences(preferences.State.Preferences with { UpdateMirror = " https://ghproxy.net/ " });
+        Expect(preferences.State.Preferences.UpdateMirror == "https://ghproxy.net/",
+            "update mirror is normalized when saved");
+        Fails(() => preferences.Preferences(preferences.State.Preferences with { UpdateMirror = "http://bad/" }),
+            "invalid update mirror is rejected");
+
+        var hash = new string('a', 64);
+        var zipName = HubPackage.Name("0.4.10");
+        var sidecarName = zipName + ".sha256";
+        var sidecar = hash + "  " + zipName + "\n";
+        var updateJson = JsonSerializer.Serialize(new
+        {
+            draft = false, prerelease = false, tag_name = "v0.4.10",
+            assets = new object[]
+            {
+                new { name = zipName, state = "uploaded", size = 100 },
+                new { name = sidecarName, state = "uploaded", size = Encoding.ASCII.GetByteCount(sidecar) }
+            }
+        });
+        using var hubFeed = new MirrorFeed();
+        hubFeed.Fail.Add("https://api.github.com/repos/OpenFisherCommunity/RF4_HUB/releases/latest");
+        hubFeed.Texts["https://ghproxy.test/https://api.github.com/repos/OpenFisherCommunity/RF4_HUB/releases/latest"] = updateJson;
+        var mirrorSidecar = "https://ghproxy.test/https://github.com/OpenFisherCommunity/RF4_HUB/releases/download/v0.4.10/" + sidecarName;
+        var officialSidecar = "https://github.com/OpenFisherCommunity/RF4_HUB/releases/download/v0.4.10/" + sidecarName;
+        hubFeed.Files[mirrorSidecar] = Encoding.ASCII.GetBytes(new string('b', 64) + "  " + zipName + "\n");
+        hubFeed.Files[officialSidecar] = Encoding.ASCII.GetBytes(sidecar);
+        using var hubHttp = new HttpClient(hubFeed);
+        var updates = new HubUpdates(Combine(temp, "hub-mirror"), "0.4.2")
+        {
+            Metadata = hubHttp,
+            Transfer = hubHttp,
+            Mirror = "https://ghproxy.test/"
+        };
+        var update = updates.Check(true).GetAwaiter().GetResult();
+        Expect(update is { Status: "available", Latest: "0.4.10", Source: "https://ghproxy.test/" } &&
+            hubFeed.Requested[0].StartsWith("https://api.github.com/", StringComparison.Ordinal) &&
+            hubFeed.Requested.Any(x => x.StartsWith("https://ghproxy.test/https://api.github.com/", StringComparison.Ordinal)),
+            "Hub metadata falls back to the configured mirror");
+        Expect(updates.StillPublished("0.4.10", hash).GetAwaiter().GetResult(),
+            "Hub sidecar download falls back to the official host when the mirror is corrupt");
+        Expect(hubFeed.Requested.Contains(mirrorSidecar) && hubFeed.Requested.Contains(officialSidecar),
+            "Hub sidecar tried the configured mirror before the official fallback");
+
+        var serverZip = Combine(temp, "mirror-server.zip");
+        var fixture = ServerFixture(serverZip);
+        var serverJson = JsonSerializer.Serialize(new[]
+        {
+            new
+            {
+                tag_name = fixture.Tag, prerelease = false, draft = false, body = "支持客户端版本：4.0.25034",
+                assets = new[]
+                {
+                    new { id = 1, name = $"rf4_server_simulator-{fixture.Tag}-windows-amd64.zip", size = fixture.Bytes, digest = "sha256:" + fixture.Sha256 }
+                }
+            }
+        });
+        using var serverFeed = new MirrorFeed();
+        serverFeed.Fail.Add("https://api.github.com/repos/OpenFisherCommunity/rf4_server_simulator/releases?per_page=100");
+        serverFeed.Texts["https://ghproxy.test/https://api.github.com/repos/OpenFisherCommunity/rf4_server_simulator/releases?per_page=100"] = serverJson;
+        var mirrorAsset = "https://ghproxy.test/https://api.github.com/repos/OpenFisherCommunity/rf4_server_simulator/releases/assets/1";
+        var officialAsset = "https://api.github.com/repos/OpenFisherCommunity/rf4_server_simulator/releases/assets/1";
+        serverFeed.Files[mirrorAsset] = File.ReadAllBytes(serverZip);
+        using var serverHttp = new HttpClient(serverFeed);
+        using var serverVault = new Vault(Combine(temp, "mirror-server-vault")) { ServerFeed = serverHttp };
+        serverVault.State.Releases.Clear();
+        serverVault.Preferences(serverVault.State.Preferences with { UpdateMirror = "https://ghproxy.test/" });
+        var releases = serverVault.Releases(new()).GetAwaiter().GetResult();
+        Expect(releases.Single().Tag == fixture.Tag, "RF4SS release catalog falls back to the configured mirror");
+        var installed = serverVault.Download(fixture.Tag, new()).GetAwaiter().GetResult();
+        Expect(installed.Version == fixture.Tag && serverFeed.Requested.Any(x =>
+            x == mirrorAsset),
+            "RF4SS download uses the configured mirror");
+
+        serverFeed.Files.Remove(mirrorAsset);
+        serverFeed.Files[officialAsset] = File.ReadAllBytes(serverZip);
+        using var fallbackVault = new Vault(Combine(temp, "fallback-server-vault")) { ServerFeed = serverHttp };
+        fallbackVault.State.Releases.Clear();
+        fallbackVault.State.Releases.Add(releases.Single());
+        fallbackVault.Preferences(fallbackVault.State.Preferences with { UpdateMirror = "https://ghproxy.test/" });
+        var officialInstalled = fallbackVault.Download(fixture.Tag, new()).GetAwaiter().GetResult();
+        Expect(officialInstalled.Version == fixture.Tag && serverFeed.Requested.Contains(officialAsset),
+            "RF4SS download falls back to the official asset after both mirror URLs fail");
+
+        var catalog = JsonSerializer.Serialize(new
+        {
+            schema = 1,
+            mods = new[]
+            {
+                new
+                {
+                    id = "demo.mod", name = "Demo", author = "Example",
+                    repo = "https://github.com/OpenFisherCommunity/OFCM", version = "1.0.0",
+                    apiVersion = Vault.WaterApi, sides = new[] { "client" },
+                    categories = Array.Empty<string>(), description = "Example"
+                }
+            }
+        });
+        var officialCatalog = "https://raw.githubusercontent.com/OpenFisherCommunity/OFCM/main/community-mods/mods.json";
+        var mirrorCatalog = "https://ghproxy.test/" + officialCatalog;
+        serverFeed.Fail.Add(officialCatalog);
+        serverFeed.Texts[mirrorCatalog] = catalog;
+        using var communityVault = new Vault(Combine(temp, "community-mirror")) { ServerFeed = serverHttp, ModFeed = serverHttp };
+        communityVault.Preferences(communityVault.State.Preferences with { UpdateMirror = "https://ghproxy.test/" });
+        var community = communityVault.RefreshCommunity(new()).GetAwaiter().GetResult();
+        Expect(community.Single().Id == "demo.mod" && serverFeed.Requested.Contains(mirrorCatalog),
+            "community catalog falls back to the configured mirror");
+
+        var authorApi = "https://api.github.com/repos/OpenFisherCommunity/OFCM/releases?per_page=30";
+        var mirrorAuthorApi = "https://ghproxy.test/" + authorApi;
+        serverFeed.Fail.Add(authorApi);
+        serverFeed.Texts[mirrorAuthorApi] = JsonSerializer.Serialize(new[]
+        {
+            new
+            {
+                draft = false, tag_name = "v1.0.0",
+                assets = new[]
+                {
+                    new { id = 7L, name = "demo-1.0.0.zip", size = 123L, digest = "sha256:" + new string('d', 64) }
+                }
+            }
+        });
+        var assets = communityVault.FindModAssets("demo.mod", new()).GetAwaiter().GetResult();
+        Expect(assets.Single().AssetId == 7 && serverFeed.Requested.Contains(mirrorAuthorApi),
+            "community mod release lookup falls back to the configured mirror");
+    }
+}

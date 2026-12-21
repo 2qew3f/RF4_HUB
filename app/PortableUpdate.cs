@@ -33,7 +33,7 @@ internal static class PortableUpdate
         return process.ExitCode==0 && File.Exists(Path.Combine(sandbox,"reports","startup.json"));
     }
 
-    internal static void Start(HubPackage stage,bool restart, bool safeTheme, bool recovery=false)
+    internal static void Start(HubPackage stage,bool restart, bool safeTheme, bool recovery=false, string mirror="")
     {
         Require(CI.Equals(Environment.ProcessPath,stage.App),"请从完整解压的便携版更新。");
         var signal = @"Local\RF4Hub-ready-" + NewId();
@@ -46,7 +46,7 @@ internal static class PortableUpdate
             UseShellExecute=false, WorkingDirectory=stage.Folder, CreateNoWindow=true,
             ArgumentList={recovery?"--recover-update":"--finish-update",Environment.ProcessId.ToString(),recovery?"recovery":stage.Version,
                 recovery?"recovery":stage.VerifiedDigest,signal,restart ? (safeTheme ? "safe" : "restart") : "exit",
-                stage.PublishedSha.Length==0 ? "-" : stage.PublishedSha}
+                stage.PublishedSha.Length==0 ? "-" : stage.PublishedSha, mirror}
         };
         using var helper = Process.Start(info)!;
         for (int i=0;i<160;i++)
@@ -59,8 +59,15 @@ internal static class PortableUpdate
 
     internal static int Finish(string[] args)
     {
-        if (args is not ["--finish-update" or "--recover-update",var pid,var version,var digest,var signal,var mode,var publishedSha] ||
-            !int.TryParse(pid,out var parentId) || mode is not ("restart" or "safe" or "exit")) return 2;
+        if (args.Length is not (7 or 8) || args[0] is not ("--finish-update" or "--recover-update") ||
+            !int.TryParse(args[1],out var parentId) || args[5] is not ("restart" or "safe" or "exit")) return 2;
+        var version=args[2];
+        var digest=args[3];
+        var signal=args[4];
+        var mode=args[5];
+        var publishedSha=args[6];
+        var mirror=args.Length==8 ? args[7] : "";
+        try { mirror=GitHubSource.NormalizeMirror(mirror); } catch (HubError) { mirror=""; }
         var stage=HubPackage.Open(AppContext.BaseDirectory,version);
         bool recovery=args[0]=="--recover-update";
         bool success=false;
@@ -83,7 +90,7 @@ internal static class PortableUpdate
                     result="rollback";
                 }
                 else if (publishedSha!="-" && !new HubUpdates(stage.Root,Application.ProductVersion?.Split('+')[0] ?? "")
-                    .StillPublished(version,publishedSha).GetAwaiter().GetResult())
+                    { Mirror = mirror }.StillPublished(version,publishedSha).GetAwaiter().GetResult())
                 {
                     result="withdrawn";
                 }

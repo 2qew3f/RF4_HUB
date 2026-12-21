@@ -25,7 +25,39 @@
     actions.joinLan()
     expect(dlg.open && $('lanInvite') && dlg.querySelector('[data-action=openGuest]'), 'Invitation form opens without starting services')
     dlg.close()
-    expect($('hubStatus') && main.querySelector('[data-action=autoHub]').getAttribute('aria-checked') === 'false', 'Update checks opt in')
+    expect($('hubStatus') && !main.querySelector('[data-action=autoHub]') &&
+      main.querySelector('[data-action=autoInstall]').getAttribute('aria-checked') === 'false',
+      'Update detection is automatic and auto-update is opt-in')
+    expect($('updateMirror') && main.querySelector('[data-action=saveUpdateMirror]'), 'Custom update source is editable')
+    {
+      const before = db.preferences
+      const beforeHub = { hubRelease, stagedHub, stageFailed }
+      const originalPost = post
+      const calls = []
+      try {
+        db.preferences = { ...before, updateMirror: '' }
+        draw()
+        post = async (action, args) => {
+          calls.push(action)
+          if (action === 'hubUpdates') return { status: 'current' }
+          expect(action === 'settings' && args.prefs.updateMirror === 'https://ghproxy.net/',
+            'Update mirror is saved through preferences')
+          return null
+        }
+        $('updateMirror').value = ' https://ghproxy.net/ '
+        await actions.saveUpdateMirror()
+        await new Promise(resolve => setTimeout(resolve, 0))
+        expect(calls.join(',') === 'settings,hubUpdates' && db.preferences.updateMirror === 'https://ghproxy.net/' &&
+          $('toast').textContent.includes(tr('更新源已保存')), 'Update mirror persists and triggers a background check')
+      } finally {
+        db.preferences = before
+        hubRelease = beforeHub.hubRelease
+        stagedHub = beforeHub.stagedHub
+        stageFailed = beforeHub.stageFailed
+        post = originalPost
+        draw()
+      }
+    }
     const initialPrefs = db.preferences
     const initialPost = post
     try {
@@ -39,8 +71,51 @@
         main.querySelector('[data-action=checkHub]').disabled && calls.join(',') === 'settings',
         'Local-only preference stops manual and automatic Hub lookups')
       await actions.localResourcesOnly()
+      await new Promise(resolve => setTimeout(resolve, 0))
       expect(!db.preferences.checkUpdates && !db.preferences.installUpdates, 'Leaving local mode does not opt into updates')
-    } finally { db.preferences = initialPrefs; post = initialPost }
+    } finally { db.preferences = initialPrefs; post = initialPost; hubRelease = null; stagedHub = ''; stageFailed = false; draw() }
+    {
+      const before = { db, post, hubRelease, stagedHub, stageFailed }
+      try {
+        db = { ...db, preferences: { ...initialPrefs, localResourcesOnly:false, checkUpdates:false, installUpdates:false } }
+        hubRelease = null; stagedHub = ''; stageFailed = false
+        draw()
+        const calls = []
+        post = async (action, args) => {
+          calls.push(action)
+          if (action === 'hubUpdates') return { status:'available', latest:'0.4.10', checkedAt:'2026-12-19T00:00:00Z' }
+          return null
+        }
+        await checkHub(false)
+        expect(calls.join(',') === 'hubUpdates' && hubRelease?.status === 'available' && !stagedHub,
+          'Background detection runs even when auto-update is off')
+        calls.length = 0
+        const settings = []
+        post = async (action, args) => {
+          calls.push(action)
+          if (action === 'settings') { settings.push(args.prefs); return null }
+          if (action === 'hubUpdates') return { status:'available', latest:'0.4.10', checkedAt:'2026-12-19T00:00:00Z' }
+          if (action === 'hubBackground') return true
+          return null
+        }
+        await actions.autoInstall()
+        expect(settings.length === 1 && settings[0].installUpdates && settings[0].checkUpdates &&
+          calls.join(',') === 'settings,hubUpdates,hubBackground' && stagedHub === '0.4.10',
+          'Auto-update toggle downloads after automatic detection')
+        calls.length = 0
+        await actions.autoInstall()
+        expect(settings.length === 2 && !settings[1].installUpdates && !settings[1].checkUpdates &&
+          calls.join(',') === 'settings' && !stagedHub,
+          'Disabling auto-update keeps detection but cancels pending installation')
+      } finally {
+        db = before.db
+        post = before.post
+        hubRelease = before.hubRelease
+        stagedHub = before.stagedHub
+        stageFailed = before.stageFailed
+        draw()
+      }
+    }
     try {
       hubRelease = {status:'available',latest:'0.4.10'}
       refreshUpdateStatus()
@@ -240,6 +315,37 @@
       ...original.ofcm.builds.filter(r => !r.release)
     ]}
     db.ofcmChecked = '2026-12-19T00:00:00Z'
+    {
+      const beforeImport = { model, db, live, post, ui: { ...ui } }
+      try {
+        library('framework')
+        expect(main.querySelector('[data-action=importOfcmAsset]'), 'Local OFCM component import is available')
+        const calls = []
+        post = async (action, args) => {
+          if (action === 'pick') {
+            expect(args.kind === 'zip', 'OFCM import picks a ZIP')
+            return 'X:/OFCM-Client-win-x64.zip'
+          }
+          if (action === 'ofcmAsset') {
+            calls.push(action)
+            expect(args.path === 'X:/OFCM-Client-win-x64.zip', 'OFCM import sends the selected path')
+            return { tag: published.release.tag, kind: '客户端', name: 'OFCM-Client-win-x64.zip' }
+          }
+          if (action === 'state') return { ...model, db, current: live }
+          throw Error('Unexpected OFCM import command ' + action)
+        }
+        await actions.importOfcmAsset()
+        expect(calls.join(',') === 'ofcmAsset' && $('toast').textContent.includes('OFCM-Client-win-x64.zip'),
+          'Local OFCM component ZIP import reaches the bridge')
+      } finally {
+        model = beforeImport.model
+        db = beforeImport.db
+        live = beforeImport.live
+        post = beforeImport.post
+        Object.assign(ui, beforeImport.ui)
+        draw()
+      }
+    }
     const installed = db.packages
     const autoStep = {key:'@client',label:'客户端 · MOD 增强版 0.9.0', action:'安装发布包',
       bytes:112037747,client:{publishedInterop:true,playerBytes:98207429,interopBytes:13830318}}

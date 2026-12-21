@@ -75,6 +75,24 @@ internal sealed partial class Offline
         var r = v.Builds().Single(x=>x.Commit==commit);
         Expect(r.Simulator==simulator && r.Host!.Commit!=host.Commit && v.ResourceTags(r).Contains(tag),
             "use the compiled upstream identity with compatible resources from another commit");
+        using (var localAssetVault = new Vault(Combine(temp, "local-ofcm-asset")))
+        {
+            localAssetVault.State.Revisions.Add(r);
+            var localAsset = localAssetVault.ImportOfcmAsset(zip, new());
+            Expect(localAsset.Tag == r.Release!.Tag && localAsset.Kind == "客户端" &&
+                File.Exists(Combine(localAssetVault.Root, "downloads", r.Release.Client.Sha256 + ".zip")),
+                "local OFCM release ZIP is matched and cached for the selected revision");
+            var promoted = r with { Release = r.Release! with { Tag = "v9.9.9", Preview = false,
+                Client = new OfcmFile(21, 7, Hash("promoted-client")),
+                Overlay = new OfcmFile(22, 8, Hash("promoted-overlay")),
+                Server = new OfcmFile(23, 9, Hash("promoted-server")) } };
+            localAssetVault.State.Revisions.Add(promoted);
+            Expect(localAssetVault.Builds().Single(x => x.Commit == r.Commit).Release!.Tag == "v9.9.9" &&
+                localAssetVault.ImportOfcmAsset(zip, new()).Tag == r.Release.Tag,
+                "local OFCM import also checks releases hidden by same-commit promotion");
+            Fails(() => localAssetVault.ImportOfcmAsset(manifest, new()),
+                "unmatched OFCM component ZIP is rejected");
+        }
         var old = r with { Compatibility=null, Host=null };
         v.State.Revisions.Remove(r);
         v.State.Revisions.Add(old);

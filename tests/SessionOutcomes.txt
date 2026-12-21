@@ -75,3 +75,4 @@ E4F14CB7E2F6C38C | 24F6530E9B2624B7 | Faulted/KeyNotFoundException
 F015346AE3563D83 | 4656E781D294D43C | Faulted/InvalidOperationException
 A12DD3A7FD3203A4 | 42ED1EE55239C41A | Faulted/HubError/找不到该环境。
 91B8C5D95521654C | C2E7FF4C50709DA6 | Faulted/HubError/请先添加已检查的客户端基底。
+2CD6C226896BBAB8 | ED42F420D067C7DC | Faulted/HubError/picker/picked=untrusted

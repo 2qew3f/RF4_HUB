@@ -3,7 +3,8 @@ using System.Text.RegularExpressions;
 
 namespace Rf4Hub;
 
-public sealed record HubUpdate(string Status, string Current, string Latest, DateTimeOffset CheckedAt, long Bytes = 0, string Digest = "");
+public sealed record HubUpdate(string Status, string Current, string Latest, DateTimeOffset CheckedAt,
+    long Bytes = 0, string Digest = "", string Source = "");
 
 /// Cached results are hints only. Always resolve a fresh release before installation.
 public sealed partial class HubUpdates(string profile, string current)
@@ -16,6 +17,7 @@ public sealed partial class HubUpdates(string profile, string current)
         MaxResponseContentBufferSize = 1 << 20
     };
     internal HttpClient Metadata { get; init; } = Client;
+    public string Mirror { get; set; } = "";
     private readonly SemaphoreSlim gate = new(1,1);
     private readonly string cache = Combine(profile, "hub-update.json");
 
@@ -25,7 +27,8 @@ public sealed partial class HubUpdates(string profile, string current)
 
     internal HubUpdate Inspect(HttpStatusCode status, string body)
     {
-        HubUpdate Result(string code, string latest = "") => new(code, current, latest, DateTimeOffset.UtcNow);
+        HubUpdate Result(string code, string latest = "") =>
+            new(code, current, latest, DateTimeOffset.UtcNow, Source: Mirror);
         if (status == HttpStatusCode.NotFound) return Result("unavailable");
         if (status is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests) return Result("limited");
         if (status != HttpStatusCode.OK || Parse(current) is not { } installed) return Result("failed");
@@ -59,7 +62,10 @@ public sealed partial class HubUpdates(string profile, string current)
             Disk.NoLinks(cache);
             var entry = Disk.Read<HubUpdate>(cache, 4096);
             var age = DateTimeOffset.UtcNow - entry.CheckedAt;
-            if (entry.Current == current && age.TotalHours is >= 0 and < 24 &&
+            var ttl = entry.Status is "available" or "pending" or "current" or "ahead"
+                ? TimeSpan.FromHours(24) : TimeSpan.FromMinutes(15);
+            if (entry.Current == current && age >= TimeSpan.Zero && age < ttl &&
+                entry.Source == Mirror &&
                 (entry.Latest == "" || Parse(entry.Latest) != null) &&
                 (entry.Status != "available" || entry.Bytes is > 0 and <= HubPackage.MaxZip && Parse(entry.Latest) > Parse(current)) &&
                 entry.Status is "available" or "pending" or "current" or "ahead" or "failed" or "limited" or "unavailable")
@@ -75,18 +81,22 @@ public sealed partial class HubUpdates(string profile, string current)
         try
         {
             if (!manual && Recent() is { } saved) return saved;
-            HubUpdate result;
-            try
+            HubUpdate result = new("failed", current, "", DateTimeOffset.UtcNow, Source: Mirror);
+            foreach (var endpoint in GitHubSource.ApiUrls(Mirror, Endpoint))
             {
-                using var request = new HttpRequestMessage(HttpMethod.Get, Endpoint);
-                request.Headers.UserAgent.ParseAdd("RF4-Hub");
-                request.Headers.Accept.ParseAdd("application/vnd.github+json");
-                using var response = await Metadata.SendAsync(request).ConfigureAwait(false);
-                result = Inspect(response.StatusCode, await response.Content.ReadAsStringAsync().ConfigureAwait(false));
-            }
-            catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException or InvalidOperationException)
-            {
-                result = new("failed", current, "", DateTimeOffset.UtcNow);
+                try
+                {
+                    using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
+                    request.Headers.UserAgent.ParseAdd("RF4-Hub");
+                    request.Headers.Accept.ParseAdd("application/vnd.github+json");
+                    using var response = await Metadata.SendAsync(request).ConfigureAwait(false);
+                    result = Inspect(response.StatusCode, await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+                    if (result.Status is "available" or "current" or "ahead" or "pending") break;
+                }
+                catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException or InvalidOperationException)
+                {
+                    result = new("failed", current, "", DateTimeOffset.UtcNow, Source: Mirror);
+                }
             }
             try
             {

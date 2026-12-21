@@ -1,0 +1,7 @@
+{
+  "name": "rf4-launcher-checks",
+  "private": true,
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}

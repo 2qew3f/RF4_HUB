@@ -23,7 +23,8 @@ build:
 test: vet
 	$(GO) test ./...
 
-# Panel JS/browser tests require Node 24, playwright and RF4_TEST_BROWSER pointing at Chromium/Edge.
+# Node 24: npm ci --ignore-scripts && node node_modules/playwright/cli.js install chromium --only-shell
+# Alternatively, set RF4_TEST_BROWSER to a local Chromium/Edge executable after npm ci.
 # 串行执行：多文件并行时浏览器实例与 CPU 抖动会让 2–3 秒级等待偶发超时。
 ui-test:
 	node --test --test-concurrency=1 cmd/launcher/*_test.cjs

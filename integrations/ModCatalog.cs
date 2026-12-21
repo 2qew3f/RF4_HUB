@@ -13,7 +13,7 @@ public sealed partial class Vault
     {
         var receipt = State.ModReceipts.Find(r => r.Id == item.Id && r.Version == item.Version && r.Repo == item.Repo);
         if (receipt?.Asset is not { BundledCommit: null, Sha256.Length: 64 } asset ||
-            asset.Bytes is <= 0 or > ModZipBytes || !asset.Sha256.All(char.IsAsciiHexDigit)) return null;
+            asset.Bytes is <= 0 or > ModImport.ZipBytes || !asset.Sha256.All(char.IsAsciiHexDigit)) return null;
         var file = Disk.Child(Combine(Root, "downloads"), "mod-" + asset.Sha256 + ".zip");
         Disk.NoLinks(file);
         return File.Exists(file) && new FileInfo(file).Length == asset.Bytes &&
@@ -90,7 +90,7 @@ public sealed partial class Vault
             {
                 var name = file.GetProperty("name").GetString() ?? "";
                 var size = file.GetProperty("size").GetInt64();
-                if (!name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || size is <= 0 or > ModZipBytes)
+                if (!name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || size is <= 0 or > ModImport.ZipBytes)
                     continue;
                 if (!Regex.IsMatch(tag + " " + name, @"(?<![0-9.])" + Regex.Escape(item.Version) + @"(?![0-9]|\.[0-9])"))
                     continue;
@@ -121,7 +121,7 @@ public sealed partial class Vault
     // Read the same immutable archive for dependency inspection and installation.
     private async Task<string> ModArchive(CommunityMod item, ModAsset selected, Work work)
     {
-        Require(selected.Bytes is > 0 and <= ModZipBytes && selected.Sha256.Length == 64 &&
+        Require(selected.Bytes is > 0 and <= ModImport.ZipBytes && selected.Sha256.Length == 64 &&
             selected.Sha256.All(char.IsAsciiHexDigit), "作者发布包校验失败，已停止导入。");
         var cached = Disk.Child(Combine(Root, "downloads"), "mod-" + selected.Sha256 + ".zip");
         Disk.NoLinks(cached);

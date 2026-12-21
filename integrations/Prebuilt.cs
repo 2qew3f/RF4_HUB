@@ -16,63 +16,16 @@ public sealed partial class Vault
             Contracts.Error);
     }
 
-    private static bool MatchesPair(Package p, BuildRevision r) => p.Kind == "enhanced" && p.GameVersion == r.Game &&
-        p.Source == r.Commit && p.Version == r.ServerVersion && p.ServerApi == r.Api && p.Host == r.Host &&
-        p.Pair is {} pair && pair.Simulator == r.Simulator && pair.Overlay == r.Commit &&
-        pair.ServerSha256 == r.Release?.Server?.Sha256 && pair.ManifestSha256 == r.Release?.Manifest?.Sha256 &&
-        (pair.ResourceTag == r.Stock || ValidServerTag(pair.ResourceTag, PreviewTag(pair.ResourceTag))) &&
-        ServerResources.Digest(pair.ResourceDigest);
-
     private bool KnownPair(Package package, string? stock = null) => package.Pair != null &&
-        State.Revisions.Any(r => Supported(r) && (stock == null || r.Stock == stock) && MatchesPair(package, r));
+        State.Revisions.Any(r => Supported(r) && (stock == null || r.Stock == stock) && BuildCatalog.MatchesPair(package, r));
 
-    // A pre-contract stable archive may only supply resources for its named baseline.
-    // It never proves Host API support. Rehash both resources before installing.
-    private static bool ResourcesMatch(BuildRevision r, string tag, string game, HostContract? host)
-    {
-        if (game != r.Game) return false;
-        if (r.Release?.Server == null) return tag == r.Stock;
-        if (host == null) return tag == r.Stock;
-        return r.Compatibility?.Matches(host) == true && host.Resources != null && host.Resources == r.Host?.Resources;
-    }
-
-    private Package? FindStock(BuildRevision r, string tag) => State.Packages.FirstOrDefault(p =>
-        p.Kind == "server" && p.Version == tag && ResourcesMatch(r, tag, p.GameVersion, p.Host) &&
-        (r.Release?.Server == null || p.Host != null || p.Source is "OpenFisherCommunity" or "offline" ||
-         p.Source.StartsWith("core:", StringComparison.Ordinal)));
-
-    internal IEnumerable<string> ResourceTags(BuildRevision r)
-    {
-        if (r.Release?.Server == null) return [r.Stock];
-        var installed = State.Packages.Where(p => p.Kind == "server" && p.GameVersion == r.Game)
-            .Select(p => p.Version).Where(tag => FindStock(r, tag) != null);
-        var available = State.Releases.Where(x => ResourcesMatch(r, x.Tag, x.GameVersion, x.Host)).Select(x => x.Tag);
-        var cached = State.Packages.Where(p => MatchesPair(p, r)).Select(p => p.Pair!.ResourceTag);
-        return installed.Concat(available).Concat(cached).Distinct(StringComparer.Ordinal);
-    }
-
-    private string ResourceTag(BuildRevision r, string? requested)
-    {
-        var tags = ResourceTags(r);
-        if (!string.IsNullOrEmpty(requested))
-        {
-            Require(tags.Contains(requested), "找不到匹配的增强版本，请重新选择。");
-            return requested;
-        }
-        return tags.OrderByDescending(tag => r.Release?.Tag == BundleRevision?.Release?.Tag && tag == BundleServer?.Tag)
-            .ThenBy(tag => FindStock(r, tag) == null)
-            .ThenBy(tag => PreviewTag(tag))
-            .ThenBy(tag => tag != r.Stock)
-            .ThenByDescending(tag => Version.TryParse(tag[1..], out var v) ? v : null)
-            .ThenByDescending(tag => tag, StringComparer.Ordinal)
-            .FirstOrDefault() ?? throw new HubError("缺少匹配的纯净版服务端，请刷新版本或导入完整包。");
-    }
+    internal IEnumerable<string> ResourceTags(BuildRevision r) => BuildIndex.ResourceTags(r);
 
     private async Task<Package> InstallPrebuilt(Package stock, BuildRevision selected, Stage stage, Work work)
     {
         var release = selected.Release!;
         Require(Supported(selected) && release is { Server: not null, Manifest: not null } &&
-            FindStock(selected, stock.Version)?.Id == stock.Id, Contracts.Error);
+            BuildIndex.FindStock(selected, stock.Version)?.Id == stock.Id, Contracts.Error);
         Disk.Space(Root, 2 * stock.Bytes + 4 * release.Server.Bytes + (64L << 20));
         var zip = await ReleaseZip(selected, false, work);
         using var locked = File.OpenRead(zip);
@@ -99,7 +52,7 @@ public sealed partial class Vault
         }
 
         var result = Combine(stage.Path, "result");
-        DeployPackage(stock, result, work);
+        PackagesForDeployment().Deploy(stock, result, work);
         selected.Host!.Resources!.Verify(result, work);
         foreach (var name in BinaryFiles.Append(OfcmRelease.Contract))
             File.Copy(Disk.Child(root, name), Disk.Child(result, name), true);
@@ -112,8 +65,7 @@ public sealed partial class Vault
             release.Server.Sha256, release.Manifest.Sha256);
         WriteBuildIdentity(result, selected);
         Disk.Write(Combine(result, "ofcm-install.json"), pair);
-        return Collect(result, stage, "enhanced", selected.ServerVersion, "OFCM 预编译增强版", selected.Game,
-            selected.Commit, work, serverApi:selected.Api, host:selected.Host, pair:pair);
+        return RegisterPackage(stage, StagedPackage.CollectEnhanced(result, stage.Path, work, selected, pair), work);
     }
 
     private static void WriteBuildIdentity(string result, BuildRevision r)

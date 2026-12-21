@@ -1,3 +1,5 @@
+using static Rf4Hub.ItemBindings;
+
 namespace Rf4Hub;
 
 public sealed partial class Vault
@@ -53,15 +55,8 @@ public sealed partial class Vault
     {
         EnsureOffline(id);
         var root = WorldPath(id);
-        CheckDataRoot(Combine(root, "server"));
+        Configuration.CheckDataRoot(Combine(root, "server"));
         return CopyStopped(Combine(root, "server", "data"), dest, work, WorldBindings(root, State.World(id).Setup));
-    }
-    internal static void CheckDataRoot(string server)
-    {
-        var config = Configuration.Load(Combine(server, "config.yaml"));
-        string db = Configuration.Get(config, "sqlite", "path");
-        Require(CI.Equals(Disk.Canonical(GetFullPath(db, server)), Combine(server, "data", "rf4server.db")),
-            "存档使用自定义路径，请在 RF4 Hub 中确认并迁移到标准目录。");
     }
     private void ImportProgress(string external, string dest, Work work)
     {
@@ -71,7 +66,7 @@ public sealed partial class Vault
         EnsurePathIdle(server);
         var state = InspectServer(server, work);
         Require(!state.Enhanced, "带服务端扩展的外部存档需先确认原有依赖。");
-        CheckDataRoot(server);
+        Configuration.CheckDataRoot(server);
         Require(!Directory.Exists(Combine(server, "ofcm-mods")), "带服务端扩展的外部存档需先确认原有依赖。");
         var data = Combine(server, "data");
         Require(Disk.Files(data, SkipBackupDir).All(f => GetFileName(f) is "rf4server.db" or
@@ -84,7 +79,7 @@ public sealed partial class Vault
         var world = State.World(id);
         EnsureOffline(id);
         var server = Combine(WorldPath(id), "server");
-        CheckDataRoot(server);
+        Configuration.CheckDataRoot(server);
         return SaveStandard(world, Combine(server, "data"), work);
     }
     private SavePoint SaveStandard(World world, string data, Work work)
@@ -117,18 +112,8 @@ public sealed partial class Vault
         }
         VerifyFiles(target, entries, work, "核对还原结果");
     }
-    public static void VerifyFiles(string root, List<FileRecord> entries, Work work, string stage, Func<FileRecord, string>? resolve = null)
-    {
-        long total = entries.Sum(x => x.Bytes), n = 0;
-        foreach (var entry in entries)
-        {
-            var file = resolve?.Invoke(entry) ?? Disk.Child(root, entry.Path);
-            Require(File.Exists(file) && new FileInfo(file).Length == entry.Bytes &&
-                Disk.Transfer(file, null, entry.Path, work, stage, n, total).Sha256 == entry.Sha256,
-                "文件缺失或内容发生变化：" + entry.Path);
-            n += entry.Bytes;
-        }
-    }
+    public static void VerifyFiles(string root, List<FileRecord> entries, Work work, string stage, Func<FileRecord, string>? resolve = null) =>
+        Disk.VerifyFiles(root, entries, work, stage, resolve);
     public void CheckBackup(string backup, Work work)
     {
         var entries = Index("saves", backup);

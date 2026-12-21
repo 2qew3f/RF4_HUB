@@ -1,3 +1,5 @@
+using static Rf4Hub.ServerModLayout;
+
 namespace Rf4Hub;
 
 public record ModReview(string Stamp, string[] Disabled, string[] Missing, string[] External, string[] Changed,
@@ -6,16 +8,16 @@ public record ModReview(string Stamp, string[] Disabled, string[] Missing, strin
     public bool HasChanges => Disabled.Length + Missing.Length + External.Length + Changed.Length != 0;
 }
 
-public sealed partial class Vault
+internal static class ServerModLayout
 {
-    private const string ModRoot = "server/ofcm-mods";
-    private static readonly string[] ControlFiles = [".ofcm-disabled", ".forge-disabled"];
+    internal const string ModRoot = "server/ofcm-mods";
+    internal static IReadOnlyList<string> ControlFiles { get; } = [".ofcm-disabled", ".forge-disabled"];
 
     // The gateway owns its trust store, quarantine, and install journal. Never exchange
     // the whole root on an edit: the same directory can contain all three.
-    private static bool GatewayData(string name) => name.StartsWith(".ofcm-", StringComparison.OrdinalIgnoreCase)
+    internal static bool GatewayData(string name) => name.StartsWith(".ofcm-", StringComparison.OrdinalIgnoreCase)
         && !CI.Equals(name, ControlFiles[0]);
-    private static IEnumerable<string> ModFolders(string folder)
+    internal static IEnumerable<string> ModFolders(string folder)
     {
         Disk.NoLinks(folder);
         if (!Directory.Exists(folder)) yield break;
@@ -26,7 +28,7 @@ public sealed partial class Vault
             if (!GatewayData(name)) yield return name;
         }
     }
-    private static IEnumerable<string> ModSwaps(string world, string next)
+    internal static IEnumerable<string> ModSwaps(string world, string next)
     {
         var live = Disk.Child(world, ModRoot);
         var staged = Disk.Child(next, ModRoot);
@@ -40,8 +42,11 @@ public sealed partial class Vault
         foreach (var name in ControlFiles)
             if (File.Exists(Combine(live, name))) yield return ModRoot + "/" + name;
     }
+}
 
-    private IEnumerable<string> DisabledIds(string folder)
+internal sealed class ServerModInspection(PackageFiles packages)
+{
+    private static IEnumerable<string> DisabledIds(string folder)
     {
         foreach (var name in ControlFiles)
         {
@@ -58,12 +63,11 @@ public sealed partial class Vault
     }
 
     private Dictionary<string,Slot> ServerSlots(World w) => w.Setup.Mods.Where(s => s.Enabled &&
-        State.Package(s.PackageId).Mod!.Server).ToDictionary(s => State.Package(s.PackageId).Mod!.Id, CI);
+        packages.Get(s.PackageId).Mod!.Server).ToDictionary(s => packages.Get(s.PackageId).Mod!.Id, CI);
 
-    public bool HasModDrift(World world)
+    internal bool HasDrift(World world, string root)
     {
-        if (State.Package(world.Setup.ServerId).Kind != "enhanced") return false;
-        var folder = Disk.Child(WorldPath(world.Id), ModRoot);
+        var folder = Disk.Child(root, ModRoot);
         try
         {
             return DisabledIds(folder).Any() || !ServerSlots(world).Keys.ToHashSet(CI).SetEquals(ModFolders(folder));
@@ -71,16 +75,9 @@ public sealed partial class Vault
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or HubError) { return true; }
     }
 
-    public ModReview ReviewMods(string id, Work work)
+    internal ModReview Inspect(World w, string worldRoot, Work work)
     {
-        var w = State.World(id);
-        EnsureOffline(id);
-        return InspectMods(w, work);
-    }
-
-    private ModReview InspectMods(World w, Work work)
-    {
-        var folder = Disk.Child(WorldPath(w.Id), ModRoot);
+        var folder = Disk.Child(worldRoot, ModRoot);
         var selected = ServerSlots(w);
         var dirs = ModFolders(folder).Order(CI).ToArray();
         var disabled = DisabledIds(folder).Distinct(CI).Order(CI).ToArray();
@@ -95,11 +92,11 @@ public sealed partial class Vault
                 Disk.Transfer(file, null, Disk.Rel(root,file), work, "核对后台 MOD")).ToList();
             inventory.Add(new(name,0,Disk.Digest(entries)));
             if (!selected.TryGetValue(name,out var slot)) continue;
-            var p = State.Package(slot.PackageId);
+            var p = packages.Get(slot.PackageId);
             try
             {
-                ValidateManifest(p, slot, root);
-                var originals = ModEntries(p);
+                var verified = packages.ValidateManifest(p, slot, root);
+                var originals = packages.ModEntries(p, verified);
                 if (Disk.Digest(entries.Where(f => f.Path != "mod.json")) !=
                     Disk.Digest(originals.Where(f => f.Path != "mod.json"))) changed.Add(name);
             }
@@ -112,7 +109,7 @@ public sealed partial class Vault
             more = false;
             foreach (var slot in w.Setup.Mods.Where(s => s.Enabled))
             {
-                var mod = State.Package(slot.PackageId).Mod!;
+                var mod = packages.Get(slot.PackageId).Mod!;
                 if (!mod.Dependencies.Any(affected.Contains) || !affected.Add(mod.Id)) continue;
                 cascade.Add(mod.Id);
                 more = true;
@@ -120,6 +117,20 @@ public sealed partial class Vault
         }
         inventory.Add(new("controls", 0, JsonSerializer.Serialize(new { disabled, w.Setup }, Disk.Json)));
         return new(Disk.Digest(inventory), disabled, missing, extra, [..changed], [..cascade]);
+    }
+}
+
+public sealed partial class Vault
+{
+    public bool HasModDrift(World world) =>
+        State.Package(world.Setup.ServerId).Kind == "enhanced" &&
+        new ServerModInspection(PackagesForInspection()).HasDrift(world, WorldPath(world.Id));
+
+    public ModReview ReviewMods(string id, Work work)
+    {
+        var w = State.World(id);
+        EnsureOffline(id);
+        return new ServerModInspection(PackagesForInspection()).Inspect(w, WorldPath(id), work);
     }
 
     public object ReconcileMods(string id, string stamp, string action, string key, Work work)

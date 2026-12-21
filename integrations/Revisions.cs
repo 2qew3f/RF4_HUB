@@ -61,7 +61,7 @@ public sealed partial class Vault
         var match = Regex.Match(api, """const\s+string\s+CurrentVersion\s*=\s*"([0-9.]+)" """.TrimEnd());
         return InspectLock(commit,date,title,data,match.Groups[1].Value, compatibility, host);
     }
-    private static BuildRevision InspectLock(string commit, string date, string title, JsonElement data, string api,
+    internal static BuildRevision InspectLock(string commit, string date, string title, JsonElement data, string api,
         JsonElement? compatibility = null, HostContract? host = null)
     {
         string Field(string name) => data.GetProperty(name).GetString() ?? "";
@@ -89,36 +89,19 @@ public sealed partial class Vault
         Require(File.Exists(path) && Contracts.Host(Disk.Read<JsonElement>(path, 65536), r.Simulator) == r.Host,
             "源码与预览版本不符，请重新检查。");
     }
-    // Older Hub builds cached a moving simulator/API against immutable source and release commits.
-    // Correct only known source fields, preserving discovery dates, digests and withdrawn releases.
-    private static BuildRevision RepairBaseline(BuildRevision r)
-    {
-        if (r.Compatibility != null) return r;
-        if (r.Commit == FrameworkPin && r.Release == null)
-            return Fallback with { Date = r.Date, Title = r.Title };
-        return r.Commit == PreviewBaseline.Commit
-            ? r with { Simulator = PreviewBaseline.Simulator, Api = PreviewBaseline.Api } : r;
-    }
-    public IEnumerable<BuildRevision> Builds() => (State.OfcmChecked == null ? new[] { PreviewBaseline } : Array.Empty<BuildRevision>())
-        .Concat(State.Revisions.Where(Supported).Select(RepairBaseline)).Append(Fallback)
-        .OrderByDescending(r => BundleRevision != null && r.Release?.Tag == BundleRevision.Release!.Tag)
-        .ThenBy(r => r.Release switch { {Archived:true} => 3, {Preview:false} => 0, {Preview:true} => 1, _ => 2 })
-        .ThenByDescending(r=>r.Release is {Preview:false} ? Version.TryParse(r.Release.Tag[1..],out var v) ? v : null : null)
-        .ThenByDescending(r=>r.Release!=null ? r.Date : "", StringComparer.Ordinal)
-        .DistinctBy(r => r.Commit);
+    private BuildCatalog BuildIndex => new(State.Packages, State.Releases, State.Revisions,
+        State.OfcmChecked == null, BundleRevision?.Release?.Tag, BundleServer?.Tag);
+
+    public IEnumerable<BuildRevision> Builds() => BuildIndex.Builds();
     // Before the first lookup the old bundled preview is useful only for existing
     // libraries. Also refresh pre-contract caches created by older Hub versions.
     internal bool NeedsCatalog => BundleRevision == null && (State.OfcmChecked == null ||
         State.Revisions.Any(r => r.Release is { Server:not null, Archived:false } && r.Host == null) ||
         (!Builds().Any(r => r.Release is { Preview:false } || r.Release is { Archived:false, Server:not null }) &&
             State.Revisions.Any(r => r.Release is { Preview:true, Archived:false })));
-    internal Package? Built(string kind, BuildRevision r, string? tag = null) => State.Packages.Find(p => p.Kind == kind &&
-        p.GameVersion == r.Game && p.Source == r.Commit && p.Version == (kind == "framework" ? r.Api : r.ServerVersion) &&
-        (r.Release?.Server == null || (kind == "framework" ? p.ClientArchive == r.Release.Client.Sha256 :
-            MatchesPair(p, r) && (tag == null || p.Pair?.ResourceTag == tag))));
-    private BuildRevision Revision(string sha, string? tag = null) =>
-        Builds().FirstOrDefault(r => (sha == "" || r.Commit == sha) && (sha!="" || r.Release is not {Archived:true}) && (tag == null || ResourceTags(r).Contains(tag)))
-            ?? throw new HubError("找不到匹配的增强版本，请重新选择。");
+    internal Package? Built(string kind, BuildRevision r, string? tag = null) => BuildIndex.Built(kind, r, tag);
+    private BuildRevision Revision(string sha) => BuildIndex.Revision(sha);
+
     // Read only metadata, before preview. A commit from a theme never becomes a URL or git argument.
     private static readonly HttpClient Discovery = new(new HttpClientHandler { AllowAutoRedirect=true, MaxAutomaticRedirections=5, UseCookies=false })
         { MaxResponseContentBufferSize = 1 << 20 };
@@ -267,8 +250,8 @@ public sealed partial class Vault
     {
         var r = Revision(sha);
         if (Built("enhanced",r) is {} cached) return cached;
-        var tag = ResourceTag(r, null);
-        var stock = FindStock(r, tag) ?? await InstallServer(CheckServer(State.Releases.Single(x => x.Tag == tag), work), work);
+        var tag = BuildIndex.ResourceTag(r, null);
+        var stock = BuildIndex.FindStock(r, tag) ?? await InstallServer(CheckServer(State.Releases.Single(x => x.Tag == tag), work), work);
         return await BuildEnhanced(stock.Id, null, work, r);
     }
 }

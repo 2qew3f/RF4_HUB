@@ -64,9 +64,13 @@ internal sealed partial class Offline
         v.ReleaseItem(first.Id);
         var setup = Prepare(v) with { KeepPureServer=true, Mods=[new(Vault.ModIntent+id)] };
         var count = feed.Lookups;
+        var packages = v.State.Packages.Count;
         var plan = v.PreviewInstall(setup,null,null,new()).GetAwaiter().GetResult();
         Expect(plan.MissingMod==null && plan.Steps!.Any(s=>s.Asset?.Sha256==hash) && feed.Lookups==count,
             "verified MOD receipt recovers the manifest without querying the author");
+        Expect(plan.Steps!.Single(s => s.Asset?.Sha256 == hash).Digest == first.Digest &&
+            v.State.Packages.Count == packages && !Directory.EnumerateFileSystemEntries(Combine(v.Root, "staging")).Any(),
+            "MOD preview reproduces the installed digest without registering or retaining staged files");
         File.WriteAllBytes(cached, new byte[zip.Length]);
         plan = v.PreviewInstall(setup,null,null,new()).GetAwaiter().GetResult();
         Expect(plan.MissingMod==id && feed.Lookups==count && feed.Count==2, "tampered MOD cache requires explicit acquisition");

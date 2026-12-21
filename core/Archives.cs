@@ -78,94 +78,34 @@ internal static class Archives
 
 public sealed partial class Vault
 {
-    private Package Collect(string source, Stage stage, string kind, string version, string label, string gameVersion,
-        string origin, Work work, ModInfo? mod = null, Func<string, bool>? skip = null, string? serverApi = null,
-        HostContract? host = null, ServerPair? pair = null)
+    private Package RegisterPackage(Stage stage, StagedPackage staged, Work work)
     {
-        string path = Combine(stage.Path, "record");
-        var records = Disk.CopyTree(source, Combine(path, "files"), work, "核对并收录组件", skip);
-        Require(records.Count > 0, "组件内容为空。");
-        return FinishPackage(path, records, kind, version, label, gameVersion, origin, work, mod, serverApi, host:host, pair:pair);
-    }
-    private Package FinishPackage(string path, List<FileRecord> files, string kind, string version,
-        string label, string gameVersion, string origin, Work work, ModInfo? mod = null, string? serverApi = null, string[]? clientFeatures = null,
-        HostContract? host = null, ServerPair? pair = null, string? clientArchive = null)
-    {
-        var digest = Disk.Digest(files);
-        if (State.Packages.Find(x => x.Kind == kind && x.Digest == digest &&
-            (kind is not ("framework" or "enhanced") || x.Source == origin && x.ClientArchive == clientArchive)) is { } old)
-            return old;
-        var pkg = new Package(NewId(), kind, version, label, digest, files.Sum(x => x.Bytes), Now(), gameVersion, mod, origin, serverApi, clientFeatures, host, pair, clientArchive);
-        Disk.Write(Combine(path, "index.json"), files);
+        if (staged.FindExisting(State.Packages) is {} existing) return existing;
+        var pkg = staged.Describe(NewId(), Now());
+        var path = StagedPackage.RecordPath(stage.Path);
+        Disk.Write(Combine(path, "index.json"), staged.Files);
         work.Token.ThrowIfCancellationRequested();
         Directory.Move(path, Location("packages", pkg.Id));
         State.Packages.Add(pkg);
-        Commit("添加组件", label + " " + version);
+        Commit("添加组件", pkg.Label + " " + pkg.Version);
         return pkg;
     }
-    internal void DeployPackage(Package pkg, string target, Work work)
-    {
-        var files = Index("packages", pkg.Id);
-        Require(Disk.Digest(files) == pkg.Digest, "组件清单已发生变化：" + pkg.Label);
-        long n = 0;
-        foreach (var entry in files)
-        {
-            if (pkg.Kind is "server" or "enhanced" && Archives.ServerLogin(entry.Path))
-                continue;
-            var record = Disk.Transfer(Disk.Child(PackagePath(pkg.Id), entry.Path), Disk.Child(target, entry.Path),
-                entry.Path, work, "部署 " + pkg.Label, n, pkg.Bytes);
-            Require(record.Sha256 == entry.Sha256, "资料库组件已变更：" + entry.Path);
-            n += record.Bytes;
-        }
-    }
+
+    private PackageFiles PackagesForInspection() =>
+        new(id => State.Package(id), id => Index("packages", id), PackagePath);
+
+    private DeploymentPackages PackagesForDeployment() =>
+        new(id => State.Package(id), id => Index("packages", id), PackagePath);
+
     public Package ImportServer(string zip, Work work, ServerRelease? expected = null, string? expectedHash = null)
     {
         zip = Disk.Input(zip);
         Require(File.Exists(zip) && new FileInfo(zip).Length <= 512L << 20, "请选择社区 Windows 服务端 ZIP。");
         using var locked = File.OpenRead(zip);
-        var sha = Disk.Transfer(zip, null, "服务端完整包", work).Sha256;
-        Require(expectedHash == null || expectedHash == sha, "服务版本已变化，请重新检查。");
-        if (ResourcePin is {} pin && pin.Bytes == locked.Length && pin.Sha256 == sha &&
-            State.Releases.Find(pin.Matches) is {} approved)
-        {
-            Require(expected == null || expected == approved, "服务版本已变化，请重新检查。");
-            return ImportResources(zip, approved, work);
-        }
-        var rel = State.Releases.Find(x => x.Sha256 == sha && x.Bytes == locked.Length ||
-            x.Standalone is {} full && full.Sha256 == sha && full.Bytes == locked.Length);
-        Require(rel != null, "完整包与已收录版本不匹配。请先检查社区发布版本，再重新选择原始 ZIP。");
-        Require(expected == null || expected == rel, "服务版本已变化，请重新检查。");
-        if (rel.CoreCommit != null && rel.Sha256 == sha)
-            return ImportResources(zip, rel, work, core:true);
+        var import = ServerImport.Inspect(locked, () => State.Releases, ResourcePin, expected, expectedHash, work);
+        if (import.FindInitialized(State.Packages) is {} existing) return existing;
         using var stage = new Stage(this);
-        var extract = Combine(stage.Path, "extract");
-        Archives.Unpack(zip, extract, work, serverPackage: true);
-        var source = Archives.FindRoot(extract, "bin/launcher.exe");
-        foreach (var name in new[]{"bin/seed.exe","bin/launcher.exe","bin/join.json","bin/admin.exe","bin/gateway.exe","bin/gameserver.exe",
-            "server_data/static.sqlite3","config.yaml"})
-            Require(File.Exists(Disk.Child(source, name)), "服务端缺少 " + name);
-        var identity = Combine(source,"rf4ss-build.json");
-        HostContract? host = null;
-        var sidecar = Combine(source, "rf4ss-compatibility.json");
-        Require((rel.CoreCommit == null && rel.Host == null && !File.Exists(sidecar)) || File.Exists(identity), "服务构建信息与已验证的发布记录不一致。");
-        if (File.Exists(identity))
-        {
-            var info = Disk.Read<JsonElement>(identity, 16384);
-            Require(info.GetProperty("schema").GetInt32() == 1 && info.GetProperty("component").GetString() == "rf4ss" &&
-                info.GetProperty("game").GetString() == rel.GameVersion && info.GetProperty("version").GetString() == rel.Tag &&
-                info.GetProperty("channel").GetString() == (rel.Tag.StartsWith("preview-",StringComparison.Ordinal) ? "preview" : "stable") &&
-                info.GetProperty("commit").GetString() is {Length: >=7 and <=40} commit && commit.All(char.IsAsciiHexDigit) &&
-                (rel.CoreCommit == null || commit == rel.CoreCommit),
-                "服务构建信息与已验证的发布记录不一致。");
-            host = VerifyHost(info, rel, source, work);
-            if (File.Exists(sidecar))
-            {
-                var other = Contracts.ReleaseHost(Disk.Read<JsonElement>(sidecar, 65536), rel);
-                Require(host == other, Contracts.Error);
-            }
-            else Require(rel.Manifest == null && host == null, Contracts.Error);
-        }
-        return Collect(source, stage, "server", rel.Tag, "社区原版", rel.GameVersion, "OpenFisherCommunity", work,
-            skip: f => CI.Equals(GetFileName(f), "data") || CI.Equals(GetFileName(f), "logs"), host:host);
+        var staged = import.Prepare(stage.Path, work, new OfflineResources(CompatibilityBin, InitializeIdentity));
+        return RegisterPackage(stage, staged, work);
     }
 }

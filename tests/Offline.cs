@@ -562,6 +562,22 @@ internal sealed partial class Offline
         Directory.CreateDirectory(temp);
         try
         {
+            CheckPlanner();
+            CheckPlanningBoundary();
+            CheckInstallBoundary();
+            CheckBuildSelection();
+            CheckReleaseAssets();
+            CheckInstallRunner();
+            CheckServerSourceBuild();
+            CheckPackageImports();
+            CheckWorldDeployment();
+            CheckDeploymentAssets();
+            CheckStagedWorld();
+            CheckDeploymentRecovery();
+            CheckIntegrityBoundary();
+            CheckRepairBoundary();
+            CheckIntegrityComponents();
+            CheckRepairRecovery();
             CheckMoveExtras();
             CheckHomeSelection();
             CheckLocalResources();
@@ -665,6 +681,7 @@ internal sealed partial class Offline
             ArchiveChecks();
             ReuseChecks();
             LinkChecks();
+            CheckAssetLifecycle();
             ContentLifecycle();
             ModAssembly();
             CheckModDownloads();
@@ -960,10 +977,10 @@ internal sealed partial class Offline
         Expect(offer.Bytes == data.Length && offer.Reason == "" &&
             !Directory.EnumerateFileSystemEntries(Combine(v.Root,"staging")).Any(),
             "link preflight cleans up the temporary alias");
-        var denied = Vault.LinkFailure(rel,5);
+        var denied = ExternalLinks.LinkFailure(rel,5);
         Expect(denied.Contains(rel) && denied.Contains("Windows 5") && denied.Contains("权限") && !denied.Contains("NTFS"),
             "link denial identifies the resource and distinguishes permissions from volume mismatch");
-        Expect(Vault.LinkFailure(rel,32).Contains("占用") && Vault.LinkFailure(rel,17).Contains("NTFS"),
+        Expect(ExternalLinks.LinkFailure(rel,32).Contains("占用") && ExternalLinks.LinkFailure(rel,17).Contains("NTFS"),
             "link diagnostics distinguish sharing violations from different volumes");
         Expect(SharedAssets.LinkExternal(original, original) != 0 && File.Exists(original),
             "failed link preserves the existing destination and reports an error code");

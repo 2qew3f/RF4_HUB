@@ -12,10 +12,10 @@ internal sealed partial class Offline
         var tag = "v9.8.7";
         var commit = new string('a',40);
         const string game = "4.0.25034";
-        foreach (var name in Vault.CoreFiles) Put(source, name, "fixture");
+        foreach (var name in ServerManifest.CoreFiles) Put(source, name, "fixture");
         Disk.Write(Combine(source, "rf4ss-build.json"), new { schema=1, component="rf4ss", channel="stable", game, version=tag, commit });
         Disk.Write(Combine(source, "version.json"), new { schema=1, stable=new { version=tag } });
-        var files = Vault.CoreFiles.ToDictionary(x => x, x => Disk.Sha(Combine(source,x)));
+        var files = ServerManifest.CoreFiles.ToDictionary(x => x, x => Disk.Sha(Combine(source,x)));
         Disk.Write(Combine(source, "rf4ss-core.json"), new { schema=1, platform="windows-amd64", layout="hub-core-v1",
             requires=new[]{"local-identity","hub-supervisor"}, files });
         var zip = Combine(temp, $"RF4SS-Core-{tag}-game-{game}-{commit}.zip");
@@ -45,13 +45,13 @@ internal sealed partial class Offline
         List(a,b);
         Fails(() => List(a,a), "ambiguous core release rejected");
         Fails(() => List(b), "known core cannot silently downgrade to legacy");
-        Vault.VerifyCore(source, rel, new());
-        Fails(() => Vault.VerifyCore(source, rel with { CoreCommit=new string('b',40) }, new()), "mismatched core identity");
+        ServerManifest.VerifyCore(source, rel, new());
+        Fails(() => ServerManifest.VerifyCore(source, rel with { CoreCommit=new string('b',40) }, new()), "mismatched core identity");
         Put(source,"certs/server.key","foreign");
-        Fails(() => Vault.VerifyCore(source, rel, new()), "deployment secret in core rejected");
+        Fails(() => ServerManifest.VerifyCore(source, rel, new()), "deployment secret in core rejected");
         File.Delete(Combine(source,"certs","server.key"));
         File.AppendAllText(Combine(source,"bin","admin.exe"), "changed");
-        Fails(() => Vault.VerifyCore(source, rel, new()), "modified core executable rejected");
+        Fails(() => ServerManifest.VerifyCore(source, rel, new()), "modified core executable rejected");
         var fallback = v.CheckServer(rel, new());
         Expect(fallback is { Local:true, Kind:"bundled" } && fallback.ResourceHash == Disk.Sha(legacy),
             "legacy archive remains usable offline");

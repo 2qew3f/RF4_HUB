@@ -1,23 +1,22 @@
 using Microsoft.Win32.SafeHandles;
+using static Rf4Hub.SharedAssets;
+
 namespace Rf4Hub;
 
-// Linked bases keep the user's original files outside the managed pool.
-// Only the active client receives aliases. Never change ACLs or attributes on them.
-public sealed partial class Vault
+// Handles outlive an individual checkout and a library reload. Disposing this
+// session only releases the locks. The recorded borrower owns any remaining aliases.
+internal sealed class ExternalLinks(AssetFiles files) : IDisposable
 {
     private readonly List<SafeFileHandle> linkedLocks = [];
-    public bool HoldingLinks => linkedLocks.Count != 0;
+    internal bool HoldingLinks => linkedLocks.Count != 0;
+    public void Dispose() => ReleaseLocks();
+
     private void ReleaseLocks()
     {
         foreach (var handle in linkedLocks) handle.Dispose();
         linkedLocks.Clear();
     }
-    private bool SameNtfs(string directory)
-    {
-        var drive = GetPathRoot(Root)!;
-        return OperatingSystem.IsWindows() && CI.Equals(GetPathRoot(directory), drive)
-            && new DriveInfo(drive).DriveFormat == "NTFS";
-    }
+
     internal static string LinkFailure(string rel, int code)
     {
         string reason = code switch
@@ -31,21 +30,16 @@ public sealed partial class Vault
         };
         return $"{reason}{rel} (Windows {code})";
     }
-    internal (long Bytes, string Reason) LinkOffer(string root, List<SteamDepot.Entry> entries, Work work)
+
+    internal (long Bytes, string Reason) Probe(string stage, string root, IReadOnlyList<SteamDepot.Entry> entries, Work work)
     {
-        if (State.Schema < 2) return (0, "请先在存储空间中整理旧版资源。");
-        if (!SameNtfs(root)) return (0, "游戏和资料库需在同一个 NTFS 卷上。可在设置中更改资料库位置。");
-        if (entries.Count == 0) return (0, "此版本没有符合条件的大型资源。");
-        // A readable file on the same volume can still reject CreateHardLink.
-        // Probe in staging only, never in the game or an existing environment.
-        using var stage = new Stage(this);
         long total = 0;
         foreach (var e in entries.Where(e => e.Sha1.Length > 0 && SharedAssets.Eligible(e.Rel, e.Size)))
         {
             work.Token.ThrowIfCancellationRequested();
             var path = Disk.Child(root, e.Rel);
             Disk.NoLinks(path);
-            var probe = Combine(stage.Path, NewId());
+            var probe = Combine(stage, NewId());
             try
             {
                 var info = new FileInfo(path);
@@ -66,31 +60,10 @@ public sealed partial class Vault
         }
         return (total, total == 0 ? "此版本没有符合条件的大型资源。" : "");
     }
-    private string LinkedPath(ClientBase b, FileRecord f)
-    {
-        Require(b.Linked && State.Schema == 3 && b.Channel == Standalone.Channel && b.Proof == "package" &&
-            f.Shared && SharedAssets.Eligible(f.Path, f.Bytes), "外部资源记录无效。");
-        Require(IsPathFullyQualified(b.Source) && SameNtfs(b.Source) && !Disk.Inside(Root,b.Source) &&
-            !Disk.Inside(b.Source,Root) && !CI.Equals(b.Source,Root), "请在游戏文件详情中重新选择同一 NTFS 盘上的游戏目录。");
-        var path = Disk.Child(b.Source, f.Path);
-        Disk.NoLinks(path);
-        return path;
-    }
-    private void CheckAsset(ClientBase b, FileRecord f, string path)
-    {
-        if (!b.Linked)
-        {
-            RequireAsset(path, f);
-            return;
-        }
-        var info = new FileInfo(path);
-        Require(CI.Equals(LinkedPath(b,f),path) && info.Exists && info.Length == f.Bytes &&
-            (info.LastWriteTimeUtc.Ticks == f.VerifiedWrite || Disk.Sha(path) == f.Sha256),
-            "原游戏资源缺失或已更新：" + f.Path + "。请在「游戏文件 → 详情」重新定位同一版本。");
-    }
+
     internal FileRecord ReferenceAsset(string source, SteamDepot.Entry entry, Work work, long offset, long total)
     {
-        Require(entry.Sha1.Length != 0 && SameNtfs(source) && SharedAssets.Eligible(entry.Rel, entry.Size),
+        Require(entry.Sha1.Length != 0 && files.SameNtfs(source) && SharedAssets.Eligible(entry.Rel, entry.Size),
             "仅支持同盘游戏的大型游戏资源。");
         Disk.NoLinks(source);
         using var hold = File.OpenHandle(source, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -99,36 +72,37 @@ public sealed partial class Vault
         var verified = Disk.Transfer(source, null, entry.Rel, work, "核验原目录资源", offset, total, entry.Sha1);
         return verified with { Shared = true, VerifiedWrite = File.GetLastWriteTimeUtc(source).Ticks };
     }
-    private void AttachLinks(World w, ClientBase b, Work work)
+
+    internal void Attach(string worldId, ClientBase b, int schema, Work work)
     {
-        var files = Index("bases", b.Id).Where(x => x.Shared).ToList();
-        Require(files.Sum(f => f.Bytes) == b.SharedBytes && files.Count > 0, "外部资源清单不完整。");
+        var entries = files.Shared(b.Id).ToList();
+        Require(entries.Sum(f => f.Bytes) == b.SharedBytes && entries.Count > 0, "外部资源清单不完整。");
         var paths = new List<(string Source, string Target, string Relative)>();
         var locks = new List<SafeFileHandle>();
         try
         {
-            foreach (var f in files)
+            foreach (var f in entries)
             {
                 work.Token.ThrowIfCancellationRequested();
-                var source = LinkedPath(b, f);
-                var target = InClient(w.Id,f);
+                var source = files.Linked(schema, b, f);
+                var target = files.Client(worldId, f);
                 Disk.NoLinks(target);
                 Require(File.Exists(source), "原游戏资源已移动或删除，请重新定位游戏目录：" + f.Path);
                 var handle = File.OpenHandle(source, FileMode.Open, FileAccess.Read, FileShare.Read);
                 locks.Add(handle);
-                CheckAsset(b, f, source);
+                files.Check(schema, b, f, source);
                 var present = File.Exists(target);
                 Require(GetFileInformationByHandle(handle, out var info) && info.Links == (present ? 2u : 1u)
-                    && (!present || SameFile(source,target)), "资源已有其他链接或同名文件，已停止启动：" + f.Path);
-                if (!present) paths.Add((source,target,f.Path));
+                    && (!present || SameFile(source, target)), "资源已有其他链接或同名文件，已停止启动：" + f.Path);
+                if (!present) paths.Add((source, target, f.Path));
             }
-            foreach (var (source,target,rel) in paths)
+            foreach (var (source, target, rel) in paths)
             {
                 work.Token.ThrowIfCancellationRequested();
                 Directory.CreateDirectory(GetDirectoryName(target)!);
-                int code = SharedAssets.LinkExternal(source,target);
+                int code = SharedAssets.LinkExternal(source, target);
                 if (code != 0) throw new HubError(LinkFailure(rel, code));
-                Require(SameFile(source,target), "链接后的文件与原资源不一致，已停止启动。文件：" + rel);
+                Require(SameFile(source, target), "链接后的文件与原资源不一致，已停止启动。文件：" + rel);
             }
             ReleaseLocks();
             linkedLocks.AddRange(locks);
@@ -136,27 +110,49 @@ public sealed partial class Vault
         }
         finally { foreach (var h in locks) h.Dispose(); }
     }
-    private void DetachLinks(World w, ClientBase b)
+
+    internal void Detach(string worldId, ClientBase b, int schema)
     {
         ReleaseLocks();
-        foreach (var f in Index("bases", b.Id).Where(f=>f.Shared))
+        foreach (var f in files.Shared(b.Id))
         {
-            var actual = InClient(w.Id,f);
+            var actual = files.Client(worldId, f);
             Disk.NoLinks(actual);
             if (!File.Exists(actual)) continue;
-            var source = LinkedPath(b,f);
-            if (File.Exists(source) && SameFile(source,actual))
+            var source = files.Linked(schema, b, f);
+            if (File.Exists(source) && SameFile(source, actual))
                 File.Delete(actual);
             else
             {
                 // After an interrupted session an updater may have replaced the
                 // original. Preserve the last copy rather than deleting by name.
-                var keep = Disk.Child(Combine(Root,"recovery", NewId()), f.Path);
+                var keep = Disk.Child(Combine(files.Root, "recovery", NewId()), f.Path);
                 Disk.NoLinks(keep);
                 Directory.CreateDirectory(GetDirectoryName(keep)!);
-                File.Move(actual,keep);
+                File.Move(actual, keep);
             }
         }
+    }
+}
+
+public sealed partial class Vault
+{
+    public bool HoldingLinks => externalLinks.HoldingLinks;
+
+    private void CheckAsset(ClientBase b, FileRecord f, string path) => assetFiles.Check(State.Schema, b, f, path);
+
+    internal FileRecord ReferenceAsset(string source, SteamDepot.Entry entry, Work work, long offset, long total) =>
+        externalLinks.ReferenceAsset(source, entry, work, offset, total);
+
+    internal (long Bytes, string Reason) LinkOffer(string root, List<SteamDepot.Entry> entries, Work work)
+    {
+        if (State.Schema < 2) return (0, "请先在存储空间中整理旧版资源。");
+        if (!assetFiles.SameNtfs(root)) return (0, "游戏和资料库需在同一个 NTFS 卷上。可在设置中更改资料库位置。");
+        if (entries.Count == 0) return (0, "此版本没有符合条件的大型资源。");
+        // A readable file on the same volume can still reject CreateHardLink.
+        // Probe in staging only, never in the game or an existing environment.
+        using var stage = new Stage(this);
+        return externalLinks.Probe(stage.Path, root, entries, work);
     }
 
     public ClientBase Relink(string id, string path, Work work)

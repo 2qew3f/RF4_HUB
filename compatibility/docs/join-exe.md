@@ -1,32 +1,27 @@
 # 一键加入 EXE
 
-`cmd/join` 是 RF4 Hub 调用的 Windows 登录组件。它不包含服务端实现。
+`cmd/join` 是 RF4 Hub 调用的 Windows 登录组件。玩家在 Hub 中登录。直接运行 `join.exe` 时无参数即退出，诊断工具文件名仍可触发诊断。独立控制面板和本地服务进程由 `cmd/launcher` 管理。
 
 ## 连接流程
 
-1. 从内置、本地或 HTTPS 引导配置取得签名公钥与配置地址。
-2. 拉取 `/.well-known/rf4-join.json`，验证 Ed25519 签名、证书哈希和有效期。
-3. 按服务器地址规划连接：本机直连，或启动 127.0.0.1:443 TLS 反代。
-4. 用户填写账号密码，调用网关 `/api/join-login`。
-5. 缓存会话 token、logintoken 与登录证书，并写入游戏 `Session.dat`。
+1. Hub 用 `--hub-session` 启动工作进程，通过标准输入发送一行 JSON。标准输出只返回 `RF4HUB/1` 状态，不传递凭据或网关错误原文。
+2. 核对目标、存档和公钥来源，拉取 `/.well-known/rf4-join.json`，验证 Ed25519 签名、证书哈希和有效期。启动必须取得本次远程签名的证书。
+3. 使用密码或邀请票据调用网关 `/api/join-login`，或核对缓存会话的服务器、账号、证书和有效期。
+4. 通过网关 `/api/join-session` 校验会话，保存配置并按服务器地址规划直连或本机 443 代理。
+5. 准备证书和 hosts 映射。
 6. 在启动游戏前校验并部署可选资源和客户端补丁。登录器不会向游戏进程注入 DLL。旧清单中标记 `inject: true` 的项会跳过并记入日志，其他项照常处理。
-7. 启动游戏后 `join.exe` 窗口保持打开，本地受管服务端与 443 登录代理持续运行，直到玩家手动关闭 `join.exe` 才统一清理。
-
-游戏运行期间主按钮显示「游戏运行中」并禁止重复启动；游戏退出后自动恢复。若在启动流程尚未完成时手动关闭窗口，尚未启动的游戏会被取消，迟到的服务端启动请求也会被拒绝，随后统一清理代理和受管服务端。
+7. 按需启动代理，再次校验会话，写入游戏 `Session.dat` 并启动游戏。启动前 Hub 可取消请求。返回 `started` 后，工作进程等待游戏退出，再关闭代理并还原连接。
 
 ## 安全边界
 
-- 只接受签名配置中的服务器目标。
-- Hub 的邀请框只接受局域网地址。手动填写地址时，请自行核对目标和可信配置。
+- 单机请求绑定当前存档和本机网关。联机请求必须匹配命令行锁定的局域网地址和公钥。
 - 安装证书前校验接口返回的证书与签名配置一致。
 - 本机 443 反代只在目标不是本机 443 时启动。
 - 诊断模式只读，不修改 hosts、证书、Session 或客户端文件。
 
 ## 界面语言与游戏区域
 
-join 窗口支持简体中文、English、Français、Русский。启动时默认按 Windows 系统显示语言自动选择（未匹配到支持的语言时默认简体中文），仅在界面中手动切换语言时写入 `join.json` 的 `language` 字段。
-
-启动时的语言优先级：
+命令行提示和诊断报告按以下顺序选择语言。
 
 1. `--lang <zh|en|fr|ru>`
 2. `RF4_JOIN_LANG`（兼容 `RF4_LANG`）
@@ -34,12 +29,12 @@ join 窗口支持简体中文、English、Français、Русский。启动时
 4. Windows 显示语言
 5. 简体中文
 
-支持账号语言偏好的网关会在启动游戏前恢复当前玩家的游戏地区。第一次升级后，在语言菜单里选一次，再启动游戏。再次切换也按此操作。手动指定的 `--region` / `RF4_JOIN_REGION` 优先，其次是本次菜单选择、显式语言参数和语言环境变量。这些明确选择会随启动同步给当前账号。Windows 自动识别、上次保存的窗口语言和后台登录检查都不会覆盖账号偏好。游戏实际可选语言取决于客户端。
+Hub 会话在最终校验时向网关提交显式的 `--region`，并使用网关返回的有效游戏地区。该结果不会写入其他账号共用的本地地区配置。
 
 使用旧网关或账号尚无偏好时，启动 `rf4_x64.exe` 的本地 `-region` 参数优先级如下：
 
 1. `--region` / `RF4_JOIN_REGION`
-2. 玩家选择的界面语言（`--lang`、`RF4_JOIN_LANG`/`RF4_LANG`、`join.json` 的 `language` 或界面语言菜单切换）：`zh→CN`、`en→EN`、`fr→FR`、`ru→RU`
+2. 显式语言（`--lang`、`RF4_JOIN_LANG`/`RF4_LANG`、`join.json` 的 `language`）对应的 `zh→CN`、`en→EN`、`fr→FR`、`ru→RU`
 3. 远程签名配置、`join.json` 的 `region` 或打包默认值
 4. 电脑 Windows 语言自动匹配（`CN`/`EN`/`RU`/`FR`/`DE`/`PL`/`KR`/`ES`/`PT`/`IT`，未匹配时默认 `CN`），且不会把自动识别结果固化进 `join.json`
 
@@ -47,6 +42,7 @@ join 窗口支持简体中文、English、Français、Русский。启动时
 
 | 职责 | 文件 |
 | --- | --- |
+| Hub 会话与启动校验 | `cmd/join/hub_session.go`、`launch.go`、`main.go` |
 | 四语言目录与回退 | `internal/joini18n` |
 | 系统语言检测与持久化入口 | `cmd/join/i18n.go` |
 | 配置签名与证书校验 | `internal/joinconfig` |
@@ -55,7 +51,7 @@ join 窗口支持简体中文、English、Français、Русский。启动时
 | hosts 与连接规划 | `cmd/join/preflight.go` |
 | 本机 443 TLS 反代 | `cmd/join/proxy.go` |
 | 客户端文件、模组与池塘补丁 | `cmd/join/clientdll.go`、`clientmods.go`、`clientpond.go`（不执行 DLL 进程注入） |
-| 还原与诊断 | `cmd/join/restore.go`、`diagnose.go` |
+| 还原与诊断 | `cmd/join/restore.go`、`diagnose.go`、`server_probe.go` |
 | 打包 | `tools/package-join.ps1` 仅供维护者定制登录配置，生成的文件名为 `join.exe`；玩家请从 RF4Hub.exe 进入。 |
 
 服务端接口 `/api/join-login`、`/api/join-session` 与签名配置发布由 rf4ss 维护。

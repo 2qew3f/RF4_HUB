@@ -209,9 +209,9 @@ func runHubSession(r hubRequest, cli runtimeOverrides, canceled func() bool, sen
 	}()
 	exited := make(chan struct{})
 	result := executeGameLaunch(launchRequest{
-		Locale: launchLocale{region: cli.Region}, Base: cfg, SessionBase: cfg, ConfigPath: path,
-		ServerLocked: true, ServerText: r.Server, AccountText: r.Account, GameText: r.Game,
-		Session: session, IsClosed: canceled,
+		Locale: launchLocale{region: cli.Region}, Base: cfg, ConfigPath: path,
+		ServerText: r.Server,
+		Session:    session, IsClosed: canceled,
 		EnsureLoginProxy: func(plan connectionPlan, port int, cert string) error {
 			if !plan.UseProxy {
 				return nil
@@ -232,12 +232,6 @@ func runHubSession(r hubRequest, cli runtimeOverrides, canceled func() bool, sen
 				return "invitation"
 			}
 			return "expired"
-		case result.Field == targetGame:
-			return "game"
-		case result.Field == targetServer:
-			return "gateway"
-		case result.PopupErr != "":
-			return "earlyExit"
 		case result.FailureCode != "":
 			return result.FailureCode
 		default:

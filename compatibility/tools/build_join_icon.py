@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """从品牌源图提取六边形渔夫与鲨鱼徽标，生成：
 1) 多尺寸 icon.ico 与 Windows amd64 .syso 资源文件；
-2) cmd/join/brand_logo_mask.png（256x256 RGBA：RGB=表面因子，A=外轮廓透明蒙版，用于主题自适应着色）；
-3) 可选：更新 cmd/launcher/panel.html 内嵌自适应 CSS mask 图标与多主题预览图。
+2) 可选：更新 cmd/launcher/panel.html 内嵌自适应 CSS mask 图标。
 """
 
 import argparse
@@ -16,17 +15,6 @@ from PIL import Image, ImageDraw, ImageFilter
 
 
 SIZES = [16, 24, 32, 48, 64, 128, 256]
-
-# 六套内建主题，用于生成可视化预览图（与 cmd/join/theme.go 保持一致）。
-PREVIEW_THEMES = [
-    ("emerald", False, (12, 17, 24), (231, 236, 242), (47, 212, 138), (95, 229, 172)),
-    ("ocean", False, (8, 16, 28), (230, 240, 250), (56, 189, 248), (125, 211, 252)),
-    ("amber", False, (17, 15, 13), (245, 239, 230), (245, 158, 11), (251, 191, 36)),
-    ("violet", False, (15, 13, 26), (237, 233, 254), (167, 139, 250), (196, 181, 253)),
-    ("crimson", False, (20, 13, 16), (249, 234, 238), (251, 113, 133), (253, 164, 175)),
-    ("light", True, (232, 238, 246), (15, 23, 42), (16, 185, 129), (5, 150, 105)),
-]
-
 
 def mix_rgb(c1, c2, t: float):
     t = max(0.0, min(1.0, t))
@@ -139,13 +127,6 @@ def extract_badge_masks(src: Image.Image) -> tuple[Image.Image, Image.Image]:
     surf_sq.paste(surf.crop((max(0, left), max(0, top), min(w, left + side), min(h, top + side))), (max(0, -left), max(0, -top)))
     sil_sq.paste(sil.crop((max(0, left), max(0, top), min(w, left + side), min(h, top + side))), (max(0, -left), max(0, -top)))
     return surf_sq, sil_sq
-
-
-def build_brand_mask_rgba(surf_sq: Image.Image, sil_sq: Image.Image, size: int = 256) -> Image.Image:
-    """生成 256x256 RGBA 遮罩资源：RGB=表面因子（255=徽标亮面，0=渔夫/鲨鱼镂空），A=外轮廓透明蒙版。"""
-    surf = surf_sq.resize((size, size), Image.Resampling.LANCZOS)
-    sil = sil_sq.resize((size, size), Image.Resampling.LANCZOS)
-    return Image.merge("RGBA", (surf, surf, surf, sil))
 
 
 def build_web_cutout_mask_png(surf_sq: Image.Image, size: int = 96) -> bytes:
@@ -449,30 +430,6 @@ def write_coff_rsrc_amd64(entries, syso_path: str) -> None:
         f.write(str_tab)
 
 
-def write_theme_preview(surf_sq: Image.Image, sil_sq: Image.Image, preview_path: str) -> None:
-    """生成 6 套主题下的 Logo 适配效果预览图。"""
-    cell_w, cell_h = 156, 170
-    canvas = Image.new("RGBA", (cell_w * len(PREVIEW_THEMES), cell_h), (12, 17, 24, 255))
-    draw = ImageDraw.Draw(canvas)
-    for idx, (tid, is_light, sidebar_bg, text_col, accent, accent_hi) in enumerate(PREVIEW_THEMES):
-        x0 = idx * cell_w
-        draw.rectangle([x0, 0, x0 + cell_w - 1, cell_h - 1], fill=sidebar_bg + (255,))
-        if is_light:
-            top_rgb = mix_rgb(accent, text_col, 0.22)
-            bot_rgb = mix_rgb(accent_hi, text_col, 0.38)
-            ink_rgb = (255, 255, 255)
-        else:
-            top_rgb = mix_rgb(text_col, accent_hi, 0.35)
-            bot_rgb = mix_rgb(accent, text_col, 0.25)
-            ink_rgb = mix_rgb(sidebar_bg, (0, 0, 0), 0.25)
-        big = render_badge_rgba(surf_sq, sil_sq, 96, top_rgb, bot_rgb, ink_rgb)
-        small = render_badge_rgba(surf_sq, sil_sq, 38, top_rgb, bot_rgb, ink_rgb)
-        canvas.alpha_composite(big, (x0 + (cell_w - 96) // 2, 14))
-        canvas.alpha_composite(small, (x0 + (cell_w - 38) // 2, 120))
-    os.makedirs(os.path.dirname(os.path.abspath(preview_path)), exist_ok=True)
-    canvas.save(preview_path)
-
-
 def update_panel_html_logo(panel_path: str, web_mask_png: bytes) -> None:
     """将自适应 CSS mask-image Logo 写入 cmd/launcher/panel.html 的 .brand-mark。"""
     b64 = base64.b64encode(web_mask_png).decode("ascii")
@@ -509,10 +466,8 @@ def main() -> None:
     parser.add_argument("--src", required=True, help="源图标图像路径")
     parser.add_argument("--ico", required=True, help="输出 .ico 路径")
     parser.add_argument("--syso", required=True, help="输出 x64 .syso 路径")
-    parser.add_argument("--brand-mask", default="", help="可选：输出 256x256 主题自适应遮罩 PNG 路径")
     parser.add_argument("--panel-html", default="", help="可选：同步更新 launcher panel.html 里的自适应 Logo")
     parser.add_argument("--preview", default="", help="可选：输出桌面图标对比预览图路径")
-    parser.add_argument("--theme-preview", default="", help="可选：输出 6 套主题配色下的 Logo 预览图路径")
     args = parser.parse_args()
 
     src_img = Image.open(args.src)
@@ -520,12 +475,6 @@ def main() -> None:
     entries = build_ico_entries(surf_sq, sil_sq)
     write_ico(entries, args.ico)
     write_coff_rsrc_amd64(entries, args.syso)
-
-    if args.brand_mask:
-        mask_rgba = build_brand_mask_rgba(surf_sq, sil_sq, 256)
-        os.makedirs(os.path.dirname(os.path.abspath(args.brand_mask)), exist_ok=True)
-        mask_rgba.save(args.brand_mask, format="PNG", optimize=True)
-        print(f"generated {args.brand_mask} ({os.path.getsize(args.brand_mask)} bytes)")
 
     if args.panel_html:
         web_png = build_web_cutout_mask_png(surf_sq, 96)
@@ -540,9 +489,6 @@ def main() -> None:
         canvas.alpha_composite(p256, (10, 10))
         canvas.alpha_composite(p32, (278, 122))
         canvas.save(args.preview)
-
-    if args.theme_preview:
-        write_theme_preview(surf_sq, sil_sq, args.theme_preview)
 
     print(f"generated {args.ico} ({os.path.getsize(args.ico)} bytes) and {args.syso} ({os.path.getsize(args.syso)} bytes)")
 

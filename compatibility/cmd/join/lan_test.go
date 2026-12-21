@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +20,11 @@ import (
 
 func TestLANPortIsIndependentOfPreviousHost(t *testing.T) {
 	setPackagedConfigForTest(t, "127.0.0.1", 443, "CN")
-	prev := config{Host: "10.8.0.1", Port: 8443, Server: "10.8.0.1:8443"}
+	game := filepath.Join(t.TempDir(), "rf4_x64.exe")
+	if err := os.WriteFile(game, []byte("stub"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	prev := config{Host: "10.8.0.1", Port: 8443, Server: "10.8.0.1:8443", GamePath: game}
 	for _, tc := range []struct{ input, want string }{
 		{"\u200b２６．１．２．３\ufeff", "26.1.2.3:443"},
 		{"25.20.30.40/8", "25.20.30.40:443"},
@@ -29,20 +34,17 @@ func TestLANPortIsIndependentOfPreviousHost(t *testing.T) {
 		{"[fd7a:1234::2]:9443", "[fd7a:1234::2]:9443"},
 		{"fd00::22/64", "[fd00::22]:443"},
 	} {
-		cfg, _, err := collectConfigFrom(prev, true, false, tc.input, "player", "", false)
-		saved, changed := mergePersistableInput(prev, true, false, tc.input, "player", "")
-		if err != nil || !changed || cfg.Server != tc.want || saved.Server != tc.want || currentServerPort(tc.input) != cfg.Port || detectConnMode(tc.input) != connModeLAN {
-			t.Errorf("%q login=%q saved=%q err=%v", tc.input, cfg.Server, saved.Server, err)
+		cfg, _, err := launchConfig(prev, tc.input)
+		got := canonicalServer(cfg.Host, cfg.Port)
+		if err != nil || got != tc.want || cfg.Server != prev.Server || detectConnMode(tc.input) != connModeLAN {
+			t.Errorf("%q got=%q err=%v", tc.input, got, err)
 		}
 	}
 	packagedPort = "7443"
-	if currentServerPort("26.1.2.3") != 7443 || currentServerPort("26.1.2.3:443") != 443 || !strings.Contains(missingLANAddress(), "26.1.2.3:7443") {
-		t.Fatal("packaged port or explicit override lost")
-	}
-	d := &joinDialog{connMode: connModeLAN}
-	note, _, _ := d.noteState()
-	if !strings.Contains(note, ":7443") || strings.Contains(note, ":8443") {
-		t.Fatalf("LAN note did not use packaged default port: %q", note)
+	for raw, want := range map[string]int{"26.1.2.3": 7443, "26.1.2.3:443": 443} {
+		if cfg, _, err := launchConfig(prev, raw); err != nil || cfg.Port != want {
+			t.Errorf("%q port=%d err=%v", raw, cfg.Port, err)
+		}
 	}
 }
 
@@ -52,10 +54,8 @@ func TestLANAddressSurvivesSignedGatewayConfig(t *testing.T) {
 	server, key, _, _ := newSignedJoinServer(t, "127.0.0.1", 443, "CN")
 	resolver := runtimeResolver{exeDir: t.TempDir(), cacheDir: t.TempDir(), client: server.Client()}
 	cli := runtimeOverrides{ConfigKey: joinconfig.EncodePublicKey(key.Public().(ed25519.PublicKey)), ConfigURL: server.URL + joinconfig.EndpointPath}
-	cfg, _, err := collectConfigFrom(packagedDefaults(), true, false, "26.1.2.3:8443", "player", "", false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := packagedDefaults()
+	cfg.Server = "26.1.2.3:8443"
 	res, err := resolver.resolve(cfg, cli, false)
 	if err != nil || res.Sources.Cert != sourceRemote || res.Config.Host != "26.1.2.3" || res.Config.Port != 8443 {
 		t.Fatalf("lost virtual gateway: %s:%d, %v", res.Config.Host, res.Config.Port, err)
@@ -92,30 +92,28 @@ func TestLANGatewayRejectsWrongCertAndPlainHTTP(t *testing.T) {
 	}
 }
 
-func TestLANLoginCannotSilentlyChangeTarget(t *testing.T) {
-	cfg := config{Host: "100.80.1.2", Port: 443}
-	res := completeLoginAttempt(loginTaskResult{}, cfg, "player", "", runtimeConfig{Config: config{Host: "127.0.0.1", Port: 443}}, nil,
-		func(config, string, string) (config, launcherSession, string, error) {
-			t.Fatal("unexpected login")
-			return config{}, launcherSession{}, "", nil
-		}, nil)
-	if res.Err == "" || res.Field != targetServer {
-		t.Fatal("unexpected endpoint accepted")
+func TestLANDiagnoseInvalidTargetNeverFallsBack(t *testing.T) {
+	clearRuntimeEnv(t)
+	t.Setenv("RF4_HUB_LOCAL_ONLY", "1")
+	s := collectDiagnose(diagOptions{Args: []string{"--server", "26.2.3.4:70000"}})
+	if s.ServerAddr != "" || s.Fails == 0 || !strings.Contains(s.Report, "地址无效，跳过连通性、Hosts 和证书检查") || strings.Contains(s.Report, "生效地址:") {
+		t.Fatal(s.Report)
 	}
 }
 
-func TestLANDiagnoseInvalidTargetNeverFallsBack(t *testing.T) {
+func TestDiagnoseDistinguishesLocalAndLANMode(t *testing.T) {
 	clearRuntimeEnv(t)
-	s := collectDiagnose(diagOptions{Mode: connModeLAN, ModeExplicit: true, ServerOverride: "26.2.3.4:70000"})
-	if s.ServerAddr != "" || s.FixPlan.FixHosts || s.FixPlan.FixCert {
-		t.Fatal("invalid input selected a previous endpoint")
-	}
-	for _, c := range s.Checks {
-		if c.Key == "server" && c.Level == "fail" {
-			return
+	t.Setenv("RF4_HUB_LOCAL_ONLY", "1")
+	for _, tc := range []struct{ addr, detail string }{
+		{"192.168.250.250:8443", "局域网反代模式"},
+		{"192.168.250.250:443", "无需检测本机 443 端口"},
+		{"127.0.0.1:443", "地址是本机回环"},
+	} {
+		s := collectDiagnose(diagOptions{Args: []string{"--server", tc.addr}})
+		if s.ServerAddr != tc.addr || !strings.Contains(s.Report, tc.detail) {
+			t.Errorf("%s: %s", tc.addr, s.Report)
 		}
 	}
-	t.Fatal("invalid input wasn't surfaced")
 }
 
 func TestLANFailureHintsAndHostListeners(t *testing.T) {

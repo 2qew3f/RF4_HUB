@@ -64,10 +64,9 @@ type runtimeConfig struct {
 }
 
 type runtimeResolver struct {
-	exeDir     string
-	cacheDir   string
-	client     *http.Client
-	certReader func(string) (*x509.Certificate, error)
+	exeDir   string
+	cacheDir string
+	client   *http.Client
 }
 
 type runtimeCacheCache struct {
@@ -479,20 +478,13 @@ func (r runtimeResolver) persistSignedConfig(data, certPEM []byte, publicKey ed2
 	return nil
 }
 
-func (r runtimeResolver) readCert(path string) (*x509.Certificate, error) {
-	if r.certReader != nil {
-		return r.certReader(path)
-	}
-	return readCertificate(path)
-}
-
 func (r runtimeResolver) fallbackCert(cfg *config, sources *configSources, persist bool) {
 	// 远程/缓存证书已在内存中验证，不能再被本地静态证书覆盖。
 	if len(cfg.certPEM) > 0 {
 		return
 	}
 	// 启动器优先使用本地/旧包已有证书；不存在时再还原内置副本。
-	if _, err := r.readCert(cfg.Cert); err == nil {
+	if _, err := readCertificate(cfg.Cert); err == nil {
 		return
 	}
 	var data []byte
@@ -553,21 +545,6 @@ func decodePackagedCert() ([]byte, error) {
 }
 
 func (r runtimeResolver) resolve(local config, cli runtimeOverrides, persist bool) (runtimeConfig, error) {
-	return r.resolveWith(local, cli, persist, true, true)
-}
-
-// resolveLocal 不访问网络，但允许读取本地/内置证书，供离线解析与测试使用。
-func (r runtimeResolver) resolveLocal(local config, cli runtimeOverrides) (runtimeConfig, error) {
-	return r.resolveWith(local, cli, false, false, true)
-}
-
-// resolvePreview 只做字符串与内存校验，不访问网络、证书文件或配置缓存。
-// 窗口必须先以该结果出现，所有磁盘 I/O 随后在后台初始化任务中执行。
-func (r runtimeResolver) resolvePreview(local config, cli runtimeOverrides) (runtimeConfig, error) {
-	return r.resolveWith(local, cli, false, false, false)
-}
-
-func (r runtimeResolver) resolveWith(local config, cli runtimeOverrides, persist, allowRemote, allowCertIO bool) (runtimeConfig, error) {
 	env := runtimeOverridesFromEnv()
 	cfg := local
 	sources := configSources{Host: sourceBuiltin, Port: sourceBuiltin, Region: sourceBuiltin, Cert: sourceBuiltin}
@@ -667,7 +644,7 @@ func (r runtimeResolver) resolveWith(local config, cli runtimeOverrides, persist
 		if err == nil {
 			if _, err := validateJoinConfigURL(configURL); err != nil {
 				sources.Warning = appendWarning(sources.Warning, err.Error())
-			} else if allowRemote {
+			} else {
 				remoteApplied := false
 				data, fetchErr := r.fetch(configURL)
 				if fetchErr == nil {
@@ -710,7 +687,7 @@ func (r runtimeResolver) resolveWith(local config, cli runtimeOverrides, persist
 		}
 	}
 
-	if certOverride == "" && allowCertIO {
+	if certOverride == "" {
 		r.fallbackCert(&cfg, &sources, persist)
 	}
 	// 远程/缓存只提供默认值；最后重新应用高优先级覆盖，避免缓存覆盖命令行或环境变量。

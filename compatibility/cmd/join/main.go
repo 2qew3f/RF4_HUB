@@ -52,22 +52,12 @@ type config struct {
 
 const appTitle = "RF4 开源版启动器"
 
-// windowTitle keeps the standalone program name for direct launches while
-// making a Hub-managed login window part of the single RF4 Hub surface.
-func windowTitle() string {
-	if os.Getenv("RF4_HUB_MANAGED") == "1" {
-		return "RF4 Hub 登录"
-	}
-	return appTitle
-}
-
 var (
+	modKernel               = windows.NewLazySystemDLL("kernel32.dll")
 	modUser32               = windows.NewLazySystemDLL("user32.dll")
 	modShell32              = windows.NewLazySystemDLL("shell32.dll")
-	modComdlg32             = windows.NewLazySystemDLL("comdlg32.dll")
 	procMessage             = modUser32.NewProc("MessageBoxW")
 	procShellExe            = modShell32.NewProc("ShellExecuteW")
-	procOpenFile            = modComdlg32.NewProc("GetOpenFileNameW")
 	procMultiByteToWideChar = modKernel.NewProc("MultiByteToWideChar")
 )
 
@@ -122,11 +112,6 @@ func configPath() string {
 
 func loadConfig() (config, string) {
 	return loadConfigWithPrefs(configPath(), exeDir(), runtimeCacheDir())
-}
-
-func loadConfigAt(path, exe string) (config, string) {
-	cfg, outPath, _, _ := loadConfigAtWithMeta(path, exe)
-	return cfg, outPath
 }
 
 func loadConfigWithPrefs(path, exe, cacheDir string) (config, string) {
@@ -210,7 +195,7 @@ func saveConfigAt(path string, cfg config, exe string) error {
 	if rel, err := filepath.Rel(exe, stored.Cert); err == nil && !strings.HasPrefix(rel, "..") {
 		stored.Cert = rel
 	}
-	// 窗口不编辑区域；仅保留 join.json 中原本显式配置的本地区域，
+	// 仅保留 join.json 中原本显式配置的本地区域，
 	// 未显式配置时留空，确保后续启动继续随电脑 Windows 语言自动匹配。
 	if !cfg.regionFromLocal {
 		stored.Region = cfg.localRegion
@@ -524,7 +509,7 @@ func readFileQuick(path string, timeout time.Duration) ([]byte, bool) {
 	}
 }
 
-// quickStat 给可能位于网络盘/离线盘的路径查询加超时，避免阻塞 UI 线程。
+// quickStat 给可能位于网络盘/离线盘的路径查询加超时，避免阻塞启动或诊断。
 func quickStat(path string) (os.FileInfo, bool) {
 	ch := make(chan os.FileInfo, 1)
 	go func() {
@@ -663,62 +648,6 @@ func findGame() string {
 		}
 	}
 	return ""
-}
-
-type openFileName struct {
-	StructSize      uint32
-	Owner           uintptr
-	Instance        uintptr
-	Filter          *uint16
-	CustomFilter    *uint16
-	MaxCustomFilter uint32
-	FilterIndex     uint32
-	File            *uint16
-	MaxFile         uint32
-	FileTitle       *uint16
-	MaxFileTitle    uint32
-	InitialDir      *uint16
-	Title           *uint16
-	Flags           uint32
-	FileOffset      uint16
-	FileExtension   uint16
-	DefExt          *uint16
-	CustData        uintptr
-	Hook            uintptr
-	TemplateName    *uint16
-	Reserved        unsafe.Pointer
-	Reserved2       uint32
-	FlagsEx         uint32
-}
-
-// utf16Ptr builds a NUL-terminated UTF-16 buffer while preserving embedded
-// NUL separators (the Win32 file-dialog filter format needs them).
-func utf16Ptr(s string) *uint16 {
-	buf := utf16.Encode([]rune(s))
-	buf = append(buf, 0)
-	return &buf[0]
-}
-
-// pickGame 弹出文件选择框；owner 为 0 时不指定父窗口。
-func pickGame(owner uintptr) string {
-	buf := make([]uint16, 32768)
-	filter := utf16Ptr(joinText("RF4 (rf4_x64.exe)") + "\x00rf4_x64.exe\x00" + joinText("所有文件 (*.*)") + "\x00*.*\x00\x00")
-	title := utf16Ptr(joinText("选择 rf4_x64.exe"))
-	ofn := openFileName{
-		StructSize:  uint32(unsafe.Sizeof(openFileName{})),
-		Owner:       owner,
-		Filter:      filter,
-		File:        &buf[0],
-		MaxFile:     uint32(len(buf)),
-		Title:       title,
-		FilterIndex: 1,
-		Flags:       0x00001000 | 0x00000800 | 0x00080000 | 0x00000008, // FILEMUSTEXIST | PATHMUSTEXIST | EXPLORER | NOCHANGEDIR
-	}
-	ret, _, _ := procOpenFile.Call(uintptr(unsafe.Pointer(&ofn)))
-	if ret == 0 {
-		return ""
-	}
-	return windows.UTF16ToString(buf)
 }
 
 func launchGame(game, region string) (*exec.Cmd, error) {
@@ -945,7 +874,7 @@ func main() {
 		}
 	}
 
-	// --restore / --restore-hosts 是提权与脚本入口；日常使用窗口里的还原按钮。
+	// --restore / --restore-hosts 是提权与脚本入口。
 	restoreMode := false
 	for _, arg := range os.Args[1:] {
 		if arg == "--restore" {
@@ -1087,60 +1016,37 @@ func main() {
 }
 
 type launchRequest struct {
-	Locale            launchLocale
-	Base              config
-	ServerDirty       bool
-	ServerLocked      bool
-	ConfigPath        string
-	ServerText        string
-	AccountText       string
-	GameText          string
-	SessionBase       config
-	SessionFallback   config
-	Session           launcherSession
-	IsClosed          func() bool
-	EnsureLocalServer func() (bool, string)
-	EnsureLoginProxy  func(plan connectionPlan, port int, certPath string) error
-	OnGameStarted     func(pid int)
-	OnGameExit        func(pid int, err error)
+	Locale           launchLocale
+	Base             config
+	ConfigPath       string
+	ServerText       string
+	Session          launcherSession
+	IsClosed         func() bool
+	EnsureLoginProxy func(plan connectionPlan, port int, certPath string) error
+	OnGameExit       func(pid int, err error)
 }
-
-const launchCanceledMessage = "启动器正在关闭，已取消启动"
 
 func launchCanceled(req launchRequest) bool {
 	return req.IsClosed != nil && req.IsClosed()
 }
 
-func canceledGameLaunch(res startTaskResult) startTaskResult {
-	res.Err = launchCanceledMessage
-	return res
-}
-
-// executeGameLaunch 在后台完成配置收集、证书与 hosts 准备、登录代理、Session.dat 写入及启动游戏，
-// 期间不关闭启动器窗口，以便本地服务端与登录代理持续运行直到玩家手动关闭启动器。
-func executeGameLaunch(req launchRequest) (result startTaskResult) {
-	res := startTaskResult{Field: targetNone}
+// Only fixed status codes may cross the Hub session pipe.
+func executeGameLaunch(req launchRequest) launchResult {
+	var res launchResult
 	if launchCanceled(req) {
-		return canceledGameLaunch(res)
+		return launchResult{FailureCode: "canceled"}
 	}
-	cfg, field, err := collectConfigFrom(req.Base, req.ServerDirty, req.ServerLocked, req.ServerText, req.AccountText, req.GameText, true)
+	cfg, status, err := launchConfig(req.Base, req.ServerText)
 	if err != nil {
-		res.Err, res.Field = err.Error(), field
-		return res
+		return launchResult{FailureCode: status}
 	}
-	if warning := steamAPI64LaunchWarning(cfg.GamePath); warning != "" {
-		res.Err, res.Field, res.PopupErr = warning, targetGame, warning
-		return res
-	}
-	if isLoopbackHost(cfg.Host) && req.EnsureLocalServer != nil {
-		if ready, reason := req.EnsureLocalServer(); !ready && reason != "" {
-			logf("本地服务端启动前置未就绪，继续校验登录网关: %s", reason)
-		}
+	if steamAPI64LaunchWarning(cfg.GamePath) != "" {
+		return launchResult{FailureCode: "game"}
 	}
 	if launchCanceled(req) {
-		return canceledGameLaunch(res)
+		return launchResult{FailureCode: "canceled"}
 	}
-	sessionCfg := sessionConfigFrom(req.SessionBase, req.SessionFallback, cfg)
+	sessionCfg := cfg
 	// 首次检查在修改配置前完成，部署模组和等待提权后再确认一次。
 	checkSession := func(verify func(config, launcherSession) error) bool {
 		err := evaluateStartSession(req.Session, sessionCfg, cfg.Account, time.Now(), verify)
@@ -1149,9 +1055,9 @@ func executeGameLaunch(req launchRequest) (result startTaskResult) {
 		}
 		if errors.Is(err, errGatewayUnavailable) {
 			logf("启动前服务器校验失败: %v", err)
-			res.Err, res.Field = serverUnavailableHint(sessionCfg, err), targetServer
+			res.FailureCode = "gateway"
 		} else {
-			res.Err, res.Field, res.InvalidSession = err.Error(), targetPassword, true
+			res.InvalidSession = true
 		}
 		return false
 	}
@@ -1159,18 +1065,15 @@ func executeGameLaunch(req launchRequest) (result startTaskResult) {
 		return res
 	}
 	if launchCanceled(req) {
-		return canceledGameLaunch(res)
+		return launchResult{FailureCode: "canceled"}
 	}
-	cfg.Cert, cfg.certPEM, cfg.certFromLocal = sessionCfg.Cert, sessionCfg.certPEM, false
-	cfg.Region = sessionCfg.Region
+	cfg.certFromLocal = false
 	if err := saveConfig(req.ConfigPath, cfg); err != nil {
-		res.FailureCode = "configWriteFailed"
-		res.Err = "保存配置失败: " + err.Error()
-		return res
+		return launchResult{FailureCode: "configWriteFailed"}
 	}
-	res.Config = cfg
+
 	if launchCanceled(req) {
-		return canceledGameLaunch(res)
+		return launchResult{FailureCode: "canceled"}
 	}
 
 	host, port := cfg.Host, cfg.Port
@@ -1179,8 +1082,7 @@ func executeGameLaunch(req launchRequest) (result startTaskResult) {
 	plan, err := planConnection(host, port)
 	if err != nil {
 		logf("解析服务器地址失败: %v", err)
-		res.Err, res.Field = err.Error(), targetServer
-		return res
+		return launchResult{FailureCode: "gateway"}
 	}
 	logf("服务器地址=%s 本机=%v 反代=%v（解析用时 %dms）", plan.IP, plan.Local, plan.UseProxy, time.Since(started).Milliseconds())
 	hostsIP := plan.HostsIP
@@ -1189,32 +1091,24 @@ func executeGameLaunch(req launchRequest) (result startTaskResult) {
 	game := cfg.GamePath
 	if !isGameExe(game) {
 		logf("游戏可执行文件无效: %q", game)
-		res.Err, res.Field = "没有找到 rf4_x64.exe，请确认游戏已安装。", targetGame
-		return res
+		return launchResult{FailureCode: "game"}
 	}
 	alreadyRunning := gameRunning()
 	if alreadyRunning {
 		logf("检测到游戏已经在运行，取消重复启动")
-		res.FailureCode = "busy"
-		res.Err = "游戏已经在运行，请先退出当前游戏后再启动"
-		return res
+		return launchResult{FailureCode: "busy"}
 	}
 
 	if err := materializeRuntimeCertificate(&cfg); err != nil {
 		logf("准备运行时证书失败: %v", err)
-		res.FailureCode = "certificateInvalid"
-		res.Err = err.Error()
-		return res
+		return launchResult{FailureCode: "certificateInvalid"}
 	}
-	res.Config = cfg
 
 	started = time.Now()
 	certStep, err := ensureCertFile(cfg.Cert)
 	if err != nil {
 		logf("校验证书失败: %v", err)
-		res.FailureCode = "certificateInvalid"
-		res.Err = err.Error()
-		return res
+		return launchResult{FailureCode: "certificateInvalid"}
 	}
 	logStep(*certStep)
 	certTrusted := false
@@ -1224,9 +1118,7 @@ func executeGameLaunch(req launchRequest) (result startTaskResult) {
 	if !certTrusted {
 		if err := ensureCert(cfg.Cert); err != nil {
 			logf("安装证书失败: %v", err)
-			res.FailureCode = "certificateFailed"
-			res.Err = err.Error()
-			return res
+			return launchResult{FailureCode: "certificateFailed"}
 		}
 	}
 	logf("证书检查/安装完成（用时 %dms）", time.Since(started).Milliseconds())
@@ -1242,16 +1134,13 @@ func executeGameLaunch(req launchRequest) (result startTaskResult) {
 			if errors.Is(err, errConnectionChanged) {
 				res.FailureCode = "hostsConflict"
 			}
-			res.Err = "需要管理员权限写入 hosts。\n" + err.Error()
 			return res
 		}
 		logf("hosts 提权写入返回（用时 %dms）", time.Since(started).Milliseconds())
 		hostsOK, notes = verifyHostsWithRetry(hostsIP)
 		logf("hosts 写入后校验: ok=%v %s", hostsOK, strings.Join(notes, "; "))
 		if !hostsOK {
-			res.FailureCode = "hostsFailed"
-			res.Err = "hosts 自动还原后仍不一致，请手动检查：\n" + strings.Join(notes, "\n")
-			return res
+			return launchResult{FailureCode: "hostsFailed"}
 		}
 		logStep(preflightStep{
 			Title: "hosts 已被替换，已自动还原为标准映射",
@@ -1266,7 +1155,7 @@ func executeGameLaunch(req launchRequest) (result startTaskResult) {
 		})
 	}
 	if launchCanceled(req) {
-		return canceledGameLaunch(res)
+		return launchResult{FailureCode: "canceled"}
 	}
 
 	// 第三方登录器会把 GameAssembly.dll 换成需要其本地服务的补丁版，
@@ -1275,15 +1164,10 @@ func executeGameLaunch(req launchRequest) (result startTaskResult) {
 	dllStep, err := checkClientDLL(game, true)
 	if err != nil {
 		logf("客户端 DLL 自检失败: %v", err)
-		res.FailureCode = "dllFailed"
-		res.Err = err.Error()
-		return res
+		return launchResult{FailureCode: "dllFailed"}
 	}
 	if dllStep != nil {
 		logStep(*dllStep)
-		if dllStep.State == "repaired" {
-			res.RepairedNotice = dllStep.Title + "\n\n" + dllStep.Note
-		}
 	}
 	logf("客户端 DLL 检查完成（用时 %dms）", time.Since(started).Milliseconds())
 
@@ -1304,9 +1188,7 @@ func executeGameLaunch(req launchRequest) (result startTaskResult) {
 		modStep, _, err := applyMods(exeDir(), filepath.Dir(game), m, true)
 		if err != nil {
 			logf("部署模组失败: %v", err)
-			res.FailureCode = "modsFailed"
-			res.Err = err.Error()
-			return res
+			return launchResult{FailureCode: "modsFailed"}
 		}
 		if modStep != nil {
 			logStep(*modStep)
@@ -1316,29 +1198,26 @@ func executeGameLaunch(req launchRequest) (result startTaskResult) {
 		logf("没有模组清单，跳过模组部署")
 	}
 	if launchCanceled(req) {
-		return canceledGameLaunch(res)
+		return launchResult{FailureCode: "canceled"}
 	}
 
 	if req.EnsureLoginProxy != nil {
 		started = time.Now()
 		if err := req.EnsureLoginProxy(plan, port, cfg.Cert); err != nil {
 			logf("启动登录代理失败: %v", err)
-			res.FailureCode = "proxyFailed"
-			res.Err = "本机 443 端口无法监听，无法启动登录代理。\n请确认没有其他程序占用 443。\n" + err.Error()
-			return res
+			return launchResult{FailureCode: "proxyFailed"}
 		}
 		if plan.UseProxy {
 			logf("登录代理已就绪 127.0.0.1:443 → %s:%d（用时 %dms）", plan.ProxyHost, port, time.Since(started).Milliseconds())
 		}
 	}
 	if launchCanceled(req) {
-		return canceledGameLaunch(res)
+		return launchResult{FailureCode: "canceled"}
 	}
 
 	// 补丁和模组部署可能改变游戏目录，写入会话前再检查一次。
-	if warning := steamAPI64LaunchWarning(game); warning != "" {
-		res.Err, res.Field, res.PopupErr = warning, targetGame, warning
-		return res
+	if steamAPI64LaunchWarning(game) != "" {
+		return launchResult{FailureCode: "game"}
 	}
 	if !checkSession(req.Locale.verify) {
 		return res
@@ -1347,20 +1226,17 @@ func executeGameLaunch(req launchRequest) (result startTaskResult) {
 	if req.Locale.resolved != "" {
 		cfg.Region = req.Locale.resolved
 		cfg.regionFromLocal = false
-		res.Config = cfg
 	}
 	if launchCanceled(req) {
-		return canceledGameLaunch(res)
+		return launchResult{FailureCode: "canceled"}
 	}
 	if err := writeGameSession(cfg.Region, req.Session, time.Now()); err != nil {
 		logf("写入游戏登录会话失败: %v", err)
-		res.FailureCode = "sessionWriteFailed"
-		res.Err = "无法写入游戏登录会话，已取消启动。\n" + err.Error()
-		return res
+		return launchResult{FailureCode: "sessionWriteFailed"}
 	}
 	logf("游戏免登录会话已写入")
 	if launchCanceled(req) {
-		return canceledGameLaunch(res)
+		return launchResult{FailureCode: "canceled"}
 	}
 
 	logf("启动前游戏运行状态: already_running=false")
@@ -1369,9 +1245,7 @@ func executeGameLaunch(req launchRequest) (result startTaskResult) {
 	cmd, err := launchGame(game, cfg.Region)
 	if err != nil {
 		logf("启动游戏失败: %v", err)
-		res.FailureCode = "processFailed"
-		res.Err = "启动游戏失败:\n" + err.Error()
-		return res
+		return launchResult{FailureCode: "processFailed"}
 	}
 	pid := cmd.Process.Pid
 	logf("游戏已启动 pid=%d（用时 %dms）", pid, time.Since(started).Milliseconds())
@@ -1383,9 +1257,6 @@ func executeGameLaunch(req launchRequest) (result startTaskResult) {
 	switch {
 	case exited && handoff:
 		logf("原游戏进程 pid=%d 已由新进程接管运行（exit=%d）", pid, exitCode)
-		if req.OnGameStarted != nil {
-			req.OnGameStarted(pid)
-		}
 		go func() {
 			for gameRunning() {
 				time.Sleep(time.Second)
@@ -1394,30 +1265,21 @@ func executeGameLaunch(req launchRequest) (result startTaskResult) {
 				req.OnGameExit(pid, nil)
 			}
 		}()
-		res.Launched = true
-		res.GamePID = pid
-		return res
+		return launchResult{Launched: true}
 	case exited:
 		pLogPath, pLogTail := readRecentUnityPlayerLog(os.Getenv("USERPROFILE"), started, 10)
 		hint := formatGameExitHint(game, exitCode, alreadyRunning, pLogPath, pLogTail)
 		logf("游戏进程启动后立即退出: pid=%d exit=%d (0x%X)\n%s", pid, exitCode, uint32(exitCode), hint)
-		res.Err = "游戏启动后立即退出，请查看错误弹窗说明后重试"
-		res.PopupErr = hint
-		return res
+		return launchResult{FailureCode: "earlyExit"}
 	default:
 		logf("游戏进程运行正常（pid=%d，3 秒内未退出）", pid)
-		if req.OnGameStarted != nil {
-			req.OnGameStarted(pid)
-		}
 		go func() {
 			waitErr := <-waitCh
-			logf("游戏进程已退出 pid=%d: %v（启动器保持运行，本地服务端继续运行）", pid, waitErr)
+			logf("游戏进程已退出 pid=%d: %v", pid, waitErr)
 			if req.OnGameExit != nil {
 				req.OnGameExit(pid, waitErr)
 			}
 		}()
-		res.Launched = true
-		res.GamePID = pid
-		return res
+		return launchResult{Launched: true}
 	}
 }

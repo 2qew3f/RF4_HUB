@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -148,77 +147,6 @@ func TestRuntimeResolverRemotePrecedenceAndCacheFallback(t *testing.T) {
 	}
 }
 
-func TestRuntimeResolverLocalSkipsRemoteFetch(t *testing.T) {
-	clearRuntimeEnv(t)
-	setPackagedConfigForTest(t, "127.0.0.1", 443, "CN")
-	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var hits int
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits++
-	}))
-	defer server.Close()
-	publicKey := joinconfig.EncodePublicKey(privateKey.Public().(ed25519.PublicKey))
-	resolver := runtimeResolver{exeDir: t.TempDir(), cacheDir: t.TempDir(), client: server.Client()}
-	local := packagedDefaults()
-	local.Cert = filepath.Join(resolver.exeDir, "server.crt")
-	cli := runtimeOverrides{ConfigURL: server.URL + joinconfig.EndpointPath, ConfigKey: publicKey}
-
-	resolved, err := resolver.resolveLocal(local, cli)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if hits != 0 {
-		t.Fatalf("窗口预览配置不应访问网络，实际请求 %d 次", hits)
-	}
-	if resolved.Config.Host != "127.0.0.1" || resolved.Config.Port != 443 {
-		t.Fatalf("预览应使用本地/内置值: %+v", resolved.Config)
-	}
-	if resolved.Sources.Host != sourceBuiltin || resolved.Sources.KeyID == "" {
-		t.Fatalf("预览来源或公钥指纹不完整: %+v", resolved.Sources)
-	}
-}
-
-func TestRuntimeResolverPreviewSkipsNetworkAndCertificateIO(t *testing.T) {
-	clearRuntimeEnv(t)
-	setPackagedConfigForTest(t, "127.0.0.1", 443, "CN")
-	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	publicKey := joinconfig.EncodePublicKey(privateKey.Public().(ed25519.PublicKey))
-	var networkHits, certHits int
-	resolver := runtimeResolver{
-		exeDir:   t.TempDir(),
-		cacheDir: t.TempDir(),
-		client: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
-			networkHits++
-			return nil, errors.New("unexpected network request")
-		})},
-		certReader: func(string) (*x509.Certificate, error) {
-			certHits++
-			return nil, errors.New("unexpected certificate read")
-		},
-	}
-	local := packagedDefaults()
-	local.Cert = filepath.Join(resolver.exeDir, "missing.crt")
-	resolved, err := resolver.resolvePreview(local, runtimeOverrides{
-		ConfigURL: "https://config.example.test" + joinconfig.EndpointPath,
-		ConfigKey: publicKey,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if networkHits != 0 || certHits != 0 {
-		t.Fatalf("窗口预览不应发生 I/O: network=%d cert=%d", networkHits, certHits)
-	}
-	if resolved.Config.Host != "127.0.0.1" || resolved.Config.Port != 443 || len(resolved.Config.certPEM) != 0 {
-		t.Fatalf("窗口预览应只使用内存中的内置值: %+v", resolved.Config)
-	}
-}
-
 func TestRuntimeResolverOverridePriority(t *testing.T) {
 	clearRuntimeEnv(t)
 	setPackagedConfigForTest(t, "127.0.0.1", 443, "CN")
@@ -276,7 +204,7 @@ func TestRuntimeResolverUIServerPriority(t *testing.T) {
 		t.Fatal(err)
 	}
 	if fromUI.Config.Host != "192.0.2.50" || fromUI.Config.Port != 8443 || fromUI.Sources.Host != sourceUI {
-		t.Fatalf("窗口地址未覆盖内置值: config=%+v sources=%+v", fromUI.Config, fromUI.Sources)
+		t.Fatalf("已保存地址未覆盖内置值: config=%+v sources=%+v", fromUI.Config, fromUI.Sources)
 	}
 
 	t.Setenv("RF4_JOIN_SERVER", "198.51.100.20:9443")
@@ -285,7 +213,7 @@ func TestRuntimeResolverUIServerPriority(t *testing.T) {
 		t.Fatal(err)
 	}
 	if fromEnv.Config.Host != "198.51.100.20" || fromEnv.Sources.Host != sourceEnv {
-		t.Fatalf("环境变量应覆盖窗口地址: config=%+v sources=%+v", fromEnv.Config, fromEnv.Sources)
+		t.Fatalf("环境变量应覆盖已保存地址: config=%+v sources=%+v", fromEnv.Config, fromEnv.Sources)
 	}
 
 	fromCLI, err := resolver.resolve(local, runtimeOverrides{Server: "203.0.113.30:9555"}, false)
@@ -293,7 +221,7 @@ func TestRuntimeResolverUIServerPriority(t *testing.T) {
 		t.Fatal(err)
 	}
 	if fromCLI.Config.Host != "203.0.113.30" || fromCLI.Sources.Host != sourceCLI {
-		t.Fatalf("命令行应覆盖环境变量和窗口地址: config=%+v sources=%+v", fromCLI.Config, fromCLI.Sources)
+		t.Fatalf("命令行应覆盖环境变量和已保存地址: config=%+v sources=%+v", fromCLI.Config, fromCLI.Sources)
 	}
 }
 
@@ -430,7 +358,7 @@ func TestLoadConfigAtIgnoresLegacyHostAndPort(t *testing.T) {
 		t.Fatalf("旧本地字段未正确加载: %+v", cfg)
 	}
 	if cfg.Server != "192.0.2.50:8443" || cfg.Account != "angler" {
-		t.Fatalf("窗口服务器/账号未正确加载: %+v", cfg)
+		t.Fatalf("已保存的服务器/账号未正确加载: %+v", cfg)
 	}
 }
 

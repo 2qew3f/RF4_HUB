@@ -8,7 +8,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"unsafe"
 
@@ -171,17 +170,6 @@ func snapshotRunningProcesses() map[uint32]string {
 	return out
 }
 
-func findPIDsByExeName(snap map[uint32]string, exeName string) []uint32 {
-	var pids []uint32
-	for pid, name := range snap {
-		if strings.EqualFold(strings.TrimSpace(name), strings.TrimSpace(exeName)) {
-			pids = append(pids, pid)
-		}
-	}
-	sort.Slice(pids, func(i, j int) bool { return pids[i] < pids[j] })
-	return pids
-}
-
 func processInfoByPID(pid uint32, snap map[uint32]string) (name, exePath string) {
 	switch pid {
 	case 0:
@@ -299,20 +287,4 @@ func formatPort443ConflictReport(owner port443Owner, forProxy bool) string {
 		return base
 	}
 	return base + "（" + strings.Join(extra, "，") + "）"
-}
-
-func killProcessByPID(pid uint32) error {
-	if pid == 0 || pid == 4 {
-		return fmt.Errorf("拒绝结束系统进程 PID %d", pid)
-	}
-	h, err := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, pid)
-	if err != nil {
-		return fmt.Errorf("打开进程 PID %d 失败: %w", pid, err)
-	}
-	defer windows.CloseHandle(h)
-	if err := windows.TerminateProcess(h, 1); err != nil {
-		return fmt.Errorf("结束进程 PID %d 失败: %w", pid, err)
-	}
-	_, _ = windows.WaitForSingleObject(h, 5000)
-	return nil
 }

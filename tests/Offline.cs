@@ -568,6 +568,7 @@ internal sealed partial class Offline
             CheckServerReleases();
             CheckCore();
             CheckRequestArguments();
+            CheckSessionCommands();
             CheckOfflineResources();
             CheckFirstPlay();
             PortraitChecks();

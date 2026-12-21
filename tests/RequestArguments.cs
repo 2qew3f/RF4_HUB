@@ -30,6 +30,10 @@ internal sealed partial class Offline
         Expect(State("""{"id":null,"themesLoaded":true}""").GetProperty("themeBundles").ValueKind == JsonValueKind.Null,
             "null text falls back and true flag skips themes");
         Reject<InvalidOperationException>(() => Call("state", """{"id":42}"""));
+        Reject<InvalidOperationException>(() => Call("unknown", """{"id":42}"""));
+        Reject<KeyNotFoundException>(() => Call("revisions", "{}"));
+        Reject<InvalidOperationException>(() => Call("revisions", """{"page":"1"}"""));
+        Reject<FormatException>(() => Call("revisions", """{"page":1.5}"""));
         Reject<InvalidOperationException>(() => Call("state", """{"themesLoaded":null}"""));
         Reject<InvalidOperationException>(() => Call("state", """{"themesLoaded":"false"}"""));
         Reject<KeyNotFoundException>(() => Call("settings", "{}"));

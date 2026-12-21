@@ -87,6 +87,8 @@ public sealed partial class Vault
         var previous = State.Preferences;
         if (prefs.LocalResourcesOnly)
             prefs = prefs with { CheckUpdates = false, InstallUpdates = false };
+        else
+            prefs = prefs with { CheckUpdates = prefs.InstallUpdates };
         State.Preferences = prefs with { ThemeSelected = true };
         try { Commit(); }
         catch { State.Preferences = previous; throw; }

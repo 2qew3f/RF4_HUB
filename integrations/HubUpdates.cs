@@ -62,7 +62,9 @@ public sealed partial class HubUpdates(string profile, string current)
             Disk.NoLinks(cache);
             var entry = Disk.Read<HubUpdate>(cache, 4096);
             var age = DateTimeOffset.UtcNow - entry.CheckedAt;
-            if (entry.Current == current && age.TotalHours is >= 0 and < 24 &&
+            var ttl = entry.Status is "available" or "pending" or "current" or "ahead"
+                ? TimeSpan.FromHours(24) : TimeSpan.FromMinutes(15);
+            if (entry.Current == current && age >= TimeSpan.Zero && age < ttl &&
                 entry.Source == Mirror &&
                 (entry.Latest == "" || Parse(entry.Latest) != null) &&
                 (entry.Status != "available" || entry.Bytes is > 0 and <= HubPackage.MaxZip && Parse(entry.Latest) > Parse(current)) &&

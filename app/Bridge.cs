@@ -191,7 +191,7 @@ internal sealed partial class HubForm
             if (action == "hubUpdates")
             {
                 bool manual = args.Flag("manual");
-                if (!manual && !vault.State.Preferences.CheckUpdates) { Result(null); return; }
+                if (!manual && !Program.CanUpdate) { Result(null); return; }
                 var lookup = await CheckUpdate(manual);
                 if (!terminating) Result(lookup);
                 return;

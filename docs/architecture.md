@@ -144,7 +144,7 @@ AssetFiles 通过路径和只读索引查询定位文件。ResourcePool 每次�
 
 [HubUpdates](../integrations/HubUpdates.cs) 独立于服务端目录和环境任务。通过 [GitHub Releases API](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) 匿名读取社区仓库最新正式版，按三段数字比较版本。只有新版的 `RF4-Hub-vX.Y.Z-win-x64.zip` 上传完成才提示可更新。发布时手动上传 ZIP 与同名 `.zip.sha256`，版本号应高于已分发版本。
 
-启动检查受资料库偏好 `CheckUpdates` 控制。结果按当前 Hub 版本缓存在 `Config/hub-update.json`，包含状态、版本、时间、包大小及发布源提供的摘要。手动检查跳过缓存。若已准备的包与新查询的版本或摘要不符，Hub 会取消待安装的更新。仓库不可见、限流或离线均独立提示。`InstallUpdates` 与启动检查同时开启时，后台准备新版，环境空闲且正常关闭时安装。
+启动时和运行期间会在后台静默检查正式版，每 24 小时最多查询一次；`仅使用本地资源` 会关闭在线查询。结果按当前 Hub 版本与更新源缓存在 `Config/hub-update.json`，包含状态、版本、时间、包大小及发布源提供的摘要。成功或已就绪的结果缓存 24 小时，失败、限流等暂时性结果只短暂缓存，以便后台自动重试。手动检查跳过缓存。若已准备的包与新查询的版本或摘要不符，Hub 会取消待安装的更新。仓库不可见、限流或离线均独立提示。`InstallUpdates` 只控制发现新版后是否后台准备并在环境空闲且正常关闭时安装；旧字段 `CheckUpdates` 仅作兼容同步，不再决定是否检测。
 
 [下载器](../integrations/UpdateDownload.cs) 重新查询正式版，按仓库和版本构造下载地址，使用 GitHub [发布资产摘要](https://docs.github.com/en/rest/releases/assets) 或同版校验文件核对 SHA-256。私测用系统文件选择框指定可信 ZIP，读取同目录下的 `.zip.sha256`。校验和用于检查内容完整性；请通过可信渠道取得离线包和校验文件。
 

@@ -48,6 +48,12 @@ internal sealed partial class Offline
         var session = new HubSession(v, p=>p, "test", false, "");
         object? Call(string action, object args) => session.Execute(action, JsonSerializer.SerializeToElement(args,Disk.Json),
             new()).GetAwaiter().GetResult();
+        v.Preferences(v.State.Preferences with { LocalResourcesOnly = false, CheckUpdates = false, InstallUpdates = true });
+        Expect(v.State.Preferences is { CheckUpdates:true, InstallUpdates:true },
+            "auto-update keeps the legacy check flag in sync");
+        v.Preferences(v.State.Preferences with { LocalResourcesOnly = false, CheckUpdates = true, InstallUpdates = false });
+        Expect(v.State.Preferences is { CheckUpdates:false, InstallUpdates:false },
+            "automatic detection no longer depends on the legacy check flag");
         v.Preferences(v.State.Preferences with { LocalResourcesOnly = true, CheckUpdates = true, InstallUpdates = true });
         v.Reload();
         Expect(v.State.Preferences is { LocalResourcesOnly:true, CheckUpdates:false, InstallUpdates:false },

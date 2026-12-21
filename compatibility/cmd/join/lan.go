@@ -23,22 +23,28 @@ func gatewayErrorHint(err error) string {
 	switch {
 	case errors.As(err, &verify), errors.As(err, &x509.UnknownAuthorityError{}), errors.As(err, &x509.HostnameError{}), errors.As(err, &x509.CertificateInvalidError{}):
 		return workflowText("证书校验失败，请核对房主地址、系统时间和房主提供的联机包。", "Certificate check failed. Check the host address, system clock and host’s client package.",
-			"Certificat refusé. Vérifiez l’adresse, l’heure et le paquet fourni par l’hôte.", "Ошибка сертификата. Проверьте адрес, время и пакет подключения хоста.")
+			"Certificat refusé. Vérifiez l’adresse, l’heure et le paquet fourni par l’hôte.", "Ошибка сертификата. Проверьте адрес, время и пакет подключения хоста.",
+			"Falha na verificação do certificado. Confira o endereço, o relógio do sistema e o pacote de conexão fornecido pelo anfitrião.")
 	case errors.As(err, &dns):
 		return workflowText("地址解析失败，请填写房主的虚拟 IP。", "Name lookup failed. Enter the host’s virtual IP.",
-			"Adresse introuvable. Entrez l’IP virtuelle de l’hôte.", "Адрес не найден. Введите виртуальный IP хоста.")
+			"Adresse introuvable. Entrez l’IP virtuelle de l’hôte.", "Адрес не найден. Введите виртуальный IP хоста.",
+			"Falha ao resolver o endereço. Informe o IP virtual do anfitrião.")
 	case errors.Is(err, windows.WSAECONNREFUSED):
 		return workflowText("连接被拒绝，请房主检查登录网关是否已启动，并核对监听地址和端口。", "Connection refused. Check the host’s gateway, listening address and port.",
-			"Connexion refusée. Vérifiez la passerelle, l’adresse d’écoute et le port.", "Подключение отклонено. Проверьте шлюз, адрес и порт хоста.")
+			"Connexion refusée. Vérifiez la passerelle, l’adresse d’écoute et le port.", "Подключение отклонено. Проверьте шлюз, адрес и порт хоста.",
+			"Conexão recusada. Peça ao anfitrião para verificar o gateway, o endereço e a porta de escuta.")
 	case errors.Is(err, windows.WSAEHOSTUNREACH), errors.Is(err, windows.WSAENETUNREACH):
 		return workflowText("地址不可达，请检查组网工具是否在线、双方是否在同一虚拟网络。", "Host unreachable. Check that both peers are on the same virtual network.",
-			"Hôte inaccessible. Vérifiez le réseau virtuel des deux postes.", "Хост недоступен. Проверьте виртуальную сеть обоих игроков.")
+			"Hôte inaccessible. Vérifiez le réseau virtuel des deux postes.", "Хост недоступен. Проверьте виртуальную сеть обоих игроков.",
+			"Anfitrião inacessível. Verifique se as ferramentas de rede estão ativas e se ambos estão na mesma rede virtual.")
 	case errors.As(err, &network) && network.Timeout():
 		return workflowText("连接超时，请检查双方组网状态、房主端口及防火墙规则。", "Timed out. Check the virtual network, host port and firewall.",
-			"Délai dépassé. Vérifiez le réseau virtuel, le port et le pare-feu.", "Время ожидания истекло. Проверьте сеть, порт и брандмауэр.")
+			"Délai dépassé. Vérifiez le réseau virtuel, le port et le pare-feu.", "Время ожидания истекло. Проверьте сеть, порт и брандмауэр.",
+			"Tempo esgotado. Verifique a rede virtual, a porta do anfitrião e as regras do firewall.")
 	case errors.As(err, &record), errors.Is(err, http.ErrSchemeMismatch):
 		return workflowText("请核对端口，应填写房主的 HTTPS 登录端口。", "Check the host’s HTTPS login port.",
-			"Vérifiez le port de connexion HTTPS de l’hôte.", "Проверьте порт входа HTTPS на хосте.")
+			"Vérifiez le port de connexion HTTPS de l’hôte.", "Проверьте порт входа HTTPS на хосте.",
+			"Confira a porta e informe a porta de login HTTPS do anfitrião.")
 	}
 	return ""
 }

@@ -106,6 +106,7 @@ func TestSystemJoinLanguageDetectsWindowsLanguageAndDefaultsToZH(t *testing.T) {
 		{"ru-RU", "ru"},
 		{"ja-JP", "zh"},
 		{"fr-FR", "fr"},
+		{"pt-BR", "pt"},
 		{"zh-CN", "zh"},
 		{"zh-TW", "zh"},
 		// 未匹配到的系统语言必须回退到中文，不能被 LANG 环境变量带偏。
@@ -127,6 +128,7 @@ func TestSystemJoinLanguageDetectsWindowsLanguageAndDefaultsToZH(t *testing.T) {
 		{0x0419, "ru"},
 		{0x0411, "zh"},
 		{0x040c, "fr"},
+		{0x0416, "pt"},
 		{0x0804, "zh"},
 		{0x0407, "zh"},
 	} {
@@ -167,7 +169,7 @@ func TestSystemGameRegionMatchesWindowsLanguageAndDefaultsToCN(t *testing.T) {
 		{"pl-PL", "PL"},
 		{"ko-KR", "KR"},
 		{"es-ES", "ES"},
-		{"pt-BR", "PT"},
+		{"pt-BR", "EN"},
 		{"it-IT", "IT"},
 		{"ar-SA", "CN"},
 		{"sv-SE", "CN"},
@@ -194,6 +196,7 @@ func TestSystemGameRegionMatchesWindowsLanguageAndDefaultsToCN(t *testing.T) {
 		{0x0419, "RU"},
 		{0x0411, "CN"},
 		{0x0407, "DE"},
+		{0x0416, "EN"},
 		{0x0401, "CN"},
 	} {
 		mockWindowsLanguageForTest(t, "", tc.langID, "")

@@ -6,7 +6,7 @@ const vm = require('node:vm')
 const acorn = require('acorn')
 const walk = require('acorn-walk')
 
-const languages = ['en', 'fr', 'ru']
+const languages = ['en', 'fr', 'ru', 'pt']
 const read = file => fs.readFileSync(path.join(__dirname, '../frontend', file), 'utf8')
 const parse = (source, file) => acorn.parse(source, { ecmaVersion: 'latest', locations: true, sourceFile: file })
 
@@ -144,4 +144,26 @@ test('follow nested labels values without treating property names or service IDs
   const calls = callsIn('menu.js', 'labels({标题: [["gateway", "登录服务"]], state: {joining: "正在连接"}})')
   assert.deepEqual(calls.map(c => c.key), ['登录服务', '正在连接'])
   assert.throws(() => checkCalls(new Set(['登录服务']), calls), /menu.js:1 missing 正在连接/)
+})
+
+test('theme kit dictionary covers Portuguese and falls back to English', () => {
+  const file = path.join(__dirname, '../theme-kit/reference/vendor.js')
+  const source = fs.readFileSync(file, 'utf8')
+  let dictionary
+  walk.simple(parse(source, file), {
+    VariableDeclarator(node) {
+      if (node.id.name === 'dictionary') dictionary = node.init
+    }
+  })
+  const entries = properties(dictionary)
+  assert.ok(entries.size >= 200, 'Expected the theme kit dictionary')
+  for (const [key, prop] of entries) {
+    const fields = properties(prop.value)
+    for (const lang of ['en', 'fr', 'ru', 'pt']) {
+      const value = fields.get(lang)?.value.value
+      assert.ok(typeof value === 'string' && value.trim(), 'Theme dictionary missing ' + lang + ': ' + key)
+    }
+  }
+  assert.match(source, /pt:'Português \(Brasil\)'/)
+  assert.match(source, /dictionary\[k\]\?\.\[state\.language\]\|\|dictionary\[k\]\?\.en\|\|k/)
 })

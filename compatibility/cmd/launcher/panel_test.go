@@ -40,3 +40,9 @@ func TestPanelNonChineseOpenSourceNoticeUsesDiscord(t *testing.T) {
 		t.Fatalf("非中文语言面板字典不应再出现 QQ 群翻译")
 	}
 }
+
+func TestPanelLangIDIncludesPortuguese(t *testing.T) {
+	if got := panelLangIDToPrimarySubtag(0x0416); got != "pt" {
+		t.Fatalf("Portuguese LANGID mapped to %q, want pt", got)
+	}
+}

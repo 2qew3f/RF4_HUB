@@ -29,5 +29,5 @@
 
 - 从[作者指南](free-themes.md)开始。[主题架构](theme-architecture.md)说明布局、操作绑定和回退机制，[插画记录](theme-art.md)列出文件与生成提示词。
 - 运行 `node scripts/build-theme-kit.cjs`，打开 `artifacts/theme-kit/RF4-Theme-Showcase.html`。试试启动、关闭、调整 MOD 和确认变更。演示使用虚构数据，刷新即可还原。
-- 用开发包中的 `RF4-Free-Preview.html` 检查空列表、长名称和四种语言。窄窗口下优先看按钮是否可达；宽窗口下看纹样是否遮挡文字。勾选「减少动效」后再操作一遍。
+- 用开发包中的 `RF4-Free-Preview.html` 检查空列表、长名称和五种语言。窄窗口下优先看按钮是否可达；宽窗口下看纹样是否遮挡文字。勾选「减少动效」后再操作一遍。
 - 运行 `node tests/FreeThemes.cjs` 和 `pwsh -File scripts/check.ps1 -Desktop`。前者验证模板和回退，后者在桌面窗口验证预览、切换和保存。

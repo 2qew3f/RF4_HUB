@@ -7,7 +7,7 @@
   try {
     const paths = ['Assembly-CSharp.dll', 'Il2Cppmscorlib.dll', 'UnityEngine.CoreModule.dll']
       .map(file => 'BepInEx/interop/' + file).join(', ')
-    for (const language of ['en', 'fr', 'ru']) {
+    for (const language of ['en', 'fr', 'ru', 'pt']) {
       db = { ...original.db, preferences: { ...original.db.preferences, language } }
       const message = nativeText('该 OFCM 包需要本地互操作组件。请补齐 ' + paths + ' 后选择完整的客户端目录。')
       expect(message.includes(paths) && !/[一-龥]/.test(message), 'Localized interop warning ' + language)
@@ -514,7 +514,7 @@
     const roomDb = db
     try {
       const name = '玩家甲 · 登录服务 & MOD'
-      for (const language of ['en', 'fr', 'ru', 'zh']) {
+      for (const language of ['en', 'fr', 'ru', 'pt', 'zh']) {
         db = { ...roomDb, preferences: { ...roomDb.preferences, language } }
         const panel = document.createElement('div')
         panel.innerHTML = currentEnvironment({ ...ok, name })

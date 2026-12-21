@@ -228,6 +228,9 @@ func TestRuntimeResolverMapsLanguageToRegion(t *testing.T) {
 	if got := resolve(noSaved, runtimeOverrides{Language: "fr"}); got.Config.Region != "FR" || got.Sources.Region != sourceCLI {
 		t.Fatalf("explicit CLI language did not map to FR: region=%q source=%q", got.Config.Region, got.Sources.Region)
 	}
+	if got := resolve(noSaved, runtimeOverrides{Language: "pt"}); got.Config.Region != "EN" || got.Sources.Region != sourceCLI {
+		t.Fatalf("Portuguese language did not map to EN: region=%q source=%q", got.Config.Region, got.Sources.Region)
+	}
 	if got := resolve(noSaved, runtimeOverrides{Language: "fr", Region: "us"}); got.Config.Region != "US" || got.Sources.Region != sourceCLI {
 		t.Fatalf("--region did not override CLI language: region=%q source=%q", got.Config.Region, got.Sources.Region)
 	}

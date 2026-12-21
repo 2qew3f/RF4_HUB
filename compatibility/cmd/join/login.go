@@ -324,14 +324,7 @@ type launchLocale struct {
 	resolved string
 }
 
-func (p *launchLocale) verify(cfg config, session launcherSession) error {
-	if strings.TrimSpace(session.Login) == "" || session.Token == "" || session.Logintoken == "" {
-		return fmt.Errorf("登录缓存不完整")
-	}
-	client, err := newJoinGatewayHTTPClient(cfg, 6*time.Second)
-	if err != nil {
-		return err
-	}
+func (p *launchLocale) form(session launcherSession) url.Values {
 	form := url.Values{
 		"login":      {strings.TrimSpace(session.Login)},
 		"token":      {session.Token},
@@ -342,17 +335,43 @@ func (p *launchLocale) verify(cfg config, session launcherSession) error {
 	} else if p.language != "" {
 		form.Set("game_locale", p.language)
 	}
-	endpoint := "https://" + net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)) + joinSessionPath
-	req, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(form.Encode()))
+	return form
+}
+
+func (p *launchLocale) verify(cfg config, session launcherSession) error {
+	if strings.TrimSpace(session.Login) == "" || session.Token == "" || session.Logintoken == "" {
+		return fmt.Errorf("登录缓存不完整")
+	}
+	client, err := newJoinGatewayHTTPClient(cfg, 6*time.Second)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "RF4Join/2")
-	resp, err := client.Do(req)
+	endpoint := "https://" + net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)) + joinSessionPath
+	post := func(form url.Values) (*http.Response, error) {
+		req, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(form.Encode()))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Accept", "application/json")
+		req.Header.Set("User-Agent", "RF4Join/2")
+		return client.Do(req)
+	}
+	resp, err := post(p.form(session))
 	if err != nil {
 		return err
+	}
+	// Older gateways reject the newly introduced Portuguese locale. Retry once
+	// with the client's supported EN region instead of failing the launch.
+	if resp.StatusCode == http.StatusBadRequest && p.region == "" && p.language == "pt" {
+		_ = resp.Body.Close()
+		fallback := p.form(session)
+		fallback.Del("game_locale")
+		fallback.Set("game_region", "EN")
+		resp, err = post(fallback)
+		if err != nil {
+			return err
+		}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {

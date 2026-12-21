@@ -31,8 +31,10 @@ func TestLangFromRequestPrecedence(t *testing.T) {
 		{"Accept-Language 取 ru", "/", "", "ru-RU,ru;q=0.9,en;q=0.8", "ru", false},
 		{"Accept-Language 跳过不认识的再取 ru", "/", "", "uk-UA,ru;q=0.6", "ru", false},
 		{"query fr 覆盖 cookie en", "/?lang=fr", "en", "", "fr", true},
+		{"query pt 覆盖 cookie en", "/?lang=pt", "en", "", "pt", true},
 		{"cookie fr 生效", "/", "fr", "", "fr", false},
 		{"Accept-Language 取 fr", "/", "", "fr-FR,fr;q=0.9,en;q=0.8", "fr", false},
+		{"Accept-Language 取 pt", "/", "", "pt-BR,pt;q=0.9,en;q=0.8", "pt", false},
 		{"无法识别时默认 zh", "/", "", "es-ES,de;q=0.8", "zh", false},
 		{"什么都没带默认 zh", "/", "", "", "zh", false},
 		{"带空段的 Accept-Language", "/", "", ",,en-GB;q=0.5", "en", false},
@@ -134,7 +136,7 @@ func TestCookieMaxAge(t *testing.T) {
 
 // 语言表是加语言的唯一真源：每门语言的页面壳字段必须齐全且自洽。
 func TestLangTableComplete(t *testing.T) {
-	want := []string{"zh", "en", "ru", "fr"}
+	want := []string{"zh", "en", "ru", "fr", "pt"}
 	if len(langs) != len(want) {
 		t.Fatalf("语言表有 %d 门，期望 %d：%+v", len(langs), len(want), langs)
 	}
@@ -184,6 +186,7 @@ func assertMenuHasAllLangs(t *testing.T, nav, cur string) {
 		{"en", "English"},
 		{"ru", "Русский"},
 		{"fr", "Français"},
+		{"pt", "Português (Brasil)"},
 	} {
 		code := spec.code
 		if !strings.Contains(nav, `href="?lang=`+code+`"`) {
@@ -236,7 +239,7 @@ func TestLangSwitchHTML(t *testing.T) {
 	assertMenuHasAllLangs(t, ru, "ru")
 
 	// 国旗是内联 SVG：Windows 的 Emoji 字体没有国旗字形，用 emoji 等于不显示。
-	for _, lang := range []string{"zh", "en", "ru", "fr"} {
+	for _, lang := range []string{"zh", "en", "ru", "fr", "pt"} {
 		html := LangSwitchHTML(lang)
 		if !strings.Contains(html, `class="ls-flag"`) || !strings.Contains(html, "<svg") {
 			t.Fatalf("%s 切换控件缺少内联国旗：%s", lang, html)
@@ -271,7 +274,7 @@ func TestLangSwitchScript(t *testing.T) {
 }
 
 func TestIsLang(t *testing.T) {
-	for _, v := range []string{"zh", "en", "ru", "fr"} {
+	for _, v := range []string{"zh", "en", "ru", "fr", "pt"} {
 		if !IsLang(v) {
 			t.Fatalf("IsLang(%q) 应为 true", v)
 		}
@@ -389,6 +392,26 @@ func TestRenderPanelFrench(t *testing.T) {
 	for _, v := range extractAttrs(t, got) {
 		if cjkRE.MatchString(v) {
 			t.Fatalf("fr 页面壳用户可见文字仍含 CJK：%q（整页 %s）", v, got)
+		}
+	}
+}
+
+func TestRenderPanelPortuguese(t *testing.T) {
+	got := string(RenderPanel([]byte(panelFixture), "pt"))
+	for _, want := range []string{
+		`<html lang="pt-BR">`,
+		`<title>RF4 Servidor local</title>`,
+		`window.RF4_LANG="pt";`,
+		`aria-label="Idioma"`,
+		`aria-checked="true" data-lang="pt"`, `>Português (Brasil)</span>`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("pt 页面壳缺少 %q：%s", want, got)
+		}
+	}
+	for _, v := range extractAttrs(t, got) {
+		if cjkRE.MatchString(v) {
+			t.Fatalf("pt 页面壳用户可见文字仍含 CJK：%q（整页 %s）", v, got)
 		}
 	}
 }

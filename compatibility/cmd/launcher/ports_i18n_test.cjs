@@ -20,8 +20,9 @@ const TITLES = {
   en: 'RF4 Local Server',
   ru: 'RF4 · Локальный сервер',
   fr: 'RF4 Serveur local',
+  pt: 'RF4 Servidor local',
 };
-const HTML_LANG = { zh: 'zh-CN', en: 'en', ru: 'ru', fr: 'fr' };
+const HTML_LANG = { zh: 'zh-CN', en: 'en', ru: 'ru', fr: 'fr', pt: 'pt-BR' };
 
 function render(lang) {
   let s = rawHtml;
@@ -78,7 +79,7 @@ async function waitForPanelWithout(page, pattern) {
   }, pattern);
 }
 
-for (const lang of ['en', 'ru', 'fr']) {
+for (const lang of ['en', 'ru', 'fr', 'pt']) {
   test(lang + ' 页面端口面板与错误条零 CJK', async (t) => {
     const page = await openPage(t, lang);
     await waitForPanelWithout(page, CJK.source);

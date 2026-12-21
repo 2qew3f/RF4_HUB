@@ -461,6 +461,7 @@ func TestLaunchLocaleSync(t *testing.T) {
 		{"new choice", "ru", "", "RU", "RU"},
 		{"different PC", "", "", "FR", "FR"},
 		{"old gateway", "en", "", "", ""},
+		{"Portuguese preference", "pt", "", "EN", "EN"},
 		{"region override", "ru", "US", "US", "US"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -488,5 +489,50 @@ func TestLaunchLocaleSync(t *testing.T) {
 				t.Fatalf("resolved %q, want %q", p.resolved, tc.want)
 			}
 		})
+	}
+}
+
+func TestLaunchLocaleFallsBackFromPortugueseOnOldGateway(t *testing.T) {
+	clearRuntimeEnv(t)
+	attempts := 0
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		if attempts == 1 {
+			if r.PostFormValue("game_locale") != "pt" {
+				t.Fatalf("first attempt game_locale=%q", r.PostFormValue("game_locale"))
+			}
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"unsupported game locale"}`))
+			return
+		}
+		if r.PostFormValue("game_locale") != "" || r.PostFormValue("game_region") != "EN" {
+			t.Fatalf("fallback form locale=%q region=%q", r.PostFormValue("game_locale"), r.PostFormValue("game_region"))
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "game_region": "EN"})
+	}))
+	defer srv.Close()
+	cfg := config{Host: "127.0.0.1", Port: testServerPort(t, srv), certPEM: testServerCertPEM(srv)}
+	p := launchLocale{language: "pt"}
+	if err := p.verify(cfg, launcherSession{Login: "angler", Token: "test", Logintoken: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	if attempts != 2 || p.resolved != "EN" {
+		t.Fatalf("attempts=%d resolved=%q", attempts, p.resolved)
+	}
+}
+
+func TestHubSessionLaunchLocale(t *testing.T) {
+	clearRuntimeEnv(t)
+	if p := sessionLaunchLocale(runtimeOverrides{Language: "pt"}); p.language != "pt" || p.region != "" {
+		t.Fatalf("hub --lang pt = %+v", p)
+	}
+	if p := sessionLaunchLocale(runtimeOverrides{Language: "pt-BR"}); p.language != "pt" || p.region != "" {
+		t.Fatalf("hub --lang pt-BR = %+v", p)
+	}
+	if p := sessionLaunchLocale(runtimeOverrides{Language: "en", Region: "CN"}); p.region != "CN" || p.language != "" {
+		t.Fatalf("explicit region must win: %+v", p)
+	}
+	if p := sessionLaunchLocale(runtimeOverrides{}); p.language != "" || p.region != "" {
+		t.Fatalf("empty hub session must not invent a locale: %+v", p)
 	}
 }

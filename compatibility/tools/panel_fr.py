@@ -312,6 +312,10 @@ FR_BY_ZH = {
     "服务端必须处于停止状态，是否继续？": "Le serveur doit être arrêté. Continuer ?",
     "正在备份、替换并迁移数据库，请不要关闭面板。": "Sauvegarde et migration de la base en cours. Ne fermez pas cette page.",
     "存档迁移完成，可以启动服务端。": "Migration terminée. Vous pouvez démarrer le serveur.",
+    "未识别": "Non reconnu",
+    "组件版本不一致": "Versions des composants différentes",
+    "版本管理": "Gestion des versions",
+    "更新和修复请打开 RF4 Hub。": "Ouvrez RF4 Hub pour les mises à jour et la réparation.",
     "· 外部启动": "· démarré en externe",
 }
 

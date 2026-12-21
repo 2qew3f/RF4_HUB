@@ -39,7 +39,7 @@ type langSpec struct {
 
 // menu 的口径是**语言自称**，取 CLDR / UI 惯例写法：English、Русский、Français，
 // 中文写「简体中文」而不是「中文」，方便对照。
-// 三个非中文名都不含 CJK，所以这些字样同时充当「非中文页零中文」的证据：
+// 四个非中文名都不含 CJK，所以这些字样同时充当「非中文页零中文」的证据：
 // 看上去只是 UX，实际也是那组断言的载体，改之前先想清楚。
 //
 // 国旗是内联 SVG 而不是 emoji：Windows 的 Segoe UI Emoji 没有国旗字形，
@@ -50,6 +50,7 @@ const (
 	flagGB = "<rect width='24' height='18' fill='#012169'/><path d='M0 0 24 18M24 0 0 18' stroke='#fff' stroke-width='3.6'/><path d='M0 0 24 18M24 0 0 18' stroke='#c8102e' stroke-width='1.8'/><path d='M12 0v18M0 9h24' stroke='#fff' stroke-width='6'/><path d='M12 0v18M0 9h24' stroke='#c8102e' stroke-width='3.4'/>"
 	flagRU = "<rect width='24' height='6' fill='#fff'/><rect y='6' width='24' height='6' fill='#0039a6'/><rect y='12' width='24' height='6' fill='#d52b1e'/>"
 	flagFR = "<rect width='8' height='18' fill='#0055a4'/><rect x='8' width='8' height='18' fill='#fff'/><rect x='16' width='8' height='18' fill='#ef4135'/>"
+	flagBR = "<rect width='24' height='18' fill='#009c3b'/><path d='M12 1.8 22 9 12 16.2 2 9Z' fill='#ffdf00'/><circle cx='12' cy='9' r='3.7' fill='#002776'/><path d='M3.5 9.7Q12 7.7 20.5 9.7' stroke='#fff' stroke-width='1.1' fill='none'/>"
 )
 
 var langs = []langSpec{
@@ -59,6 +60,7 @@ var langs = []langSpec{
 	{code: "ru", htmlLang: "ru", title: "RF4 · Локальный сервер", native: "RU", menu: "Русский", flag: flagRU, aria: "Язык", accept: []string{"ru"}},
 	// 法文页：拉丁字母加变音符号，判据与 en/ru 一样是「零 CJK」（变音符号不在 CJK 区间）。
 	{code: "fr", htmlLang: "fr", title: "RF4 Serveur local", native: "FR", menu: "Français", flag: flagFR, aria: "Langue", accept: []string{"fr"}},
+	{code: "pt", htmlLang: "pt-BR", title: "RF4 Servidor local", native: "PT", menu: "Português (Brasil)", flag: flagBR, aria: "Idioma", accept: []string{"pt"}},
 }
 
 func langByCode(code string) *langSpec {
@@ -141,7 +143,7 @@ func LangFromRequest(r *http.Request) (string, bool) {
 
 // LangSwitchHTML 生成语言切换控件：一颗「国旗 + 本语言名 + 箭头」的按钮，展开是整张语言表。
 //
-// 收成一颗按钮而不是平铺：顶栏右侧只剩 ~200px，四语平铺会挤压同行按钮，
+// 收成一颗按钮而不是平铺：顶栏右侧只剩 ~200px，五语平铺会挤压同行按钮，
 // 而且要反过来靠加大顶栏内边距腾地方。做成按钮后宽度由字数决定，
 // 加语言只加菜单行、不改顶栏宽度。
 //

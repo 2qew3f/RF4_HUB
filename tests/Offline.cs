@@ -687,6 +687,30 @@ internal sealed partial class Offline
                     "explicit dark selection survives restart");
                 Fails(() => v.Preferences(v.State.Preferences with { Theme = "invalid" }), "reject unknown palette");
             }
+            var localeRoot = Combine(temp, "join-locale");
+            using (var v = new Vault(localeRoot))
+            {
+                Expect(v.JoinLanguage() == "", "automatic language is not submitted to the gateway");
+                v.Preferences(v.State.Preferences with { Language = "pt" });
+                Expect(v.JoinLanguage() == "pt", "explicit Portuguese preference is accepted");
+                var start = new System.Diagnostics.ProcessStartInfo("join.exe");
+                v.ApplyJoinLocale(start);
+                Expect(string.Join('|', start.ArgumentList) == "--lang|pt",
+                    "explicit Hub language is passed to the login component");
+                var previous = Environment.GetEnvironmentVariable("RF4_HUB_JOIN_REGION");
+                try
+                {
+                    Environment.SetEnvironmentVariable("RF4_HUB_JOIN_REGION", "br");
+                    var forced = new System.Diagnostics.ProcessStartInfo("join.exe");
+                    v.ApplyJoinLocale(forced);
+                    Expect(string.Join('|', forced.ArgumentList) == "--region|BR",
+                        "explicit Hub region override wins over interface language");
+                }
+                finally
+                {
+                    Environment.SetEnvironmentVariable("RF4_HUB_JOIN_REGION", previous);
+                }
+            }
             var reloadRoot = Combine(temp, "reload-validation");
             using (var v = new Vault(reloadRoot))
             {

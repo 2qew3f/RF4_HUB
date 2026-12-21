@@ -69,43 +69,41 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
     public async Task<object?> Execute(string action, JsonElement a, Work work)
     {
         if (vault.State.Preferences.LocalResourcesOnly) work = work.RestrictResources();
-        string Text(string key, string def = "") => a.TryGetProperty(key, out var x) ? x.GetString() ?? def : def;
-        bool Flag(string key) => a.TryGetProperty(key, out var x) && x.GetBoolean();
-        T Read<T>(string key) => a.GetProperty(key).Deserialize<T>(Disk.Json) ?? throw new HubError("请求信息不完整。");
-        string id = Text("id");
-        string? optional(string key) => Text(key).Length > 0 ? Chosen(Text(key)) : null;
+        var args = new RequestArguments(a);
+        string id = args.Text("id");
+        string? optional(string key) => args.Text(key).Length > 0 ? Chosen(args.Text(key)) : null;
         async Task<Setup> Resolved()
         {
-            var setup=Read<Setup>("setup");
+            var setup=args.Read<Setup>("setup");
             if (!Vault.NeedsPreparation(setup)) return setup;
             if (preview is not {} p || p.Vault!=vault || p.Id!=id ||
                 JsonSerializer.Serialize(p.Plan.Proposed,Disk.Json)!=JsonSerializer.Serialize(setup,Disk.Json))
                 throw new HubError("选择已变化，请重新预览。");
             preview = null;
-            return await vault.Provision(p.Plan,id,Flag("network") && p.Plan.RequiresNetwork ? work : work.LocalOnly());
+            return await vault.Provision(p.Plan,id,args.Flag("network") && p.Plan.RequiresNetwork ? work : work.LocalOnly());
         }
         switch (action)
         {
             case "state":
-                return Model(!Flag("themesLoaded"));
+                return Model(!args.Flag("themesLoaded"));
             case "selectWorld":
                 vault.SelectWorld(id);
                 break;
             case "reviewMods":
                 return vault.ReviewMods(id, work);
             case "reconcileMods":
-                return vault.ReconcileMods(id, Text("stamp"), Text("mode"), Text("key"), work);
+                return vault.ReconcileMods(id, args.Text("stamp"), args.Text("mode"), args.Text("key"), work);
             case "controller":
                 return await vault.Controller(id, work.Token);
             case "scan":
                 firstPlay = null;
                 lastScan = null;
                 var folder = optional("path") ?? "";
-                if (Flag("quick")) folder = Vault.GameFolder(folder);
-                return Remember(vault.Scan(folder, Flag("backup"), optional("manifest"), work, optional("server")));
+                if (args.Flag("quick")) folder = Vault.GameFolder(folder);
+                return Remember(vault.Scan(folder, args.Flag("backup"), optional("manifest"), work, optional("server")));
             case "moveExtras":
                 firstPlay = null;
-                if (lastScan?.ExtraBackup is not { } backupPlan || Text("token") != backupPlan.Token)
+                if (lastScan?.ExtraBackup is not { } backupPlan || args.Text("token") != backupPlan.Token)
                     throw new HubError("选择已变化，请重新预览。");
                 var confirmed = lastScan;
                 lastScan = null;
@@ -114,25 +112,25 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
                 firstPlay = null;
                 return firstPlay = vault.ReviewFirstPlay(id, lastScan, work.LocalOnly());
             case "firstPlay":
-                if (firstPlay is not {} accepted || accepted.Token != Text("token"))
+                if (firstPlay is not {} accepted || accepted.Token != args.Text("token"))
                     throw new HubError("选择已变化，请重新预览。");
                 UnifiedEntry.CheckLogin();
                 Require(!vault.Runtime().Busy, "请先关闭当前环境或游戏。");
-                return await vault.PrepareFirstPlay(accepted, Text("name", "我的单机"), Flag("linked"),
-                    Flag("network") && accepted.Server?.Local == false ? work : work.LocalOnly());
+                return await vault.PrepareFirstPlay(accepted, args.Text("name", "我的单机"), args.Flag("linked"),
+                    args.Flag("network") && accepted.Server?.Local == false ? work : work.LocalOnly());
             case "rescan":
                 firstPlay = null;
                 var from = vault.State.Externals.Single(x => x.Id == id).Check;
                 lastScan = null;
                 return Remember(vault.Scan(from.Directory, from.WithBackup, from.Depot, work, from.RootServer));
             case "register":
-                return vault.Register((lastScan ?? throw new HubError("请重新检查目录。")) with { ExtraBackup = null }, Text("name"));
+                return vault.Register((lastScan ?? throw new HubError("请重新检查目录。")) with { ExtraBackup = null }, args.Text("name"));
             case "base":
-                return vault.ImportBase(lastScan ?? throw new HubError("请先检查目录。"), work, Flag("linked"));
+                return vault.ImportBase(lastScan ?? throw new HubError("请先检查目录。"), work, args.Flag("linked"));
             case "changeStorage":
-                return vault.ChangeStorage(id, Flag("linked"), optional("path"), work);
+                return vault.ChangeStorage(id, args.Flag("linked"), optional("path"), work);
             case "relink":
-                return vault.Relink(id, Chosen(Text("path")), work);
+                return vault.Relink(id, Chosen(args.Text("path")), work);
             case "relinkScan":
                 var scan = lastScan ?? throw new HubError("请先检查目录。");
                 Require(scan.Verdict == "package" && scan.Build == vault.State.Base(id).Build, "请重新检查目录。");
@@ -145,79 +143,79 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
             case "optimize":
                 return vault.Optimize(id, work);
             case "refresh":
-                return await vault.Releases(work, Flag("preview"));
+                return await vault.Releases(work, args.Flag("preview"));
             case "modAssets":
                 return await vault.FindModAssets(id, work);
             case "acquireMod":
-                return await vault.AcquireMod(id, Read<Vault.ModAsset>("asset"), work);
+                return await vault.AcquireMod(id, args.Read<Vault.ModAsset>("asset"), work);
             case "community":
                 return await vault.RefreshCommunity(work);
             case "inspectServer":
                 serverCheck = null;
-                var release = vault.State.Releases.Single(r => r.Tag == Text("tag"));
+                var release = vault.State.Releases.Single(r => r.Tag == args.Text("tag"));
                 return serverCheck = vault.CheckServer(release, work.LocalOnly());
             case "download":
-                if (serverCheck is not {} checkedServer || checkedServer.Tag != Text("tag") ||
-                    checkedServer.Sha256 != Text("sha256")) throw new HubError("服务版本已变化，请重新检查。");
-                if (checkedServer.Kind == "invalid" && Flag("network"))
+                if (serverCheck is not {} checkedServer || checkedServer.Tag != args.Text("tag") ||
+                    checkedServer.Sha256 != args.Text("sha256")) throw new HubError("服务版本已变化，请重新检查。");
+                if (checkedServer.Kind == "invalid" && args.Flag("network"))
                     checkedServer = checkedServer with { Kind = "missing" };
-                return await vault.InstallServer(checkedServer, Flag("network") ? work : work.LocalOnly());
+                return await vault.InstallServer(checkedServer, args.Flag("network") ? work : work.LocalOnly());
             case "server":
-                return vault.ImportServer(Chosen(Text("path")), work);
+                return vault.ImportServer(Chosen(args.Text("path")), work);
             case "autoFramework":
                 return vault.PrepareClient(work);
             case "framework":
-                return vault.ImportFramework(Chosen(Text("path")), work);
+                return vault.ImportFramework(Chosen(args.Text("path")), work);
             case "mod":
-                return vault.ImportMod(Chosen(Text("path")), work);
+                return vault.ImportMod(Chosen(args.Text("path")), work);
             case "revisions":
-                return await vault.Discover(work, a.GetProperty("page").GetInt32(), sources:Flag("sources"));
+                return await vault.Discover(work, a.GetProperty("page").GetInt32(), sources:args.Flag("sources"));
             case "reviewClient":
                 clientPreview = null;
-                return clientPreview = vault.ReviewClient(Text("revision"), optional("path"), work);
+                return clientPreview = vault.ReviewClient(args.Text("revision"), optional("path"), work);
             case "buildClient":
-                if (Text("revision") == "") throw new HubError("请重新预览。");
-                if (vault.Builds().Any(r => r.Commit == Text("revision") && r.Release != null))
+                if (args.Text("revision") == "") throw new HubError("请重新预览。");
+                if (vault.Builds().Any(r => r.Commit == args.Text("revision") && r.Release != null))
                 {
-                    if (clientPreview is not {} client || client.Revision?.Commit != Text("revision"))
+                    if (clientPreview is not {} client || client.Revision?.Commit != args.Text("revision"))
                         throw new HubError("请重新预览。");
-                    var installed = await vault.InstallClient(client, Flag("network") && client.Bytes > 0 ? work : work.LocalOnly());
+                    var installed = await vault.InstallClient(client, args.Flag("network") && client.Bytes > 0 ? work : work.LocalOnly());
                     clientPreview = null;
                     return installed;
                 }
-                return await vault.BuildClient(Text("revision"), optional("path"), work);
+                return await vault.BuildClient(args.Text("revision"), optional("path"), work);
             case "buildServer":
-                return await vault.PrepareServer(Text("revision"),work);
+                return await vault.PrepareServer(args.Text("revision"),work);
             case "build":
                 return await vault.BuildEnhanced(id, optional("go"), work);
             case "readPlan":
-                return vault.ResolvePlan(Disk.Read<SharePlan>(Chosen(Text("path")), 1048576));
+                return vault.ResolvePlan(Disk.Read<SharePlan>(Chosen(args.Text("path")), 1048576));
             case "resolve":
-                return vault.ResolvePlan(Read<SharePlan>("profile"));
+                return vault.ResolvePlan(args.Read<SharePlan>("profile"));
             case "plan":
                 preview=null;
-                var plan=await vault.PreviewInstall(Read<Setup>("setup"),id,optional("componentPath"),work);
+                var plan=await vault.PreviewInstall(args.Read<Setup>("setup"),id,optional("componentPath"),work);
                 preview=(vault,id,plan);
                 return plan;
             case "transferPlayers":
                 transferPreview = null;
-                return vault.TransferPlayers(Read<TransferRequest>("transfer"), work);
+                return vault.TransferPlayers(args.Read<TransferRequest>("transfer"), work);
             case "previewTransfer":
                 transferPreview = null;
-                var requestPlan = Read<TransferRequest>("transfer");
+                var requestPlan = args.Read<TransferRequest>("transfer");
                 var transfer = vault.PreviewTransfer(requestPlan, work);
                 transferPreview = (vault, requestPlan, transfer.Stamp);
                 return transfer;
             case "applyTransfer":
-                if (transferPreview is not { } reviewed || reviewed.Vault != vault || reviewed.Stamp != Text("stamp"))
+                if (transferPreview is not { } reviewed || reviewed.Vault != vault || reviewed.Stamp != args.Text("stamp"))
                     throw new HubError("请先重新检查迁移方案。");
                 transferPreview = null;
-                return vault.ApplyTransfer(reviewed.Request, reviewed.Stamp, Text("confirmation"), work);
+                return vault.ApplyTransfer(reviewed.Request, reviewed.Stamp, args.Text("confirmation"), work);
             case "create":
-                return vault.Create(Text("name"), Read<int>("cover"), await Resolved(), work,
-                Text("clone"), Text("restore"), Text("external"));
+                return vault.Create(args.Text("name"), args.Read<int>("cover"), await Resolved(), work,
+                args.Text("clone"), args.Text("restore"), args.Text("external"));
             case "edit":
-                return vault.EditWorld(id, Text("name"), Read<int>("cover"), Flag("pinned"), Flag("archived"));
+                return vault.EditWorld(id, args.Text("name"), args.Read<int>("cover"), args.Flag("pinned"), args.Flag("archived"));
             case "enqueue":
                 vault.Enqueue(id, await Resolved());
                 break;
@@ -229,17 +227,17 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
             case "undo":
                 return vault.Undo(id, work);
             case "roomLogin": case "roomStatus": case "roomCreate": case "roomInvite": case "roomRevoke": case "roomPlay":
-                return await vault.Room(id,action,Text("user"),Text("password"),Text("endpoint"),work);
+                return await vault.Room(id,action,args.Text("user"),args.Text("password"),args.Text("endpoint"),work);
             case "retryAdmin":
                 await vault.RetryAdmin(id,work.Token);
                 break;
             case "favoriteList":
                 return vault.FavoriteList();
             case "favoriteSave":
-                return vault.SaveFavorite(Text("favoriteId"), Text("name"), Text("world"), Text("server"),
-                    Text("key"), Text("account"), Text("password"), Flag("clear"));
+                return vault.SaveFavorite(args.Text("favoriteId"), args.Text("name"), args.Text("world"), args.Text("server"),
+                    args.Text("key"), args.Text("account"), args.Text("password"), args.Flag("clear"));
             case "favoriteDelete":
-                vault.DeleteFavorite(Text("favoriteId"));
+                vault.DeleteFavorite(args.Text("favoriteId"));
                 break;
             case "favoriteReset":
                 Disk.NoLinks(vault.FavoritePath);
@@ -247,10 +245,10 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
                 break;
             case "favoriteUse":
             case "joinLan":
-                return vault.JoinGuest(Chosen(Text("path")), action == "favoriteUse" ? Text("favoriteId") : "",
-                    action == "joinLan" ? Text("invitation") : "", work);
+                return vault.JoinGuest(Chosen(args.Text("path")), action == "favoriteUse" ? args.Text("favoriteId") : "",
+                    action == "joinLan" ? args.Text("invitation") : "", work);
             case "playerLogin":
-                return vault.SubmitPlayer(Text("token"), Text("account"), Text("password"), Flag("remember"), work);
+                return vault.SubmitPlayer(args.Text("token"), args.Text("account"), args.Text("password"), args.Flag("remember"), work);
             case "restoreConnection":
                 vault.RestoreConnection(work);
                 break;
@@ -278,10 +276,10 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
                 vault.CheckBackup(id, work);
                 break;
             case "removeWorld":
-                vault.RemoveWorld(id, Text("name"), work);
+                vault.RemoveWorld(id, args.Text("name"), work);
                 break;
             case "removeBackup":
-                vault.RemoveBackup(id, Text("name"));
+                vault.RemoveBackup(id, args.Text("name"));
                 break;
             case "removeSnapshot":
                 vault.ForgetSnapshot(id);
@@ -290,7 +288,7 @@ public sealed class HubSession(Vault vault, Func<string, string> Chosen, string?
                 vault.ReleaseItem(id);
                 break;
             case "settings":
-                vault.Preferences(Read<Preferences>("prefs"));
+                vault.Preferences(args.Read<Preferences>("prefs"));
                 break;
             case "compactAssets":
                 vault.CompactAssets();

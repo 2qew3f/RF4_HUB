@@ -60,10 +60,8 @@ internal sealed partial class HubForm
             request = root.GetProperty("id").GetString()!;
             action = root.GetProperty("action").GetString()!;
             var a = root.GetProperty("args");
-            string Text(string key, string def = "") => a.TryGetProperty(key, out var x) ? x.GetString() ?? def : def;
-            bool Flag(string key) => a.TryGetProperty(key, out var x) && x.GetBoolean();
-            T Read<T>(string key) => a.GetProperty(key).Deserialize<T>(Disk.Json) ?? throw new HubError("请求信息不完整。");
-            world = Text("id");
+            var args = new RequestArguments(a);
+            world = args.Text("id");
             string id = world;
             var token = request;
             void Result(object? value) => Send(new
@@ -79,16 +77,16 @@ internal sealed partial class HubForm
                 return;
             }
             bool localResources = vault.State.Preferences.LocalResourcesOnly;
-            if (action == "settings" && Read<Preferences>("prefs").LocalResourcesOnly && !localResources)
+            if (action == "settings" && args.Read<Preferences>("prefs").LocalResourcesOnly && !localResources)
             {
                 Require(!checkingUpdate && backgroundStop == null, "请先等待当前任务完成。");
                 Require(!vault.Runtime().Busy, "请先关闭当前环境或游戏。");
             }
-            if (localResources && (action is "hubUpdates" or "hubBackground" || action == "installHub" && Text("path") == ""))
+            if (localResources && (action is "hubUpdates" or "hubBackground" || action == "installHub" && args.Text("path") == ""))
                 throw new HubError("已启用仅使用本地资源。请导入本地包，或在设置中关闭此选项。");
             if (action == "hubUpdates")
             {
-                bool manual = Flag("manual");
+                bool manual = args.Flag("manual");
                 if (!manual && !vault.State.Preferences.CheckUpdates) { Result(null); return; }
                 var lookup = await CheckUpdate(manual);
                 if (!terminating) Result(lookup);
@@ -97,7 +95,7 @@ internal sealed partial class HubForm
             if (action=="hubResult") { Result(LastUpdate()); return; }
             if (action=="hubBackground")
             {
-                var ready=await StageBackground(Text("version"));
+                var ready=await StageBackground(args.Text("version"));
                 if (!terminating) Result(ready);
                 return;
             }
@@ -110,19 +108,19 @@ internal sealed partial class HubForm
                     Result(local==null?null:new { path=local, version=updates.LocalVersion(local) });
                     return;
                 case "editionImpact":
-                    Result(Read<EditionImpact>("draft").Disabled());
+                    Result(args.Read<EditionImpact>("draft").Disabled());
                     return;
                 case "pick":
-                    Result(Pick(Text("kind")));
+                    Result(Pick(args.Text("kind")));
                     return;
                 case "pickPortrait":
                     Result(PickPortrait());
                     return;
                 case "readPortrait":
-                    Result(ReadPortrait(Text("key")));
+                    Result(ReadPortrait(args.Text("key")));
                     return;
                 case "importTheme":
-                    var bundle = Text("kind") == "bundle";
+                    var bundle = args.Text("kind") == "bundle";
                     using (var picker = new OpenFileDialog {
                         Filter = bundle ? "RF4 Hub |*.rf4theme" : "JSON |*.json",
                         CheckFileExists = true
@@ -146,7 +144,7 @@ internal sealed partial class HubForm
                         Require(!Disk.Inside(vault.Root, save.FileName) &&
                             Path.GetExtension(save.FileName).Equals(".rf4theme", StringComparison.OrdinalIgnoreCase),
                             "请在资料库外保存为 .rf4theme 文件。");
-                        ThemeBundle.Write(save.FileName, Read<Dictionary<string,string>>("files"));
+                        ThemeBundle.Write(save.FileName, args.Read<Dictionary<string,string>>("files"));
                         Result(true);
                     }
                     return;
@@ -156,14 +154,14 @@ internal sealed partial class HubForm
                     Result(SaveAs(design, false, theme: true));
                     return;
                 case "profile":
-                    Result(SaveAs(vault.ExportPlan(vault.State.World(id).Setup, Flag("settings")), true));
+                    Result(SaveAs(vault.ExportPlan(vault.State.World(id).Setup, args.Flag("settings")), true));
                     return;
                 case "report":
                     previewReport = (id, Report(id));
                     Result(previewReport.Value.Report);
                     return;
                 case "copyFeedback":
-                    var feedback = Text("feedback");
+                    var feedback = args.Text("feedback");
                     Require(feedback.Length is > 0 and <= 24000, "反馈摘要过长，请改用导出。");
                     Clipboard.SetText(feedback);
                     Result(true);
@@ -207,7 +205,7 @@ internal sealed partial class HubForm
                     Result(true);
                     return;
                 case "open":
-                    string target = Text("kind") switch
+                    string target = args.Text("kind") switch
                     {
                         "library" => vault.Root,
                         "world" => vault.WorldPath(vault.State.World(id).Id),
@@ -229,9 +227,9 @@ internal sealed partial class HubForm
                     Result(true);
                     return;
                 case "switchRoot":
-                    bool existingOnly = Flag("existingOnly");
-                    var path = Flag("beside") ? Program.DefaultRoot : Chosen(Text("path"));
-                    if (!existingOnly && !Flag("beside") && !Program.BesideHub(path) && !File.Exists(Path.Combine(path, ".hub")))
+                    bool existingOnly = args.Flag("existingOnly");
+                    var path = args.Flag("beside") ? Program.DefaultRoot : Chosen(args.Text("path"));
+                    if (!existingOnly && !args.Flag("beside") && !Program.BesideHub(path) && !File.Exists(Path.Combine(path, ".hub")))
                         path = Path.Combine(path, "RF4 Hub Library");
                     if (!CI.Equals(vault.Root, path))
                     {
@@ -272,7 +270,7 @@ internal sealed partial class HubForm
             if (action=="installHub")
             {
                 installingHub=true;
-                try { await InstallUpdate(Text("version"),Text("path")==""?null:Chosen(Text("path")),work); }
+                try { await InstallUpdate(args.Text("version"),args.Text("path")==""?null:Chosen(args.Text("path")),work); }
                 finally { installingHub=false; }
                 return;
             }

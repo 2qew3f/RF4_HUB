@@ -567,6 +567,7 @@ internal sealed partial class Offline
             CheckLocalResources();
             CheckServerReleases();
             CheckCore();
+            CheckRequestArguments();
             CheckOfflineResources();
             CheckFirstPlay();
             PortraitChecks();

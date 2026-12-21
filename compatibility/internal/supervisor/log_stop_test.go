@@ -9,6 +9,44 @@ import (
 	"time"
 )
 
+func TestStopDuringBackoffFinalizesBeforeNotification(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(filepath.Dir(exe), "config.yaml", t.TempDir())
+	defer s.Close()
+	p := s.procs["gateway"]
+	p.spec.ExeName = filepath.Base(exe)
+	p.spec.Args = []string{"-test.run=^$"}
+	if err := s.launch(p); err != nil {
+		t.Fatal(err)
+	}
+	var states []ProcState
+	s.SetStateCallback(func() {
+		state := s.procState("gateway")
+		states = append(states, state)
+		switch state {
+		case StateBackoff:
+			if err := s.StopOne("gateway"); err != nil {
+				t.Fatal(err)
+			}
+		case StateStopped:
+			if p.pid != 0 || p.build != nil || !p.buildRead.IsZero() || p.logFile != nil {
+				t.Fatal("停止通知早于进程状态和日志句柄清理")
+			}
+			data, err := os.ReadFile(s.LogFilePath("gateway"))
+			if err != nil || strings.Count(string(data), "[gateway] 已停止") != 1 {
+				t.Fatalf("停止通知时应恰有一条落盘的停止日志: %q, %v", data, err)
+			}
+		}
+	})
+	s.supervise(p)
+	if len(states) != 2 || states[0] != StateBackoff || states[1] != StateStopped {
+		t.Fatalf("状态通知顺序: %v", states)
+	}
+}
+
 // 停止路径的真实回归：子进程 stdout 尾行和 supervise 的“已停止”都必须落盘，
 // 句柄只能在两者都写完之后关闭。旧实现在 StopOne 里立刻关句柄，最终行只留在内存。
 func TestStopOneFinalLineAndTailReachLogFile(t *testing.T) {

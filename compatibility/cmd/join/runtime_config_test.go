@@ -190,6 +190,57 @@ func TestRuntimeResolverOverridePriority(t *testing.T) {
 	}
 }
 
+func TestRuntimeResolverMapsLanguageToRegion(t *testing.T) {
+	clearRuntimeEnv(t)
+	setPackagedConfigForTest(t, "127.0.0.1", 443, "CN")
+	exe := t.TempDir()
+	resolver := runtimeResolver{exeDir: exe, cacheDir: t.TempDir()}
+	base := packagedDefaults()
+	base.Cert = filepath.Join(exe, "server.crt")
+	base.Region, base.localRegion, base.regionFromLocal = "CN", "CN", true
+	resolve := func(local config, cli runtimeOverrides) runtimeConfig {
+		t.Helper()
+		got, err := resolver.resolve(local, cli, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	saved := base
+	saved.Language = "fr"
+	if got := resolve(saved, runtimeOverrides{}); got.Config.Region != "FR" || got.Sources.Region != sourceUI {
+		t.Fatalf("saved language did not map to FR from UI: region=%q source=%q", got.Config.Region, got.Sources.Region)
+	}
+	if got := resolve(saved, runtimeOverrides{Language: "ru"}); got.Config.Region != "RU" || got.Sources.Region != sourceCLI {
+		t.Fatalf("CLI language did not override saved language: region=%q source=%q", got.Config.Region, got.Sources.Region)
+	}
+
+	t.Setenv("RF4_JOIN_LANG", "en")
+	if got := resolve(saved, runtimeOverrides{}); got.Config.Region != "EN" || got.Sources.Region != sourceEnv {
+		t.Fatalf("environment language did not override saved language: region=%q source=%q", got.Config.Region, got.Sources.Region)
+	}
+	if got := resolve(saved, runtimeOverrides{Language: "ru"}); got.Config.Region != "RU" || got.Sources.Region != sourceCLI {
+		t.Fatalf("CLI language did not override environment language: region=%q source=%q", got.Config.Region, got.Sources.Region)
+	}
+
+	noSaved := base
+	if got := resolve(noSaved, runtimeOverrides{Language: "fr"}); got.Config.Region != "FR" || got.Sources.Region != sourceCLI {
+		t.Fatalf("explicit CLI language did not map to FR: region=%q source=%q", got.Config.Region, got.Sources.Region)
+	}
+	if got := resolve(noSaved, runtimeOverrides{Language: "fr", Region: "us"}); got.Config.Region != "US" || got.Sources.Region != sourceCLI {
+		t.Fatalf("--region did not override CLI language: region=%q source=%q", got.Config.Region, got.Sources.Region)
+	}
+
+	t.Setenv("RF4_JOIN_REGION", "gb")
+	if got := resolve(noSaved, runtimeOverrides{Language: "fr"}); got.Config.Region != "GB" || got.Sources.Region != sourceEnv {
+		t.Fatalf("environment region did not override language: region=%q source=%q", got.Config.Region, got.Sources.Region)
+	}
+	if got := resolve(noSaved, runtimeOverrides{Language: "fr", Region: "us"}); got.Config.Region != "US" || got.Sources.Region != sourceCLI {
+		t.Fatalf("--region did not override environment region: region=%q source=%q", got.Config.Region, got.Sources.Region)
+	}
+}
+
 func TestRuntimeResolverUIServerPriority(t *testing.T) {
 	clearRuntimeEnv(t)
 	setPackagedConfigForTest(t, "127.0.0.1", 443, "CN")

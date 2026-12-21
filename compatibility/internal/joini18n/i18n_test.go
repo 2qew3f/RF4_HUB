@@ -83,7 +83,7 @@ func TestReconcileStartupLanguage(t *testing.T) {
 func TestCoreTranslationsHaveNoChineseForLatinAndCyrillicLanguages(t *testing.T) {
 	keys := []string{
 		"RF4 开源版启动器",
-		"RF4 诊断报告", "RF4 诊断工具", "报告已保存", "日志文件：", "账号或密码错误", "各项检查正常。",
+		"RF4 诊断报告", "RF4 诊断工具", "报告已保存", "日志文件：", "配置文件正常", "各项检查正常。",
 	}
 	for _, lang := range []string{"en", "fr", "ru"} {
 		for _, key := range keys {

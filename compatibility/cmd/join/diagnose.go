@@ -51,7 +51,7 @@ func (s diagnoseSummary) Conclusion() string {
 	case s.Fails > 0:
 		return joinTextf("发现 %d 个阻断性问题、%d 个待修复项（详见下方 [失败]）。", s.Fails, s.Warns)
 	case s.Warns > 0:
-		return joinTextf("没有阻断性问题，有 %d 个待修复项（多数点一次「启动游戏加入服务器」会自动处理）。", s.Warns)
+		return joinTextf("没有阻断性问题，有 %d 个待修复项（多数在 RF4 Hub 中重新启动当前环境后会自动处理）。", s.Warns)
 	default:
 		return joinText("各项检查正常。")
 	}
@@ -158,7 +158,7 @@ func collectDiagnose(opts diagOptions) diagnoseSummary {
 	if isElevated() {
 		add("info", "权限: 管理员")
 	} else {
-		add("info", "权限: 普通用户（启动器写 hosts、装证书时会弹一次 UAC）")
+		add("info", "权限: 普通用户（RF4 Hub 写 hosts、装证书时会弹一次 UAC）")
 	}
 	logTailInfo(add)
 
@@ -297,7 +297,7 @@ func collectDiagnose(opts diagOptions) diagnoseSummary {
 		if hostsOK {
 			add("ok", "hosts 映射正确")
 		} else {
-			add("warn", "hosts 映射不正确: %s（启动器点启动时会自动提权修正）", strings.Join(notes, "；"))
+			add("warn", "hosts 映射不正确: %s（在 RF4 Hub 中启动游戏时会自动提权修正）", strings.Join(notes, "；"))
 		}
 		dnsGot := ""
 		if os.Getenv("RF4_HUB_LOCAL_ONLY") == "1" {
@@ -338,7 +338,7 @@ func collectDiagnose(opts diagOptions) diagnoseSummary {
 			} else if !canFixEndpoint {
 				add("info", "尚未验证房主网关，跳过证书安装建议")
 			} else {
-				add("warn", "证书未安装到受信任根存储（启动器点启动时会自动安装）")
+				add("warn", "证书未安装到受信任根存储（在 RF4 Hub 中启动游戏时会自动安装）")
 			}
 		}
 	}
@@ -370,7 +370,7 @@ func collectDiagnose(opts diagOptions) diagnoseSummary {
 			case "other":
 				add("fail", "本机 443 被其他未知程序占用，登录代理无法启动；请在任务管理器排查并杀掉占用 443 的进程后重试")
 			default:
-				add("warn", "本机 443 当前没有监听：点「启动游戏加入服务器」后启动器才会起代理；如果点了启动还是连不上，请把日志一并发回")
+				add("warn", "本机 443 当前没有监听：在 RF4 Hub 中启动游戏后才会起代理；如果启动后还是连不上，请把日志一并发回")
 			}
 		}
 	case diagMode == connModeLAN:
@@ -392,7 +392,7 @@ func collectDiagnose(opts diagOptions) diagnoseSummary {
 			add("fail", "%s", formatPort443ConflictReport(o, false))
 		default:
 			if conn, err := net.DialTimeout("tcp", addr, 800*time.Millisecond); err != nil {
-				add("fail", "本机 443 未监听（%s 无法连接）：请先在「服务器管理」启动服务端 gateway.exe", addr)
+				add("fail", "本机 443 未监听（%s 无法连接）：请先在 RF4 Hub 中启动当前环境，等待服务端 gateway.exe 就绪", addr)
 			} else {
 				conn.Close()
 				if probePort443TLS(certThumb) == "ours" {
@@ -408,10 +408,10 @@ func collectDiagnose(opts diagOptions) diagnoseSummary {
 	if quickIsGameExe(game) {
 		add("ok", "游戏可执行文件: %s", game)
 	} else if found := findGame(); found != "" {
-		add("warn", "配置里的游戏路径不可用（%q），自动查到 %s；在窗口里重新选择后会保存", game, found)
+		add("warn", "配置里的游戏路径不可用（%q），自动查到 %s；在 RF4 Hub 中重新选择游戏目录后会保存", game, found)
 		game = found
 	} else {
-		add("fail", "找不到 rf4_x64.exe：请在启动器窗口点「浏览…」选择游戏文件")
+		add("fail", "找不到 rf4_x64.exe：请在 RF4 Hub 的「我的环境」中选择包含该文件的游戏目录")
 		game = ""
 	}
 	running := gameRunning()
@@ -421,7 +421,7 @@ func collectDiagnose(opts diagOptions) diagnoseSummary {
 		} else if step == nil {
 			add("ok", "GameAssembly.dll 为原始版本")
 		} else {
-			add("warn", "GameAssembly.dll 被第三方登录器改过，启动器会自动备份并还原（需要先退出游戏）")
+			add("warn", "GameAssembly.dll 被第三方登录器改过，RF4 Hub 启动游戏时会自动备份并还原（需要先退出游戏）")
 		}
 	}
 	if running {
@@ -431,16 +431,16 @@ func collectDiagnose(opts diagOptions) diagnoseSummary {
 	add("info", "配置文件: %s", cfgPath)
 	if raw, err := os.ReadFile(cfgPath); err != nil {
 		if os.IsNotExist(err) {
-			add("info", "未发现本地 join.json，当前使用启动器内置配置")
+			add("info", "未发现本地 join.json，当前使用 RF4 Hub 内置配置")
 		} else {
-			add("warn", "读不到配置文件（%v），启动器会使用内置默认配置", err)
+			add("warn", "读不到配置文件（%v），RF4 Hub 会使用内置默认配置", err)
 		}
 	} else {
 		var parsed config
 		if err := json.Unmarshal([]byte(strings.TrimPrefix(string(raw), "\ufeff")), &parsed); err != nil {
-			add("warn", "配置文件格式损坏，启动器会自动还原")
+			add("warn", "配置文件格式损坏，RF4 Hub 会自动还原")
 		} else if issue := validateConfigContent(parsed); issue != "" {
-			add("warn", "配置文件内容异常（%s），启动器会自动还原", issue)
+			add("warn", "配置文件内容异常（%s），RF4 Hub 会自动还原", issue)
 		} else {
 			add("ok", "配置文件正常")
 		}
@@ -516,9 +516,9 @@ func isLoopbackHost(host string) bool {
 func logTailInfo(add func(level, format string, args ...any)) {
 	path := filepath.Join(exeDir(), logFileName)
 	if st, err := os.Stat(path); err == nil {
-		add("info", "启动器日志: %s（最后修改 %s，%d 字节）", path, st.ModTime().Format("2006-01-02 15:04:05"), st.Size())
+		add("info", "连接组件日志: %s（最后修改 %s，%d 字节）", path, st.ModTime().Format("2006-01-02 15:04:05"), st.Size())
 	} else {
-		add("info", "启动器日志: 未找到（说明启动器还没在这台电脑上运行过）")
+		add("info", "连接组件日志: 未找到（说明连接组件还没在这台电脑上运行过）")
 	}
 }
 

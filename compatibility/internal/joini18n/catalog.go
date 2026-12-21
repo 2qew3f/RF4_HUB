@@ -26,20 +26,15 @@ var catalog = map[string]translation{
 		Fr: "Restauration rapide RF4",
 		Ru: "Быстрое восстановление RF4",
 	},
-	"登录": {
-		En: "Sign in",
-		Fr: "Connexion",
-		Ru: "Войти",
-	},
 	"发现 %d 个阻断性问题、%d 个待修复项（详见下方 [失败]）。": {
 		En: "Found %d blocking issues and %d items to repair (see [Failed] below).",
 		Fr: "%d problèmes bloquants et %d éléments à réparer (voir [Échec] ci-dessous).",
 		Ru: "Найдено %d блокирующих проблем и %d элементов для исправления (см. [Ошибка] ниже).",
 	},
-	"没有阻断性问题，有 %d 个待修复项（多数点一次「启动游戏加入服务器」会自动处理）。": {
-		En: "No blocking issues. There are %d items to repair; starting the game usually fixes most of them.",
-		Fr: "Aucun problème bloquant. %d éléments sont à réparer ; le lancement du jeu en corrige généralement la plupart.",
-		Ru: "Блокирующих проблем нет. Есть %d элементов для исправления; большинство исправляется при запуске игры.",
+	"没有阻断性问题，有 %d 个待修复项（多数在 RF4 Hub 中重新启动当前环境后会自动处理）。": {
+		En: "No blocking issues. There are %d items to repair; restarting the current environment in RF4 Hub usually fixes most of them.",
+		Fr: "Aucun problème bloquant. %d éléments sont à réparer ; redémarrer l’environnement actuel dans RF4 Hub en corrige généralement la plupart.",
+		Ru: "Блокирующих проблем нет. Есть %d элементов для исправления; перезапуск текущей среды в RF4 Hub обычно устраняет большинство из них.",
 	},
 	"各项检查正常。": {
 		En: "All checks are normal.",
@@ -165,130 +160,5 @@ var catalog = map[string]translation{
 		En: "Virtual LAN (TUN Adapter)",
 		Fr: "LAN virtuel (Adaptateur TUN)",
 		Ru: "Виртуальная ЛВС (TUN-адаптер)",
-	},
-	"登录状态已失效（密码可能已修改或账号已停用），请重新登录": {
-		En: "Sign-in session is no longer valid (password changed or account disabled); please sign in again.",
-		Fr: "La session n’est plus valide (mot de passe modifié ou compte désactivé) ; veuillez vous reconnecter.",
-		Ru: "Сеанс входа недействителен (пароль изменён или аккаунт отключён); войдите снова.",
-	},
-	"账号或密码错误": {
-		En: "Incorrect account or password",
-		Fr: "Compte ou mot de passe incorrect",
-		Ru: "Неверный аккаунт или пароль",
-	},
-	"请填写账号和密码": {
-		En: "Enter your account and password",
-		Fr: "Saisissez votre compte et votre mot de passe",
-		Ru: "Введите аккаунт и пароль",
-	},
-	"请填写服务器 IP/地址": {
-		En: "Enter the server IP or address",
-		Fr: "Saisissez l’IP ou l’adresse du serveur",
-		Ru: "Введите IP или адрес сервера",
-	},
-	"服务器地址为空": {
-		En: "Server address is empty",
-		Fr: "L’adresse du serveur est vide",
-		Ru: "Адрес сервера пуст",
-	},
-	"请填写游戏根目录": {
-		En: "Enter the game root directory",
-		Fr: "Saisissez le dossier racine du jeu",
-		Ru: "Укажите корневую папку игры",
-	},
-	"登录尝试过于频繁，请稍后重试": {
-		En: "Too many sign-in attempts; please try again later",
-		Fr: "Trop de tentatives de connexion ; réessayez plus tard",
-		Ru: "Слишком много попыток входа; повторите позже",
-	},
-	"登录请求被网关拒绝": {
-		En: "Sign-in request was rejected by the gateway",
-		Fr: "La demande de connexion a été refusée par la passerelle",
-		Ru: "Запрос входа отклонён шлюзом",
-	},
-	"网关登录或证书服务暂不可用": {
-		En: "Gateway login or certificate service is temporarily unavailable",
-		Fr: "Le service de connexion ou de certificat de la passerelle est temporairement indisponible",
-		Ru: "Служба входа или сертификатов шлюза временно недоступна",
-	},
-	"登录响应证书与 TLS 对端证书不一致": {
-		En: "Login response certificate does not match the TLS peer certificate",
-		Fr: "Le certificat de la réponse de connexion ne correspond pas au certificat TLS",
-		Ru: "Сертификат ответа входа не совпадает с сертификатом TLS",
-	},
-	"登录响应缺少有效令牌或到期时间": {
-		En: "Login response is missing a valid token or expiration time",
-		Fr: "La réponse de connexion ne contient pas de jeton valide ou de date d’expiration",
-		Ru: "В ответе входа отсутствует действительный токен или срок действия",
-	},
-	"登录响应超出大小限制": {
-		En: "Login response exceeded size limit",
-		Fr: "La réponse de connexion dépasse la taille maximale",
-		Ru: "Ответ входа превысил допустимый размер",
-	},
-	"登录缓存不完整": {
-		En: "Cached login session is incomplete",
-		Fr: "Le cache de connexion est incomplet",
-		Ru: "Кэш сеанса входа неполон",
-	},
-	"登录缓存属于其他服务器": {
-		En: "Cached login belongs to a different server",
-		Fr: "La session en cache appartient à un autre serveur",
-		Ru: "Кэш входа относится к другому серверу",
-	},
-	"登录缓存属于其他账号": {
-		En: "Cached login belongs to a different account",
-		Fr: "La session en cache appartient à un autre compte",
-		Ru: "Кэш входа относится к другому аккаунту",
-	},
-	"登录令牌已过期，请重新登录": {
-		En: "Login token expired; please sign in again",
-		Fr: "Le jeton de connexion a expiré ; veuillez vous reconnecter",
-		Ru: "Срок действия токена истёк; войдите снова",
-	},
-	"服务器证书已变化，请重新登录": {
-		En: "Server certificate changed; please sign in again",
-		Fr: "Le certificat du serveur a changé ; veuillez vous reconnecter",
-		Ru: "Сертификат сервера изменился; войдите снова",
-	},
-	"hosts 已恢复官方解析": {
-		En: "Hosts restored to official resolution",
-		Fr: "Hosts rétabli vers les serveurs officiels",
-		Ru: "Hosts восстановлен к официальным адресам",
-	},
-	"hosts 已是官方解析": {
-		En: "Hosts already uses official resolution",
-		Fr: "Hosts utilise déjà la résolution officielle",
-		Ru: "Hosts уже настроен на официальные адреса",
-	},
-	"已移除本服证书": {
-		En: "Removed local server certificates",
-		Fr: "Certificats du serveur local supprimés",
-		Ru: "Сертификаты локального сервера удалены",
-	},
-	"证书存储中没有本服证书": {
-		En: "No local server certificate found in store",
-		Fr: "Aucun certificat du serveur local dans le magasin",
-		Ru: "Сертификаты локального сервера в хранилище не найдены",
-	},
-	"没有福袋补丁安装记录": {
-		En: "No lucky-bag pond patch installation record found",
-		Fr: "Aucune trace d’installation du patch bassin",
-		Ru: "Записей об установке патча не найдено",
-	},
-	"客户端文件保持原始版本；.rf4-local / .rf4-mod 内的备份已保留。": {
-		En: "Client files remain unmodified; backups inside .rf4-local / .rf4-mod were preserved.",
-		Fr: "Les fichiers du client restent intacts ; les sauvegardes dans .rf4-local / .rf4-mod sont conservées.",
-		Ru: "Файлы клиента не изменены; резервные копии в .rf4-local / .rf4-mod сохранены.",
-	},
-	"hosts 文件无法读取": {
-		En: "Unable to read Hosts file",
-		Fr: "Impossible de lire le fichier Hosts",
-		Ru: "Не удалось прочитать файл Hosts",
-	},
-	"未知程序": {
-		En: "Unknown process",
-		Fr: "Processus inconnu",
-		Ru: "Неизвестный процесс",
 	},
 }

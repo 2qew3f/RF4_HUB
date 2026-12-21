@@ -20,7 +20,7 @@ RF4 Hub 是玩家需要记住的唯一入口。环境页中的「启动游戏」
 
 ## 开发与兼容
 
-`RF4_HUB_MANAGED=1`、`RF4_HUB_WORLD_ID`、`RF4_HUB_WORLD_ROOT` 和 `RF4_HUB_SURFACE=hub` 会随 Hub 启动的服务和登录进程传递。Hub 把桌面包的服务监督程序校验并复制到每个环境的 `hub-runtime/launcher.exe`，通过 `-hub-managed -bin-dir <环境内 server/bin>` 启动。工作目录仍是原环境的 `server`。即使旧包的监督程序自带自动更新，受管启动也不会执行它。缺少新版组件时应重新解压桌面包，不能回退运行旧程序。受管监督程序不启动首次或周期更新检查，登录表单只读取内置和已缓存的贡献者资料。
+`RF4_HUB_MANAGED=1`、`RF4_HUB_WORLD_ID`、`RF4_HUB_WORLD_ROOT` 和 `RF4_HUB_SURFACE=hub` 会随 Hub 启动的服务和登录进程传递。Hub 把桌面包的服务监督程序校验并复制到每个环境的 `hub-runtime/launcher.exe`，通过 `-hub-managed -bin-dir <环境内 server/bin>` 启动。工作目录仍是原环境的 `server`。即使旧包的监督程序自带自动更新，受管启动也不会执行它。缺少新版组件时应重新解压桌面包，不能回退运行旧程序。受管监督程序不启动首次或周期更新检查。
 
 服务包开发脚本仍保留给维护者使用。发布给玩家的压缩包不再把命令文件作为推荐入口。
 

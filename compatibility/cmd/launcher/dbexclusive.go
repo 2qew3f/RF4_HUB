@@ -17,7 +17,7 @@ import (
 //
 // 为什么必须有这道关卡：seed.exe 迁移会改写主库，迁移失败后的回滚会拿快照**覆盖**
 // 主库。这两件事的前提都是「没有第二个进程在用这个库」。服务端可能不是本 launcher
-// 拉起的——join.exe 的「服务器管理」、一键启动服务端.cmd、上一次会话遗留的 launcher
+// 拉起的——RF4 Hub、launcher.exe 控制中心、服务启动脚本、上一次会话遗留的 launcher
 // 都能让 gateway/gameserver/admin 一直在跑。那种情况下：
 //
 //   - 迁移：seed.exe 撞上活库的写锁，报错通常不是「库损坏」（是被占用），

@@ -261,9 +261,9 @@ func formatPort443ConflictDetail(owner port443Owner, forProxy bool) string {
 	}
 	if owner.PID == 4 {
 		if forProxy {
-			return "本机 443 被系统进程 System (PID 4，常见为 IIS/HTTP.sys) 占用，无法启动代理；请先停止相关系统服务后重试"
+			return joinText("本机 443 被系统进程 System (PID 4，常见为 IIS/HTTP.sys) 占用，无法启动代理；请先停止相关系统服务后重试")
 		}
-		return "本机 443 不是服务端占用，正被系统进程 System (PID 4，常见为 IIS/HTTP.sys) 占用；请先停止占用 443 的系统服务或关闭对应程序后重试"
+		return joinText("本机 443 不是服务端占用，正被系统进程 System (PID 4，常见为 IIS/HTTP.sys) 占用；请先停止占用 443 的系统服务或关闭对应程序后重试")
 	}
 	if forProxy && owner.IsServer {
 		return fmt.Sprintf("本机 443 被本地服务端 %s (PID %d) 占用，无法启动 443 代理；请先停止本地服务端或执行 taskkill /F /PID %d 后重试", procName, owner.PID, owner.PID)

@@ -9,8 +9,8 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
-	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -134,15 +134,16 @@ func TestHubFavoritePipe(t *testing.T) {
 	if os.Getenv("RF4_HUB_TEST_PIPE") != "1" {
 		t.Skip("requires Hub test parent")
 	}
-	// The legacy test parent sends one JSON object terminated by EOF.
 	if !managedJoin() || os.Getenv("RF4_HUB_LOGIN_PIPE") != "1" || os.Getenv("RF4_HUB_SURFACE") != "lan" {
 		t.Fatal("missing pipe environment")
 	}
-	data, err := io.ReadAll(io.LimitReader(os.Stdin, 8193))
-	defer clear(data)
-	var got favoriteLogin
-	if err != nil || len(data) > 8192 || json.Unmarshal(data, &got) != nil || got.Server != "192.168.3.4:1443" || got.Key != os.Getenv("RF4_HUB_TEST_KEY") ||
-		got.World != "" || got.Account != "alice" || got.Password != "管道测试 & < >" {
+	cli, err := parseRuntimeOverrides(os.Args[1:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := readHubRequest(bufio.NewReader(os.Stdin), os.Getenv("RF4_HUB_SURFACE"), os.Getenv("RF4_HUB_WORLD_ID"), cli)
+	want := favoriteLogin{Server: "192.168.3.4:1443", Key: os.Getenv("RF4_HUB_TEST_KEY"), Account: "alice", Password: "管道测试 & < >"}
+	if !ok || got.favoriteLogin != want || !filepath.IsAbs(got.Game) || !strings.EqualFold(filepath.Base(got.Game), "rf4_x64.exe") {
 		t.Fatal("pipe mismatch")
 	}
 }

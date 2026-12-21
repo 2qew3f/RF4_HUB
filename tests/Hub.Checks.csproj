@@ -6,4 +6,19 @@
     <EmbeddedResource Include="SessionOutcomes.txt" LogicalName="SessionOutcomes" />
     <Compile Include="../mods/LocalPortrait/PortraitFile.cs;../mods/LocalPortrait/UnityPortrait.cs" Link="Portrait/%(Filename)%(Extension)" />
   </ItemGroup>
+  <!-- Compile the dispatcher with a test library handler, leaving the real routes and snapshots intact. -->
+  <Target Name="BuildNullReplySession" BeforeTargets="CoreCompile">
+    <PropertyGroup>
+      <ProbeNamespace>namespace Rf4Hub.NullReplies; using System.Text.Json; using static Rf4Hub.Guard;</ProbeNamespace>
+    </PropertyGroup>
+    <ItemGroup>
+      <SessionSource Include="../core/HubSession*.cs" Exclude="../core/HubSession.Library.cs" />
+      <ProbeFile Include="@(SessionSource->'$(IntermediateOutputPath)NullReplies/%(Filename).cs')" />
+      <Compile Include="@(ProbeFile)" />
+      <FileWrites Include="@(ProbeFile)" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)NullReplies/%(SessionSource.Filename).cs"
+        Lines="$([System.IO.File]::ReadAllText('%(SessionSource.FullPath)').Replace('namespace Rf4Hub;', '$(ProbeNamespace)'))"
+        Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
 </Project>

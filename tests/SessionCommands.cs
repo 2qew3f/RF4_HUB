@@ -21,8 +21,20 @@ internal sealed partial class Offline
         using var feed = new DeferredFeed();
         using var http = new HttpClient(feed);
         using var vault = new Vault(Combine(temp, "async-commands")) { ServerFeed = http };
-        var session = new HubSession(vault, p => p, "test", false, "");
         var empty = JsonElement.Parse("{}");
+        var probe = new Rf4Hub.NullReplies.HubSession(vault,
+            _ => throw new InvalidOperationException("Unexpected picker"), "test", false, "");
+        Task<object?> Execute(string action) => probe.Execute(action, empty, new(internet: false));
+        var sync = Execute("syncNull");
+        Expect(await sync is null && sync.IsCompletedSuccessfully, "syncNull completes successfully with null");
+        var deferred = Execute("asyncNull");
+        Expect(!deferred.IsCompleted, "asyncNull waits for its reply");
+        probe.Pending.SetResult(null);
+        Expect(await deferred.WaitAsync(TimeSpan.FromSeconds(5)) is null && deferred.IsCompletedSuccessfully,
+            "asyncNull completes successfully with null");
+        Reject(() => Execute("unknown").GetAwaiter().GetResult(), "此操作不受支持。");
+
+        var session = new HubSession(vault, p => p, "test", false, "");
         var invalid = session.Execute("settings", empty, new());
         Expect(invalid.IsFaulted && invalid.Exception?.InnerException is KeyNotFoundException,
             "synchronous argument errors fault the returned task");
@@ -183,5 +195,21 @@ internal sealed partial class Offline
         Expect(result.Id == target.Id && result.BackupId != null &&
             Call("transferPlayers", new { transfer }) is PlayerPair { Targets: [{ Level: 7 }] },
             "selecting players invalidates the preview and a new review authorizes exactly one transfer");
+    }
+}
+
+namespace Rf4Hub.NullReplies
+{
+    public sealed partial class HubSession
+    {
+        internal readonly TaskCompletionSource<object?> Pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        private ValueTask<object?>? TryLibraryCommand(string action, string id, RequestArguments args, Work work) =>
+            action switch
+            {
+                "syncNull" => Reply(null),
+                "asyncNull" => ReplyAsync(Pending.Task),
+                _ => null
+            };
     }
 }

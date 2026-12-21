@@ -140,11 +140,61 @@ internal sealed partial class HubForm
             await js("chrome.webview.removeEventListener('message',bridgeTest.onMessage);delete window.bridgeTest");
         }
     }
+    private async Task CheckBrowserExit(bool renderer)
+    {
+        var core = view.CoreWebView2;
+        var browser = core.BrowserProcessId;
+        var coreProfile = core.Environment.UserDataFolder;
+        var log = Path.Combine(CaptureFolder, "browser-exit.txt");
+        using var failed = new ManualResetEventSlim();
+        core.ProcessFailed += (_, e) =>
+        {
+            if (e.ProcessFailedKind == (renderer ? CoreWebView2ProcessFailedKind.RenderProcessExited :
+                CoreWebView2ProcessFailedKind.BrowserProcessExited))
+                failed.Set();
+        };
+        for (int i = 0; i < 200 && await core.ExecuteScriptAsync("!!window.chrome?.webview && !!document.querySelector('#main header')") != "true"; i++)
+            await Task.Delay(50);
+        var target = renderer ? (await core.Environment.GetProcessExtendedInfosAsync())
+            .Single(p => p.AssociatedFrameInfos.Any(f => f.FrameId == core.FrameId)).ProcessInfo.ProcessId : (int)browser;
+        session = new HubSession(vault, _ =>
+        {
+            Disk.Write(Path.Combine(CaptureFolder, "ready.json"), new { browser, target, profile = coreProfile });
+            if (!failed.Wait(20000)) throw new TimeoutException();
+            throw new HubError("Browser exit test");
+        }, null, false, "");
+        await core.ExecuteScriptAsync("post('scan',{path:'probe'}).catch(()=>{})");
+        for (int i = 0; i < 500 && (!failed.IsSet || operation != null); i++) await Task.Delay(50);
+        Guard.Require(failed.IsSet && operation == null, "Browser did not exit or operation not released");
+        File.WriteAllText(log, $"{(renderer ? "Renderer" : "Browser")} {target} exited. Operation released.\n");
+        for (int i = 0; i < 200; i++)
+        {
+            await Task.Delay(50);
+            if (view.IsDisposed || view.CoreWebView2 is not { } next || next == core) continue;
+            if (await next.ExecuteScriptAsync("!!document.querySelector('#main header') && pending.size===0") != "true") continue;
+            await next.ExecuteScriptAsync("post('state').then(s=>window.recovered=s.db.events.filter(x=>x.detail==='Browser exit test').length)");
+            for (int j = 0; j < 80; j++)
+            {
+                await Task.Delay(50);
+                if (await next.ExecuteScriptAsync("window.recovered===1 && !pending.size") != "true") continue;
+                File.AppendAllText(log, $"Recovered on {next.BrowserProcessId}. One failure event, pending empty.\n");
+                return;
+            }
+            break;
+        }
+        throw new Exception("No usable bridge after browser exit");
+    }
     private async Task Smoke()
     {
         Directory.CreateDirectory(CaptureFolder);
         File.Delete(Path.Combine(CaptureFolder, "failed.txt"));
         File.Delete(Path.Combine(CaptureFolder, "success.txt"));
+        if (Environment.GetEnvironmentVariable("RF4HUB_BROWSER_EXIT_CHECK") is "browser" or "renderer")
+        {
+            await CheckBrowserExit(Environment.GetEnvironmentVariable("RF4HUB_BROWSER_EXIT_CHECK") == "renderer");
+            Close();
+            return;
+        }
         var core = view.CoreWebView2;
         async Task<string> Js(string expr) => await core.ExecuteScriptAsync(expr);
         async Task Until(string expr)

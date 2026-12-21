@@ -200,7 +200,9 @@ actions.autoInstall = async () => {
   else stagedHub=''
 }
 function confirmHubUpdate(selection) {
-  if (live?.busy) return popup(tr('更新 Hub'),hint(tr('请先关闭游戏和本地服务，再更新 Hub。')),cancel())
+  // Only the native updater can distinguish an unrelated listener from a running game.
+  if (live?.busy && !(live.status === 'occupied' && live.conflicts?.length))
+    return popup(tr('更新 Hub'),hint(tr('请先关闭游戏和本地服务，再更新 Hub。')),cancel())
   const source=selection.path ? note(tr('仅安装可信来源的便携包。校验文件应与 ZIP 放在一起。'),'warning') +
     hint(esc(selection.path)) : hint('GitHub · OpenFisherCommunity/RF4_HUB'+(selection.bytes?' · '+bytes(selection.bytes):''))
   ask(tr('更新 Hub'),group(line('RF4 Hub','v'+esc(model.version)+' → v'+esc(selection.version)))+

@@ -524,6 +524,15 @@ internal sealed partial class Offline
         CheckCompatibility();
         CheckInteropBundle();
         CheckPrebuilt();
+        var occupied = new LiveState(null, "occupied", true, [], [8080], null);
+        Expect(Vault.IdleForHubUpdate(occupied, false, []) && occupied.Busy,
+            "unrelated port conflict allows Hub update only");
+        Expect(!Vault.IdleForHubUpdate(occupied, true, []) &&
+            !Vault.IdleForHubUpdate(occupied with { WorldId = "world" }, false, []) &&
+            !Vault.IdleForHubUpdate(occupied with { Launching = true }, false, []) &&
+            !Vault.IdleForHubUpdate(occupied, false, [new("rf4_x64", 1, null, null)]) &&
+            !Vault.IdleForHubUpdate(occupied, false, [new("gateway", 2, null, null)]),
+            "games, services and linked assets still block a Hub update despite port conflicts");
         var supervisorRoot = Combine(temp, "supervisor");
         var oldLauncher = Combine(supervisorRoot, "server", "bin", "launcher.exe");
         Directory.CreateDirectory(GetDirectoryName(oldLauncher)!);

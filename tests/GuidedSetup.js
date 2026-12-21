@@ -50,6 +50,15 @@
       actions.installHub()
       expect(dlg.open && dlg.textContent.includes('0.4.10') && dlg.querySelector('[data-action=accept]'),'Review before installation')
       dlg.close()
+      live = { busy: true, status: 'occupied', conflicts: [8080] }
+      actions.installHub()
+      expect(dlg.open && dlg.querySelector('[data-action=accept]'), 'Let the native updater check unrelated listeners')
+      dlg.close()
+      live = { busy: true, status: 'game', conflicts: [8080] }
+      actions.installHub()
+      expect(dlg.open && !dlg.querySelector('[data-action=accept]'), 'A running game blocks update confirmation')
+      dlg.close()
+      live = { busy: false }
       hubRelease = {status:'unavailable'}
       refreshUpdateStatus()
       expect(!main.querySelector('[data-action=installHub]') && $('hubBadge').hidden && $('hubStatus').textContent.includes('GitHub'), 'Private release remains unknown')

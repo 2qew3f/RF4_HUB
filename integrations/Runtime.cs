@@ -41,9 +41,20 @@ public sealed partial class Vault
             Require(p.Path != null && !CI.Equals(p.Path, UnifiedEntry.LoginPath) && !Disk.Inside(root, p.Path), "请在 RF4 Hub 关闭当前环境后重试。");
     }
     private void EnsureOffline(string id) => EnsurePathIdle(WorldPath(id));
-    public LiveState Runtime()
+    // The updater replaces Hub files without binding the game ports. A port
+    // conflict alone still blocks game launches, but need not block an update.
+    internal bool IdleForHubUpdate()
     {
         var active = Processes().ToList();
+        return IdleForHubUpdate(Runtime(active), HoldingLinks, active);
+    }
+    internal static bool IdleForHubUpdate(LiveState live, bool holdingLinks, IReadOnlyCollection<Running> processes) =>
+        !holdingLinks && live.WorldId == null && !live.Launching && live.Active.Length == 0 &&
+        (!live.Busy || live.Status == "occupied" && live.Conflicts.Length != 0 && processes.Count == 0);
+
+    public LiveState Runtime() => Runtime(Processes().ToList());
+    private LiveState Runtime(List<Running> active)
+    {
         var listeners = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners();
         var all = listeners.Select(x => x.Port).ToHashSet();
         var conflicts = DefaultPorts.Where(all.Contains).ToArray();

@@ -16,7 +16,9 @@ internal sealed partial class HubForm : Form
             checkpoints[name] = Program.Startup.ElapsedMilliseconds;
     }
     private const string Origin = "https://hub.rf4.local";
-    private readonly WebView2 view;
+    private WebView2 view;
+    private bool browserFailed;
+    private WebView2 CreateView() => new() { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor, AllowExternalDrop = false };
     private readonly System.Windows.Forms.Timer pulse = new() { Interval = 3200 };
     private CancellationTokenSource? operation;
     private string? liveJson;
@@ -53,7 +55,7 @@ internal sealed partial class HubForm : Form
             ShowInTaskbar = false;
             ClientSize = new Size(1350, 810);
         }
-        view = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor, AllowExternalDrop = false };
+        view = CreateView();
         Controls.Add(view);
         pulse.Tick += async (_, _) => await Pulse();
         FormClosing += (_, e) =>
@@ -121,14 +123,37 @@ internal sealed partial class HubForm : Form
     protected override async void OnShown(EventArgs e)
     {
         base.OnShown(e);
+        await OpenBrowser();
+    }
+
+    private async Task OpenBrowser(bool recovering = false)
+    {
         try
         {
+            if (recovering)
+            {
+                // Leave WebView2's event callback before disposing its controller.
+                // The new page must not race the old operation for its initial state.
+                await Task.Yield();
+                while (!WindowClosed && operation != null) await Task.Delay(100);
+                if (WindowClosed) return;
+                view.Dispose();
+                browserCache?.Dispose();
+                view = CreateView();
+                Controls.Add(view);
+                picks.Clear();
+                previewReport = null;
+                session = NewSession();
+                liveJson = null;
+            }
             browserCache = BrowserCache.Rent();
             var directory = browserCache.Folder;
             Mark("window");
             var env = await CoreWebView2Environment.CreateAsync(null, directory);
+            if (WindowClosed) return;
             Mark("environment");
             await view.EnsureCoreWebView2Async(env);
+            if (WindowClosed) return;
             Mark("browser");
             var core = view.CoreWebView2;
             browserCache.SetOwner(core.BrowserProcessId);
@@ -147,7 +172,19 @@ internal sealed partial class HubForm : Form
             ConfigureThemeSandbox(core);
             if (safeTheme)
                 await core.AddScriptToExecuteOnDocumentCreatedAsync("if (window === top) window.RF4_SAFE_THEME = true;");
+            if (WindowClosed) return;
+            var owner = view;
+            core.ProcessFailed += async (_, failure) =>
+            {
+                if (WindowClosed || browserFailed || owner != view || Program.CheckStartup ||
+                    failure.ProcessFailedKind is not (CoreWebView2ProcessFailedKind.BrowserProcessExited or
+                        CoreWebView2ProcessFailedKind.RenderProcessExited)) return;
+                browserFailed = true;
+                pulse.Stop();
+                await OpenBrowser(recovering: true);
+            };
             core.WebMessageReceived += Receive;
+            browserFailed = false;
             Mark("navigation");
             core.Navigate(Origin + "/index.html");
             if (Program.CheckStartup)
@@ -158,13 +195,13 @@ internal sealed partial class HubForm : Form
             }
             pulse.Start();
 #if DEBUG
-            if (TestMode)
+            if (TestMode && !recovering)
                 await Smoke();
 #endif
         }
         catch (Exception ex)
         {
-            if (terminating)
+            if (WindowClosed)
                 return;
             if (Program.CheckStartup)
             {
@@ -191,7 +228,7 @@ internal sealed partial class HubForm : Form
         }
     }
     private bool WindowClosed => terminating || Disposing || IsDisposed;
-    private bool BridgeClosed => WindowClosed || view.Disposing || view.IsDisposed;
+    private bool BridgeClosed => WindowClosed || browserFailed || view.Disposing || view.IsDisposed;
     private void Send(object message) => PostJson(JsonSerializer.Serialize(message, Disk.Json));
     private void PostJson(string json)
     {

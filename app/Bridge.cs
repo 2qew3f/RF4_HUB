@@ -121,6 +121,7 @@ internal sealed partial class HubForm
 
     private async void Receive(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
+        var requestView = view;
         string? request = null, reply = null;
         string action = "", world = "";
         CancellationTokenSource? running = null;
@@ -391,7 +392,8 @@ internal sealed partial class HubForm
         finally
         {
             ReleaseOperation();
-            if (reply != null)
+            // A replacement document starts its request ids at 1 again.
+            if (reply != null && view == requestView)
                 PostJson(reply);
         }
     }

@@ -925,26 +925,6 @@ func (a *app) actionHandler(action string) http.HandlerFunc {
 		name := r.URL.Query().Get("name")
 		var err error
 		switch action {
-		case "start":
-			if name == "" {
-				// 面板「启动服务器」：有未完成迁移时必须先跑 prepareServer，
-				// 否则用户点了启动按钮仍可能带着旧 schema 启动服务端。
-				// 自动启动已经有 prepareServerLocked，但面板按钮直接走 StartAll()，
-				// 所以这里是另一个独立入口。托盘菜单、命名组件 start 同理。
-				if prepErr := a.ensureMigrationReady(); prepErr != nil {
-					err = prepErr
-					break
-				}
-				err = a.sup.StartAll()
-			} else {
-				// 命名组件也不能绕过迁移：只启动 admin.exe 但 schema 还没升级，
-				// 随后 gateway/gameserver 起来会撞上旧库同样报错。
-				if prepErr := a.ensureMigrationReady(); prepErr != nil {
-					err = prepErr
-					break
-				}
-				err = a.sup.StartOne(name)
-			}
 		case "stop":
 			if name == "" {
 				a.sup.StopAll()
@@ -955,13 +935,9 @@ func (a *app) actionHandler(action string) http.HandlerFunc {
 					a.recordMigrationStateIfExclusive()
 				}
 			}
-		case "restart":
-			// 「接管并重启」是面板首页对「服务端在跑但不由本控制器托管」给出的动作。
-			// 这种情况下要先把遗留的外部服务端结束掉：StopAll 只停 supervisor 自己
-			// 句柄里的进程，管不了 join.exe / cmd 脚本 / 上次会话留下的那一组，
-			// 而那些进程仍占着 443/9401/9501-9503。不结束就直接 StartAll，
-			// 新进程抢不到端口只会进 backoff 无限重试。
-			if name == "" {
+		case "start", "restart":
+			if action == "restart" && name == "" {
+				// 只有整组重启才接管外部进程，StopAll 只能停止已托管的进程。
 				a.adoptExternalServers()
 				a.sup.StopAll()
 				time.Sleep(500 * time.Millisecond)
@@ -978,18 +954,18 @@ func (a *app) actionHandler(action string) http.HandlerFunc {
 						break
 					}
 				}
-				if prepErr := a.ensureMigrationReady(); prepErr != nil {
-					err = prepErr
-					break
-				}
+			}
+			// 单组件启动和重启也不能绕过迁移检查。
+			if err = a.ensureMigrationReady(); err != nil {
+				break
+			}
+			switch {
+			case name == "":
 				err = a.sup.StartAll()
-			} else {
-				// 命名组件 restart 与 start 同理：schema 没升级时不能重启单个进程。
-				if prepErr := a.ensureMigrationReady(); prepErr != nil {
-					err = prepErr
-					break
-				}
+			case action == "restart":
 				err = a.sup.RestartOne(name)
+			default:
+				err = a.sup.StartOne(name)
 			}
 		}
 		if err != nil {

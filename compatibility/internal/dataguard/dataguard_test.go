@@ -289,6 +289,30 @@ func TestNewRejectsEmptyInputs(t *testing.T) {
 	}
 }
 
+func TestInvalidReplacementLeavesCurrentDataIntact(t *testing.T) {
+	dir, g := mkData(t)
+	writeFile(t, g.DBPath(), "current")
+	child := filepath.Join(dir, "nested")
+	writeFile(t, filepath.Join(child, g.DBName), "nested")
+	missing := filepath.Join(t.TempDir(), "missing")
+	for _, tc := range []struct {
+		want string
+		run  func() error
+	}{
+		{"没有可用的快照", func() error { return g.RestoreExact(nil) }},
+		{"快照不可用", func() error { return g.RestoreExact(&Snapshot{Dir: missing}) }},
+		{"不能与当前 data 目录重叠", func() error { return g.ImportFrom(child) }},
+		{"旧版本目录没有", func() error { return g.ImportFrom(missing) }},
+	} {
+		if err := tc.run(); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("want %q, got %v", tc.want, err)
+		}
+		if data, err := os.ReadFile(g.DBPath()); err != nil || string(data) != "current" {
+			t.Fatalf("校验失败时主库被改动: %q, %v", data, err)
+		}
+	}
+}
+
 func TestImportFromReplacesDataButKeepsBackups(t *testing.T) {
 	root := t.TempDir()
 	target := filepath.Join(root, "current", "data")

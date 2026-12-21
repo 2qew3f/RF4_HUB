@@ -614,6 +614,26 @@ func (s *Supervisor) LauncherLogPath() string {
 
 // supervise 监督循环：等待退出；意外退出按退避重启。
 func (s *Supervisor) supervise(p *proc) {
+	stopIfRequested := func() bool {
+		s.mu.Lock()
+		stopping := s.stopping || p.stopReq
+		s.mu.Unlock()
+		if !stopping {
+			return false
+		}
+		// 最终行和管道尾行都写完后再关句柄；状态也等落盘后才置 stopped，
+		// 这样 StopAll 不会提前返回并让 Close 抢先关掉文件。
+		p.logf("[%s] 已停止", p.spec.Name)
+		p.closeLogFile()
+		s.mu.Lock()
+		p.state = StateStopped
+		p.pid = 0
+		s.clearBuild(p)
+		s.mu.Unlock()
+		s.notify()
+		return true
+	}
+
 	backoff := time.Second
 	for {
 		s.mu.Lock()
@@ -628,20 +648,7 @@ func (s *Supervisor) supervise(p *proc) {
 		}
 		err := cmd.Wait()
 
-		s.mu.Lock()
-		stopping := s.stopping || p.stopReq
-		s.mu.Unlock()
-		if stopping {
-			// 最终行和管道尾行都写完后再关句柄；状态也等落盘后才置 stopped，
-			// 这样 StopAll 不会提前返回并让 Close 抢先关掉文件。
-			p.logf("[%s] 已停止", p.spec.Name)
-			p.closeLogFile()
-			s.mu.Lock()
-			p.state = StateStopped
-			p.pid = 0
-			s.clearBuild(p)
-			s.mu.Unlock()
-			s.notify()
+		if stopIfRequested() {
 			return
 		}
 		s.mu.Lock()
@@ -667,20 +674,9 @@ func (s *Supervisor) supervise(p *proc) {
 		time.Sleep(backoff)
 		backoff = min(backoff*2, maxBackoff)
 
-		s.mu.Lock()
-		if s.stopping || p.stopReq {
-			s.mu.Unlock()
-			p.logf("[%s] 已停止", p.spec.Name)
-			p.closeLogFile()
-			s.mu.Lock()
-			p.state = StateStopped
-			p.pid = 0
-			s.clearBuild(p)
-			s.mu.Unlock()
-			s.notify()
+		if stopIfRequested() {
 			return
 		}
-		s.mu.Unlock()
 		if err := s.launch(p); err != nil {
 			p.logf("[%s] 重启失败: %v", p.spec.Name, err)
 			continue

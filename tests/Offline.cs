@@ -568,6 +568,7 @@ internal sealed partial class Offline
             CheckServerReleases();
             CheckCore();
             CheckRequestArguments();
+            CheckSessionRoutes().GetAwaiter().GetResult();
             CheckSessionCommands();
             CheckAsyncCommands().GetAwaiter().GetResult();
             CheckTransferCommands();

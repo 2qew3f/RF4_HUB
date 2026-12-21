@@ -1,0 +1,78 @@
+E8E2689E3522EBB0CE9536C9172EA4DD07DEC2E3552CAF7A2DF99FAB7D50B1A1
+Faulted/KeyNotFoundException
+Faulted/KeyNotFoundException
+Faulted/HubError/请先重新检查迁移方案。
+Faulted/HubError/请选择本地现有文件或目录。
+Faulted/HubError/找不到该环境。
+Faulted/HubError/请先检查目录。
+Faulted/HubError/资料库缺少配套组件，请重新导入。
+Faulted/HubError/picker/picked=untrusted
+Faulted/HubError/找不到匹配的增强版本，请重新选择。
+Faulted/HubError/picker/picked=untrusted
+Faulted/HubError/资料索引错误。
+RanToCompletion/True
+Faulted/HubError/已启用仅使用本地资源。请导入本地包，或在设置中关闭此选项。 | Canceled/OperationCanceledException/token=True
+RanToCompletion/SpaceUse | Canceled/OperationCanceledException/token=True
+Faulted/HubError/此环境的服务控制中心尚未就绪。
+Faulted/KeyNotFoundException
+Faulted/HubError/此任务已经处理。
+Faulted/HubError/服务版本已变化，请重新检查。
+Faulted/KeyNotFoundException
+Faulted/KeyNotFoundException
+Faulted/HubError/找不到这条收藏。
+RanToCompletion/empty array
+Faulted/DirectoryNotFoundException
+Faulted/HubError/名称请使用 1–40 个可见字符。
+Faulted/HubError/picker/picked=untrusted
+Faulted/HubError/选择已变化，请重新预览。
+Faulted/HubError/请先添加已检查的客户端基底。
+Faulted/HubError/登记记录不存在。
+Faulted/HubError/picker/picked=untrusted
+Faulted/HubError/找不到该环境。
+Faulted/InvalidOperationException
+Faulted/HubError/picker/picked=untrusted
+Faulted/HubError/请先开启局域网服务。
+Faulted/HubError/找不到该环境。
+RanToCompletion/SpaceUse | Canceled/OperationCanceledException/token=True
+Faulted/HubError/picker/picked=untrusted
+Faulted/HubError/请刷新社区名录后重试。
+Faulted/HubError/选择已变化，请重新预览。
+Faulted/HubError/请先添加已检查的客户端基底。
+Faulted/KeyNotFoundException
+Faulted/HubError/登录请求已失效，请重新启动游戏。
+Faulted/KeyNotFoundException
+Faulted/HubError/picker/picked=untrusted
+Faulted/HubError/找不到该环境。
+Faulted/HubError/已启用仅使用本地资源。请导入本地包，或在设置中关闭此选项。 | Canceled/OperationCanceledException/token=True
+Faulted/HubError/请重新检查目录。
+Faulted/HubError/资料索引错误。
+Faulted/HubError/picker/picked=untrusted
+Faulted/HubError/请先检查目录。
+Faulted/InvalidOperationException
+Faulted/HubError/快照不存在。
+Faulted/HubError/找不到该环境。
+Faulted/HubError/找不到该环境。
+Faulted/InvalidOperationException
+Faulted/KeyNotFoundException
+Faulted/HubError/缺少登录组件 compatibility/bin/join.exe。请检查安全软件的隔离记录，并核对 RF4 Hub 安装包。
+Faulted/HubError/后台正在运行或初始化，请刷新状态。
+Faulted/HubError/picker/picked=untrusted
+Faulted/HubError/找不到该环境。
+Faulted/HubError/已启用仅使用本地资源。请导入本地包，或在设置中关闭此选项。 | Canceled/OperationCanceledException/token=True
+Faulted/HubError/请先开启局域网服务。
+Faulted/HubError/请先开启局域网服务。
+Faulted/HubError/请先开启局域网服务。
+Faulted/HubError/请先开启局域网服务。
+Faulted/HubError/请先开启局域网服务。
+Faulted/HubError/请先开启局域网服务。
+Faulted/HubError/picker/picked=untrusted
+Faulted/HubError/找不到该环境。
+Faulted/HubError/picker/picked=untrusted
+Faulted/KeyNotFoundException
+Faulted/HubError/找不到该环境。
+RanToCompletion/model
+Faulted/HubError/找不到该环境。
+Faulted/KeyNotFoundException
+Faulted/InvalidOperationException
+Faulted/HubError/找不到该环境。
+Faulted/HubError/请先添加已检查的客户端基底。

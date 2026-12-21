@@ -57,6 +57,16 @@ internal sealed partial class Offline
             "legacy archive remains usable offline");
         Expect(v.InstallServer(fallback,new(internet:false)).GetAwaiter().GetResult().Version == tag,
             "legacy import rechecks build identity");
+        var localCore = ServerLocalRelease.Read(zip, new());
+        Expect(localCore is { Tag: var localTag, CoreCommit: var localCommit, GameVersion: var localGame } &&
+            localTag == tag && localCommit == commit && localGame == game,
+            "unlisted local RF4SS Core ReleaseZip is identified from its build metadata");
+        var brokenBuild = Combine(temp, "broken-rf4ss-build.zip");
+        using (var stream = File.Create(brokenBuild))
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create))
+        using (var writer = new StreamWriter(archive.CreateEntry("rf4ss-build.json").Open()))
+            writer.Write("{");
+        Fails(() => ServerLocalRelease.Read(brokenBuild, new()), "malformed local RF4SS build metadata is rejected");
         if (bin == null) return;
         var real = Environment.GetEnvironmentVariable("RF4HUB_CORE_ZIP");
         if (real != null)

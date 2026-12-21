@@ -126,9 +126,16 @@ function updatePanel() {
       button(tr('检查更新'),'checkHub','','','refresh')+'<span id="installSlot"></span></div></div>'+
       toggle('localResourcesOnly',db.preferences.localResourcesOnly,tr('仅使用本地资源'),
         tr('关闭在线更新、查询、下载和联网构建。保留本机与可信局域网连接。游戏和第三方 MOD 另计。'))+
-      toggle('autoHub',db.preferences.checkUpdates,tr('启动时检查 Hub 更新'),tr('每 24 小时最多一次，仅向 GitHub 查询版本。'))+
+      toggle('autoHub',db.preferences.checkUpdates,tr('启动时检查 Hub 更新'),tr('每 24 小时最多一次，仅查询发布版本。'))+
       toggle('autoInstall',db.preferences.installUpdates,tr('退出时自动更新'),
-        tr('自动检查并下载正式版。正常退出且环境已停止时安装，下次打开生效。')))
+        tr('自动检查并下载正式版。正常退出且环境已停止时安装，下次打开生效。'))) +
+    detailBox(
+      tr('自定义更新源'),
+      input('updateMirror', tr('GitHub 镜像前缀'), db.preferences.updateMirror || '',
+        'https://ghproxy.net/', 200) +
+        hint(tr('留空使用 GitHub；可填写 GHPROXY 等 HTTPS 前缀，或用 {url} 表示原始链接。适用于 Hub、OFCM、RF4SS 与社区 MOD；下载优先走镜像，API 优先官方地址。')) +
+        button(tr('保存更新源'), 'saveUpdateMirror', '', '', 'check')
+    )
 }
 function refreshUpdateStatus() {
   const status = $('hubStatus')
@@ -185,6 +192,19 @@ actions.localResourcesOnly = async () => {
   }
 }
 actions.checkHub = () => checkHub(true)
+actions.saveUpdateMirror = async () => {
+  if (checkingHub || stagingHub || job || savingPreferences) return toast(tr('请先等待当前任务完成。'))
+  const value = ($('updateMirror')?.value || '').trim()
+  try {
+    if (!await changeAppearance({ updateMirror: value })) return
+    hubRelease = null
+    stagedHub = ''
+    refreshUpdateStatus()
+    toast(tr('更新源已保存'))
+  } catch (error) {
+    toast(error.message)
+  }
+}
 actions.autoHub = async () => {
   if (db.preferences.localResourcesOnly) return
   const enabled=!db.preferences.checkUpdates

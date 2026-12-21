@@ -28,6 +28,7 @@ public sealed partial class HubSession
             case "server": return Reply(vault.ImportServer(Chosen(args.Text("path")), work));
             case "autoFramework": return Reply(vault.PrepareClient(work));
             case "framework": return Reply(vault.ImportFramework(Chosen(args.Text("path")), work));
+            case "ofcmAsset": return Reply(vault.ImportOfcmAsset(Chosen(args.Text("path")), work));
             case "revisions":
                 return ReplyAsync(vault.Discover(work, args.Int32("page"), sources: args.Flag("sources")));
             case "reviewClient":

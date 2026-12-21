@@ -76,10 +76,24 @@ public sealed partial class Vault
         work.Report("查询作者发布的 ZIP");
         using var timer = CancellationTokenSource.CreateLinkedTokenSource(work.Token);
         timer.CancelAfter(TimeSpan.FromSeconds(18));
-        using var response = await ModFeed.GetAsync(AuthorApi(item) + "?per_page=30", HttpCompletionOption.ResponseHeadersRead, timer.Token);
-        response.EnsureSuccessStatusCode();
-        await response.Content.LoadIntoBufferAsync(6 << 20, timer.Token);
-        using var doc = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(timer.Token));
+        byte[]? bytes = null;
+        foreach (var url in GitHubSource.ApiUrls(State.Preferences.UpdateMirror, AuthorApi(item) + "?per_page=30"))
+        {
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(timer.Token);
+            attempt.CancelAfter(TimeSpan.FromSeconds(7));
+            try
+            {
+                using var response = await ModFeed.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, attempt.Token);
+                response.EnsureSuccessStatusCode();
+                await response.Content.LoadIntoBufferAsync(6 << 20, attempt.Token);
+                bytes = await response.Content.ReadAsByteArrayAsync(attempt.Token);
+                break;
+            }
+            catch (Exception e) when (!timer.IsCancellationRequested &&
+                e is HttpRequestException or TaskCanceledException or IOException) { }
+        }
+        Require(bytes != null, "无法读取作者发布版本。");
+        using var doc = JsonDocument.Parse(bytes);
         var results = new List<ModAsset>();
         foreach (var release in doc.RootElement.EnumerateArray())
         {
@@ -144,7 +158,49 @@ public sealed partial class Vault
         else
         {
             var release = new ServerRelease(item.Version, "", selected.Name, selected.Bytes, selected.Sha256);
-            await Fetch(AuthorApi(item) + "/assets/" + selected.AssetId, path, release, work, "下载 MOD", ModFeed);
+            var official = new List<string> { AuthorApi(item) + "/assets/" + selected.AssetId };
+            if (!string.IsNullOrEmpty(selected.Tag))
+                official.Add("https://github.com" + new Uri(item.Repo).AbsolutePath.TrimEnd('/') +
+                    "/releases/download/" + selected.Tag + "/" + selected.Name);
+            var urls = GitHubSource.DownloadUrls(State.Preferences.UpdateMirror, official.ToArray()).ToArray();
+            var mirrored = urls.Except(official, StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
+            var attempts = Math.Max(3, urls.Length);
+            Exception? last = null;
+            for (int i = 0; i < attempts; i++)
+            {
+                try
+                {
+                    await Fetch(urls[i % urls.Length], path, release, work, "下载 MOD", ModFeed);
+                    var length = new FileInfo(path).Length;
+                    if (length != selected.Bytes)
+                    {
+                        if (length > selected.Bytes) File.Delete(path);
+                        throw new IOException("下载未完成，请重试。");
+                    }
+                    if (Disk.Sha(path) != selected.Sha256)
+                    {
+                        File.Delete(path);
+                        if (mirrored.Contains(urls[i % urls.Length]) && i < attempts - 1) continue;
+                        throw new HubError("作者发布包校验失败，已停止导入。");
+                    }
+                    last = null;
+                    break;
+                }
+                catch (Exception e) when (!work.Token.IsCancellationRequested &&
+                    e is IOException or HttpRequestException or TaskCanceledException or HubError)
+                {
+                    last = e;
+                    if (e is HubError)
+                    {
+                        if (File.Exists(path)) File.Delete(path);
+                        if (!mirrored.Contains(urls[i % urls.Length]) || i == attempts - 1) throw;
+                        continue;
+                    }
+                    if (i == attempts - 1) break;
+                    await Task.Delay(400 * (1 + i), work.Token);
+                }
+            }
+            if (last != null) throw last as HubError ?? new HubError("社区发布页连接中断，已保留可续传的部分。");
         }
         Require(new FileInfo(path).Length == selected.Bytes, "社区 MOD 下载中断，已保留可续传的部分。");
         if (Disk.Sha(path) != selected.Sha256)

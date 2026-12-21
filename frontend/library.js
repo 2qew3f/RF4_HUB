@@ -203,7 +203,9 @@ function buildManager() {
     return button(tr(client ? selected.release ? '安装客户端' : '构建客户端' : selected.release?.server ? '安装服务端' : '构建服务端'),
       'prepareRevision',client?'client':'server',client?'hot':'',client?'download':'server')
   }
-  return bar(tr('增强版本'),plain(tr('探索社区 MOD'),'browseMods','','mods')+button(tr('检查增强版本'),'refreshBuilds','1','','refresh')) +
+  return bar(tr('增强版本'),plain(tr('探索社区 MOD'),'browseMods','','mods')+
+    button(tr('导入本地组件 ZIP'),'importOfcmAsset','','','folder')+
+    button(tr('检查增强版本'),'refreshBuilds','1','','refresh')) +
     (db.ofcmChecked ? hint(tr('上次检查：')+time(db.ofcmChecked)) : '') +
     (selected ? '<section class="releaseShelf"><div class="releaseBrowser"><div class="releaseList" id="localBuild">'+available+'</div>'+
       '<div class="versionCaption">'+(buildPage<50?plain(tr('更多历史版本'),'refreshBuilds',String(buildPage+1)):'')+
@@ -233,6 +235,14 @@ actions.selectBuild=sha=>{
   draw()
   $('localBuild').scrollTop=scroll
   $('localBuild').querySelector('[aria-pressed=true]')?.focus({preventScroll:true})
+}
+actions.importOfcmAsset=async()=>{
+  const path=await pick('zip')
+  if(!path) return
+  return run('ofcmAsset',{path},info=>{
+    toast(tr('已导入本地 OFCM 组件')+' · '+info.name)
+    draw()
+  })
 }
 actions.prepareRevision=(side,requested)=>{
   const revision=typeof requested==='string' ? requested : $('localBuild')?.querySelector('[aria-pressed=true]')?.dataset.value

@@ -605,6 +605,7 @@ internal sealed partial class Offline
             CheckHomeSelection();
             CheckLocalResources();
             CheckServerReleases();
+            CheckUpdateSources();
             CheckCore();
             CheckRequestArguments();
             CheckSessionRoutes().GetAwaiter().GetResult();

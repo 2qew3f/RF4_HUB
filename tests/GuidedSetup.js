@@ -26,6 +26,30 @@
     expect(dlg.open && $('lanInvite') && dlg.querySelector('[data-action=openGuest]'), 'Invitation form opens without starting services')
     dlg.close()
     expect($('hubStatus') && main.querySelector('[data-action=autoHub]').getAttribute('aria-checked') === 'false', 'Update checks opt in')
+    expect($('updateMirror') && main.querySelector('[data-action=saveUpdateMirror]'), 'Custom update source is editable')
+    {
+      const before = db.preferences
+      const originalPost = post
+      const calls = []
+      try {
+        db.preferences = { ...before, updateMirror: '' }
+        draw()
+        post = async (action, args) => {
+          calls.push(action)
+          expect(action === 'settings' && args.prefs.updateMirror === 'https://ghproxy.net/',
+            'Update mirror is saved through preferences')
+          return null
+        }
+        $('updateMirror').value = ' https://ghproxy.net/ '
+        await actions.saveUpdateMirror()
+        expect(calls.join(',') === 'settings' && db.preferences.updateMirror === 'https://ghproxy.net/' &&
+          $('toast').textContent.includes(tr('更新源已保存')), 'Update mirror persists')
+      } finally {
+        db.preferences = before
+        post = originalPost
+        draw()
+      }
+    }
     const initialPrefs = db.preferences
     const initialPost = post
     try {
@@ -240,6 +264,37 @@
       ...original.ofcm.builds.filter(r => !r.release)
     ]}
     db.ofcmChecked = '2026-12-19T00:00:00Z'
+    {
+      const beforeImport = { model, db, live, post, ui: { ...ui } }
+      try {
+        library('framework')
+        expect(main.querySelector('[data-action=importOfcmAsset]'), 'Local OFCM component import is available')
+        const calls = []
+        post = async (action, args) => {
+          if (action === 'pick') {
+            expect(args.kind === 'zip', 'OFCM import picks a ZIP')
+            return 'X:/OFCM-Client-win-x64.zip'
+          }
+          if (action === 'ofcmAsset') {
+            calls.push(action)
+            expect(args.path === 'X:/OFCM-Client-win-x64.zip', 'OFCM import sends the selected path')
+            return { tag: published.release.tag, kind: '客户端', name: 'OFCM-Client-win-x64.zip' }
+          }
+          if (action === 'state') return { ...model, db, current: live }
+          throw Error('Unexpected OFCM import command ' + action)
+        }
+        await actions.importOfcmAsset()
+        expect(calls.join(',') === 'ofcmAsset' && $('toast').textContent.includes('OFCM-Client-win-x64.zip'),
+          'Local OFCM component ZIP import reaches the bridge')
+      } finally {
+        model = beforeImport.model
+        db = beforeImport.db
+        live = beforeImport.live
+        post = beforeImport.post
+        Object.assign(ui, beforeImport.ui)
+        draw()
+      }
+    }
     const installed = db.packages
     const autoStep = {key:'@client',label:'客户端 · MOD 增强版 0.9.0', action:'安装发布包',
       bytes:112037747,client:{publishedInterop:true,playerBytes:98207429,interopBytes:13830318}}

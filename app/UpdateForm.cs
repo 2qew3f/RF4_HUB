@@ -23,6 +23,7 @@ internal sealed partial class HubForm
     private async Task<HubUpdate> CheckUpdate(bool manual)
     {
         Require(!checkingUpdate && !installingHub && !restartForUpdate,"请先等待当前任务完成。");
+        updates.Mirror = vault.State.Preferences.UpdateMirror;
         checkingUpdate=true;
         backgroundStop?.Cancel();
         var stage=prepared;
@@ -53,7 +54,7 @@ internal sealed partial class HubForm
         try
         {
             UpdateIdle();
-            PortableUpdate.Start(prepared,restartForUpdate,safeTheme);
+            PortableUpdate.Start(prepared,restartForUpdate,safeTheme,mirror:vault.State.Preferences.UpdateMirror);
             transferred=true;
             return true;
         }
@@ -71,6 +72,7 @@ internal sealed partial class HubForm
     private async Task<bool> StageBackground(string version)
     {
         if (checkingUpdate || !Program.CanUpdate || !AutoInstall || backgroundStop!=null || restartForUpdate || installingHub) return false;
+        updates.Mirror = vault.State.Preferences.UpdateMirror;
         if (prepared?.Version==version) return true;
         using var stop=new CancellationTokenSource();
         backgroundStop=stop;
@@ -122,6 +124,7 @@ internal sealed partial class HubForm
     private async Task InstallUpdate(string version,string? local,Work work)
     {
         Require(!checkingUpdate,"请先等待当前任务完成。");
+        updates.Mirror = vault.State.Preferences.UpdateMirror;
         UpdateIdle();
         backgroundStop?.Cancel();
         if (local!=null || prepared?.Version!=version)

@@ -1,16 +1,101 @@
 using System.Diagnostics;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using static Rf4Hub.BuildTools;
 
 namespace Rf4Hub;
 
 public sealed partial class Vault
 {
-    private async Task<string> ClientSources(Stage stage, BuildRevision revision, Work work)
+    internal InstallStep ReviewClient(string sha, string? selected, Work work) =>
+        Runtimes.Review(BuildIndex, Revision(sha), selected, work.LocalOnly(), Assets);
+
+    internal async Task<Package> InstallClient(InstallStep step, Work work)
+    {
+        var revision = step.Revision ?? throw new HubError("请重新预览。");
+        BuildIndex.CheckLock(revision);
+        Require(revision.Release != null, "增强版本信息已变更，请重新预览。");
+        if (Built("framework", revision) is {} ready)
+        {
+            Require(step.PackageId == null || ready.Id == step.PackageId && ready.Digest == step.Digest, Contracts.Error);
+            return ready;
+        }
+        var transfer = step.Client ?? throw new HubError("请重新预览。");
+        if (step.Bytes > 0) work.RequireInternet();
+        var complete = revision.Release.Interop != null;
+        var source = transfer.PublishedInterop
+            ? await ReleaseZip(revision, true, transfer.InteropBytes > 0 ? work : work.LocalOnly(), interop:true)
+            : Disk.Input(step.Source);
+        using var sourceLock = File.Exists(source) ? File.OpenRead(source) : null;
+        if (!transfer.PublishedInterop)
+            Require(ClientRuntimeSources.LocalInteropDigest(source, complete, work) == transfer.LocalDigest, "本地材料已变化或不完整，请重新检查后确认联网。");
+        else
+            Require(sourceLock != null && Disk.Sha(source) == revision.Release.Interop!.Sha256, Contracts.Error);
+
+        using var stage = new Stage(this);
+        Disk.Space(Root, 768L << 20);
+        if (sourceLock != null)
+        {
+            if (transfer.PublishedInterop || InteropBundle.IsArchive(source))
+                source = InteropBundle.Extract(source, stage.Path, work, GameVersion, complete);
+            else
+            {
+                var unpack = Combine(stage.Path, "local");
+                Archives.Unpack(source, unpack, work);
+                source = Archives.FindRoot(unpack, "BepInEx/core");
+            }
+        }
+        var local = ClientRuntimeSources.InteropDirectory(source);
+        Disk.NoLinks(local);
+        var zip = await ReleaseZip(revision, true, transfer.PlayerBytes > 0 ? work : work.LocalOnly());
+        using var locked = File.OpenRead(zip);
+        Require(locked.Length == revision.Release.Client.Bytes && Disk.Sha(zip) == revision.Release.Client.Sha256, Contracts.Error);
+        var player = Combine(stage.Path, "player");
+        Archives.Unpack(zip, player, work, 1L << 30);
+        player = Archives.FindRoot(player, "ofcm-package.json");
+        var target = Combine(player, "BepInEx/interop");
+        Require(!Directory.Exists(target), "OFCM 互操作组件与清单声明不符。");
+        var copied = new List<FileRecord>();
+        foreach (var file in ClientRuntimeSources.RuntimeFilesFrom(local, complete))
+        {
+            var name = GetFileName(file);
+            copied.Add(Disk.Transfer(file, Disk.Child(target, name), name, work, "准备本地组件"));
+        }
+        if (sourceLock == null) Require(Disk.Digest(copied) == transfer.LocalDigest, Contracts.Error);
+        OfcmInventory.CheckReferences(target, bare:true, playerOnly:true, water:revision.Api == WaterApi, complete:complete);
+        return PrepareFramework(player, work, revision.Commit, null, revision);
+    }
+
+    public async Task<Package> BuildClient(string sha, string? source, Work work)
+    {
+        var revision = Revision(sha);
+        if (Built("framework", revision) is {} cached) return cached;
+        if (revision.Release != null)
+            return await InstallClient(Runtimes.Review(BuildIndex, revision, source, work.LocalOnly(), Assets), work);
+        source = Runtimes.Select(source, build:true, water:revision.Api == WaterApi);
+        Require(source.Length > 0, ClientRuntimeSources.MissingClient(source));
+        using var stage = new Stage(this);
+        Disk.Space(Root, 512L << 20);
+        var build = new ClientSourceBuild(stage.Path, ToolExe);
+        var (runtime, folder) = await build.Prepare(source, revision, work);
+        return PrepareFramework(runtime, work, revision.Commit, folder);
+    }
+}
+
+internal sealed class ClientSourceBuild(string stage, Func<Tool, string, Work, Task<string>> toolExe)
+{
+    internal async Task<(string Runtime, string Sources)> Prepare(string source, BuildRevision revision, Work work)
+    {
+        if (InteropBundle.IsArchive(source)) source = InteropBundle.Extract(source, stage, work, Vault.GameVersion);
+        if (ClientRuntimeSources.InteropOnly(source)) source = await Bootstrap(source, work);
+        return (source, await ClientSources(revision, work));
+    }
+
+    private async Task<string> ClientSources(BuildRevision revision, Work work)
     {
         work.RequireInternet();
-        string git = SystemGit() ?? await ToolExe(GitTool, stage.Path, work);
-        string folder = Combine(stage.Path, "ofcm");
+        string git = SystemGit() ?? await toolExe(GitTool, stage, work);
+        string folder = Combine(stage, "ofcm");
         Directory.CreateDirectory(folder);
         async Task<string> Run(params string[] args)
         {
@@ -36,22 +121,13 @@ public sealed partial class Vault
         await Run("fetch","--depth=1","--no-tags","https://github.com/OpenFisherCommunity/OFCM.git", revision.Commit);
         await Run("-c","core.autocrlf=false","checkout","--detach","FETCH_HEAD");
         Require(await Run("rev-parse","HEAD") == revision.Commit, "上游版本与锁定记录不符。");
-        ValidateSource(folder, revision);
+        Vault.ValidateSource(folder, revision);
         return folder;
     }
 
-    private static readonly Tool BepRuntime = new("BepInEx 793","bepinex-793-win64.zip","winhttp.dll",
-        "https://builds.bepinex.dev/projects/bepinex_be/793/BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.793%2Bdbc82f0.zip",34339235,
-        "5b63d7d0e92a2448ccd13b738ff95ff1cc1026c6d718555d4df8e6c824953ac4");
-
-    private static bool InteropOnly(string source) => Directory.Exists(source) &&
-        !File.Exists(Combine(source, "ofcm-package.json")) && !Directory.Exists(Combine(source, "BepInEx")) &&
-        (CI.Equals(GetFileName(source),"interop") ||
-         OfcmInventory.CompilerInterop.Any(name => File.Exists(Combine(source, name + ".dll"))));
-
-    private async Task<string> Bootstrap(string source, Stage stage, Work work)
+    private async Task<string> Bootstrap(string source, Work work)
     {
-        var runtime = GetDirectoryName(await ToolExe(BepRuntime, stage.Path, work))!;
+        var runtime = GetDirectoryName(await toolExe(BepRuntime, stage, work))!;
         var target = Combine(runtime, "BepInEx/interop");
         foreach (var file in Directory.EnumerateFiles(source, "*.dll"))
         {
@@ -61,125 +137,8 @@ public sealed partial class Vault
         return runtime;
     }
 
-    private static string MissingClient(string? source) => string.IsNullOrWhiteSpace(source)
-        ? "客户端增强需要匹配的本机运行组件。可在这里指定已有增强客户端或离线包。"
-        : "所选客户端组件不完整或版本不匹配，请重新选择。";
-
-    private static string InteropDirectory(string source) => InteropOnly(source) ? source :
-        Combine(Archives.FindRoot(source, "BepInEx/core"), "BepInEx/interop");
-
-    private static IEnumerable<string> RuntimeFilesFrom(string local, bool complete) => complete
-        ? InteropBundle.Runtime.Select(name => Disk.Child(local, name))
-        : Directory.EnumerateFiles(local, "*.dll");
-
-    private static string LocalInteropDigest(string source, bool complete, Work work)
-    {
-        if (File.Exists(source)) return Disk.Transfer(source, null, GetFileName(source), work).Sha256;
-        var local = InteropDirectory(source);
-        Disk.NoLinks(local);
-        return Disk.Digest(RuntimeFilesFrom(local, complete)
-            .Select(file => Disk.Transfer(file, null, GetFileName(file), work, "校验缓存")));
-    }
-
-    internal InstallStep ReviewClient(string sha, string? selected, Work work) =>
-        ReviewClient(Revision(sha), selected, work.LocalOnly());
-
-    // Both entry points review the same immutable release, exact local input
-    // and separate network budgets. A missing cache never expands consent.
-    private InstallStep ReviewClient(BuildRevision revision, string? selected, Work work, string? game = null)
-    {
-        var release = revision.Release ?? throw new HubError("找不到发布组件。");
-        var label = "客户端 · MOD 增强版 " + revision.Api;
-        if (Built("framework", revision) is {} ready)
-            return new(ClientIntent, label, "已就绪", Revision:revision, PackageId:ready.Id, Digest:ready.Digest);
-        var manual = !string.IsNullOrWhiteSpace(selected);
-        var cached = !manual && release.Interop is {} bundle && VerifiedAsset(bundle, work);
-        var path = cached ? "" : ClientSource(selected, game, build:true, playerOnly:true,
-            water:revision.Api == WaterApi, complete:release.Interop != null, published:release.Interop);
-        var published = path.Length == 0;
-        Require(!published || !manual && release.Interop != null, MissingClient(selected));
-        var playerBytes = VerifiedAsset(release.Client, work) ? 0 : release.Client.Bytes;
-        var interopBytes = published && !cached ? release.Interop!.Bytes : 0;
-        Require(Listed(revision) || playerBytes + interopBytes == 0, "此预览版已下架，请选择可用版本。");
-        var digest = published ? null : LocalInteropDigest(path, release.Interop != null, work);
-        return new(ClientIntent, label, "安装发布包", playerBytes + interopBytes, path, Revision:revision,
-            Client:new(playerBytes, interopBytes, published, digest));
-    }
-
-    internal async Task<Package> InstallClient(InstallStep step, Work work)
-    {
-        var revision = step.Revision ?? throw new HubError("请重新预览。");
-        var current = Revision(revision.Commit);
-        Require(current with { Date=revision.Date, Title=revision.Title } == revision && revision.Release != null,
-            "增强版本信息已变更，请重新预览。");
-        if (Built("framework", revision) is {} ready)
-        {
-            Require(step.PackageId == null || ready.Id == step.PackageId && ready.Digest == step.Digest, Contracts.Error);
-            return ready;
-        }
-        var transfer = step.Client ?? throw new HubError("请重新预览。");
-        if (step.Bytes > 0) work.RequireInternet();
-        var complete = revision.Release.Interop != null;
-        var source = transfer.PublishedInterop
-            ? await ReleaseZip(revision, true, transfer.InteropBytes > 0 ? work : work.LocalOnly(), interop:true)
-            : Disk.Input(step.Source);
-        using var sourceLock = File.Exists(source) ? File.OpenRead(source) : null;
-        if (!transfer.PublishedInterop)
-            Require(LocalInteropDigest(source, complete, work) == transfer.LocalDigest, "本地材料已变化或不完整，请重新检查后确认联网。");
-        else
-            Require(sourceLock != null && Disk.Sha(source) == revision.Release.Interop!.Sha256, Contracts.Error);
-
-        using var stage = new Stage(this);
-        Disk.Space(Root, 768L << 20);
-        if (sourceLock != null)
-        {
-            if (transfer.PublishedInterop || InteropBundle.IsArchive(source))
-                source = InteropBundle.Extract(source, stage.Path, work, GameVersion, complete);
-            else
-            {
-                var unpack = Combine(stage.Path, "local");
-                Archives.Unpack(source, unpack, work);
-                source = Archives.FindRoot(unpack, "BepInEx/core");
-            }
-        }
-        var local = InteropDirectory(source);
-        Disk.NoLinks(local);
-        var zip = await ReleaseZip(revision, true, transfer.PlayerBytes > 0 ? work : work.LocalOnly());
-        using var locked = File.OpenRead(zip);
-        Require(locked.Length == revision.Release.Client.Bytes && Disk.Sha(zip) == revision.Release.Client.Sha256, Contracts.Error);
-        var player = Combine(stage.Path, "player");
-        Archives.Unpack(zip, player, work, 1L << 30);
-        player = Archives.FindRoot(player, "ofcm-package.json");
-        var target = Combine(player, "BepInEx/interop");
-        Require(!Directory.Exists(target), "OFCM 互操作组件与清单声明不符。");
-        var copied = new List<FileRecord>();
-        foreach (var file in RuntimeFilesFrom(local, complete))
-        {
-            var name = GetFileName(file);
-            copied.Add(Disk.Transfer(file, Disk.Child(target, name), name, work, "准备本地组件"));
-        }
-        if (sourceLock == null) Require(Disk.Digest(copied) == transfer.LocalDigest, Contracts.Error);
-        OfcmInventory.CheckReferences(target, bare:true, playerOnly:true, water:revision.Api == WaterApi, complete:complete);
-        return PrepareFramework(player, work, revision.Commit, null, revision);
-    }
-
-    public async Task<Package> BuildClient(string sha, string? source, Work work)
-    {
-        var revision = Revision(sha);
-        if (Built("framework", revision) is {} cached) return cached;
-        if (revision.Release != null) return await InstallClient(ReviewClient(revision, source, work.LocalOnly()), work);
-        source = ClientSource(source, build:true, water:revision.Api == WaterApi);
-        Require(source.Length > 0, MissingClient(source));
-        using var stage = new Stage(this);
-        Disk.Space(Root, 512L << 20);
-        if (InteropBundle.IsArchive(source)) source = InteropBundle.Extract(source, stage.Path, work, GameVersion);
-        if (InteropOnly(source)) source = await Bootstrap(source, stage, work);
-        var folder = await ClientSources(stage, revision, work);
-        return PrepareFramework(source, work, revision.Commit, folder);
-    }
-
     // Compile only C# inputs. No MSBuild targets, generators or project scripts from the repository.
-    private void CompileClient(string source, string runtime, Work work, bool water)
+    internal static void Compile(string source, string runtime, Work work, bool water, string log)
     {
         var output = Combine(runtime, "BepInEx/plugins/OFCM");
         Directory.CreateDirectory(output);
@@ -238,7 +197,7 @@ public sealed partial class Vault
                 if (!result.Success)
                 {
                     var errors = result.Diagnostics.Where(x => x.Severity == DiagnosticSeverity.Error).Take(48);
-                    File.WriteAllLines(Combine(Root, "reports/build-client.log"), errors.Select(x => x.ToString()));
+                    File.WriteAllLines(log, errors.Select(x => x.ToString()));
                     throw new HubError("客户端编译失败，请查看 reports/build-client.log。");
                 }
             }

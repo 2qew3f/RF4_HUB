@@ -1,3 +1,5 @@
+using static Rf4Hub.ItemBindings;
+
 namespace Rf4Hub;
 
 public sealed partial class Vault

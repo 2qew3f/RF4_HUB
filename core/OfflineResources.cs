@@ -25,41 +25,6 @@ public sealed partial class Vault
     internal OfflineResource? ResourcePin { get; init; } = OfflineCatalog.Value;
     internal string CompatibilityBin { get; init; } = GetDirectoryName(UnifiedEntry.LauncherPath)!;
 
-    private Package ImportResources(string zip, ServerRelease release, Work work, bool core = false)
-    {
-        // Only the reviewed, digest-pinned subset reaches this method. Keys never
-        // come from the ZIP. Retries reuse this library's existing installation.
-        var origin = core ? "core:" + release.Sha256 : "offline";
-        var installed = State.Packages.FirstOrDefault(x => x.Kind == "server" && x.Version == release.Tag &&
-            x.GameVersion == release.GameVersion && x.Source == origin);
-        if (installed != null) return installed;
-        using var stage = new Stage(this);
-        var source = Combine(stage.Path, "resources");
-        HostContract? host = null;
-        if (core)
-        {
-            Archives.Unpack(zip, source, work, max:512L << 20, maxEntries:CoreFiles.Length + 1);
-            host = VerifyCore(source, release, work);
-        }
-        else Archives.Unpack(zip, source, work, serverPackage:true);
-        var bin = Combine(source, "bin");
-        foreach (var file in new[]{"launcher.exe", "join-config-key.exe"})
-        {
-            var input = Combine(CompatibilityBin, file);
-            Disk.NoLinks(input);
-            Require(File.Exists(input), "缺少 Hub 服务组件，请重新解压完整桌面包。");
-            Disk.Transfer(input, Combine(bin, file), file, work);
-        }
-        InitializeResources(source, work);
-        return Collect(source, stage, "server", release.Tag, "社区原版", release.GameVersion, origin, work, host:host);
-    }
-
-    private static void InitializeResources(string source, Work work)
-    {
-        InitializeIdentity(source, Combine(source, "bin", "join-config-key.exe"), work);
-        InitializeConfiguration(source);
-    }
-
     private static void InitializeIdentity(string source, string signer, Work work)
     {
         Directory.CreateDirectory(Combine(source,"bin"));
@@ -100,6 +65,23 @@ public sealed partial class Vault
             config_url = JoinEndpoint, config_key = publicKey, cert = "server.crt", region = "CN", account = "player"
         });
 
+    }
+}
+
+internal sealed class OfflineResources(string compatibilityBin, Action<string, string, Work> initializeIdentity)
+{
+    internal void Initialize(string source, Work work)
+    {
+        var bin = Combine(source, "bin");
+        foreach (var file in new[]{"launcher.exe", "join-config-key.exe"})
+        {
+            var input = Combine(compatibilityBin, file);
+            Disk.NoLinks(input);
+            Require(File.Exists(input), "缺少 Hub 服务组件，请重新解压完整桌面包。");
+            Disk.Transfer(input, Combine(bin, file), file, work);
+        }
+        initializeIdentity(source, Combine(source, "bin", "join-config-key.exe"), work);
+        InitializeConfiguration(source);
     }
 
     private static void InitializeConfiguration(string source)

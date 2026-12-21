@@ -4,6 +4,9 @@ namespace Rf4Hub;
 
 internal static class Configuration
 {
+    internal static string AllowedApis(Package server) => server.ServerApi == Vault.WaterApi
+        ? Vault.OfcmVersion + "," + Vault.WaterApi : Vault.OfcmVersion;
+
     public static YamlMappingNode Load(string path)
     {
         Disk.NoLinks(path);
@@ -14,6 +17,15 @@ internal static class Configuration
         Require(yaml.Documents.Count == 1 && yaml.Documents[0].RootNode is YamlMappingNode, "服务端配置格式不支持。");
         return (YamlMappingNode)yaml.Documents[0].RootNode;
     }
+    internal static YamlMappingNode CheckDataRoot(string server)
+    {
+        var config = Load(Combine(server, "config.yaml"));
+        string db = Get(config, "sqlite", "path");
+        Require(CI.Equals(Disk.Canonical(GetFullPath(db, server)), Combine(server, "data", "rf4server.db")),
+            "存档使用自定义路径，请在 RF4 Hub 中确认并迁移到标准目录。");
+        return config;
+    }
+
     private static YamlMappingNode Section(YamlMappingNode root, string name)
     {
         if (!root.Children.TryGetValue(name, out var n))

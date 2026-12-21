@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Rf4Hub;
 
-public sealed partial class Vault
+internal static class ServerManifest
 {
     internal static readonly string[] CoreFiles = [
         "LICENSE", "config.example.yaml", "version.json", "rf4ss-build.json",
@@ -33,7 +33,7 @@ public sealed partial class Vault
             var file = Disk.Transfer(Disk.Child(source, name), null, name, work, "核对发布摘要");
             Require(file.Bytes > 0 && files.TryGetProperty(name, out var hash) && hash.GetString() == file.Sha256, error);
         }
-        var channel = PreviewTag(release.Tag) ? "preview" : "stable";
+        var channel = Vault.PreviewTag(release.Tag) ? "preview" : "stable";
         var build = Disk.Read<JsonElement>(Combine(source, "rf4ss-build.json"), 16384);
         var versions = Disk.Read<JsonElement>(Combine(source, "version.json"), 65536);
         Require(build.GetProperty("schema").GetInt32() == 1 && build.GetProperty("component").GetString() == "rf4ss" &&
@@ -41,6 +41,35 @@ public sealed partial class Vault
             build.GetProperty("version").GetString() == release.Tag && build.GetProperty("commit").GetString() == release.CoreCommit &&
             versions.GetProperty("schema").GetInt32() == 1 && versions.GetProperty(channel).GetProperty("version").GetString() == release.Tag, error);
         return VerifyHost(build, release, source, work);
+    }
+
+    internal static HostContract? VerifyStandalone(string source, ServerRelease rel, Work work)
+    {
+        foreach (var name in new[] { "bin/seed.exe", "bin/launcher.exe", "bin/join.json", "bin/admin.exe",
+            "bin/gateway.exe", "bin/gameserver.exe", "server_data/static.sqlite3", "config.yaml" })
+            Require(File.Exists(Disk.Child(source, name)), "服务端缺少 " + name);
+        var identity = Combine(source, "rf4ss-build.json");
+        HostContract? host = null;
+        var sidecar = Combine(source, "rf4ss-compatibility.json");
+        Require((rel.CoreCommit == null && rel.Host == null && !File.Exists(sidecar)) || File.Exists(identity), "服务构建信息与已验证的发布记录不一致。");
+        if (File.Exists(identity))
+        {
+            var info = Disk.Read<JsonElement>(identity, 16384);
+            Require(info.GetProperty("schema").GetInt32() == 1 && info.GetProperty("component").GetString() == "rf4ss" &&
+                info.GetProperty("game").GetString() == rel.GameVersion && info.GetProperty("version").GetString() == rel.Tag &&
+                info.GetProperty("channel").GetString() == (Vault.PreviewTag(rel.Tag) ? "preview" : "stable") &&
+                info.GetProperty("commit").GetString() is {Length: >=7 and <=40} commit && commit.All(char.IsAsciiHexDigit) &&
+                (rel.CoreCommit == null || commit == rel.CoreCommit),
+                "服务构建信息与已验证的发布记录不一致。");
+            host = VerifyHost(info, rel, source, work);
+            if (File.Exists(sidecar))
+            {
+                var other = Contracts.ReleaseHost(Disk.Read<JsonElement>(sidecar, 65536), rel);
+                Require(host == other, Contracts.Error);
+            }
+            else Require(rel.Manifest == null && host == null, Contracts.Error);
+        }
+        return host;
     }
 
     private static HostContract? VerifyHost(JsonElement build, ServerRelease release, string source, Work work)

@@ -19,7 +19,7 @@ public sealed partial class Vault
 
     internal static bool PreviewTag(string tag) => tag.StartsWith("preview-", StringComparison.Ordinal);
 
-    private static bool ValidServerTag(string tag, bool preview)
+    internal static bool ValidServerTag(string tag, bool preview)
     {
         if (!preview)
             return Regex.IsMatch(tag, @"\Av[0-9]+\.[0-9]+\.[0-9]+\z") && Version.TryParse(tag[1..], out _);

@@ -1,3 +1,4 @@
+using static Rf4Hub.SharedAssets;
 using Microsoft.Win32.SafeHandles;
 using System.Runtime.InteropServices;
 namespace Rf4Hub;
@@ -13,16 +14,6 @@ public record HistorySpace(Dictionary<string, long> Backups, Dictionary<string, 
 
 public sealed partial class Vault
 {
-    [StructLayout(LayoutKind.Sequential)]
-    private struct FileIdentity
-    {
-        public uint Attributes;
-        public System.Runtime.InteropServices.ComTypes.FILETIME Created, Accessed, Modified;
-        public uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
-    }
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool GetFileInformationByHandle(SafeFileHandle handle, out FileIdentity info);
-
     // FILE_STANDARD_INFO, FileStandardInfo = 1. AllocationSize reflects
     // cluster rounding, sparse extents and compression, unlike file length.
     [StructLayout(LayoutKind.Sequential)]
@@ -46,7 +37,7 @@ public sealed partial class Vault
         long externalBytes = 0;
         if (State.ResourceWorld is { } active && State.Base(State.World(active).Setup.BaseId) is { Linked:true } linked)
             foreach (var f in Index("bases", linked.Id).Where(x => x.Shared))
-                activeLinks[InClient(active,f)] = Disk.Child(linked.Source,f.Path);
+                activeLinks[assetFiles.Client(active, f)] = Disk.Child(linked.Source, f.Path);
         long savings = State.Schema >= 2 ? State.Worlds.Sum(w => w.Shared) + State.Bases.Where(b=>b.Linked).Sum(b=>b.SharedBytes) : 0;
         var seen = new Dictionary<(uint Volume, uint High, uint Low), uint>();
         var worlds = State.Worlds.ToDictionary(w => w.Id, _ => 0L);
@@ -136,7 +127,7 @@ public sealed partial class Vault
                 {
                     var path = segments[2];
                     if (path.StartsWith("server/data/", StringComparison.OrdinalIgnoreCase)
-                        || CI.Equals(path, BindingPath(State.World(id).Setup)))
+                        || CI.Equals(path, ItemBindings.BindingPath(State.World(id).Setup)))
                     {
                         if (path.Split('/').Skip(2).SkipLast(1).Any(IsBackupDirectory)) archives += disk;
                         else

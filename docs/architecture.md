@@ -6,7 +6,7 @@ Hub 使用 Windows Forms + WebView2，本机核心使用 .NET 10。页面、插�
 
 - **前端**：[frontend](../frontend/) 中的 [bridge.js](../frontend/bridge.js) 收发消息，[shell.js](../frontend/shell.js) 负责导航和页头，[layout.js](../frontend/layout.js) 按清单编排[首页组件](../frontend/components/home.js)。源码在 frontend，发布时由 [桌面项目](../app/RF4Hub.csproj) 复制到 web。
 - **桌面宿主**：[Bridge.cs](../app/Bridge.cs) 校验页面来源，处理窗口、文件选择、任务取消及进度通知。切换资料库时重建后端会话，清除旧库的路径授权和预览。
-- **本机后端**：[HubSession](../core/HubSession.cs) 提供状态和命令入口。[环境操作](../core/EnvironmentActions.cs) 根据进程与资料库生成可用操作标识；初次读取与运行状态变化时使用同一规则。[增强切换](../core/EditionImpact.cs) 计算草稿中的依赖影响，提交前由 PlanCore 根据真实包再次校验。
+- **本机后端**：[HubSession](../core/HubSession.cs) 提供状态和命令入口。[环境操作](../core/EnvironmentActions.cs) 根据进程与资料库生成可用操作标识；初次读取与运行状态变化时使用同一规则。[增强切换](../core/EditionImpact.cs) 计算草稿中的依赖影响，提交前由 SetupPlanner 根据真实包再次校验。
 
 [内置外观清单](../catalog/appearance.json) 定义七套配色和两种布局。主题与布局分别保存，已有环境的封面序号独立于主题顺序。首页采用十二列，组件按出现顺序排列。未知的可选组件略过，缺少启动区、缺少快捷区、重复组件或列数非法时使用内置顺序。窄窗口回到单栏。其他页面共用导航和配色，页面内容仍由各自模块渲染。
 
@@ -20,7 +20,7 @@ Hub 使用 Windows Forms + WebView2，本机核心使用 .NET 10。页面、插�
 
 每份程序独立使用 Config/library.txt，程序目录内记录相对路径。显式 --workspace、当前 Config 中的选择、开发用 workspace.txt 和程序旁 Library 依次生效。搬家后只在保留同一环境 ID 和标准后缀时更新登录路径。
 
-[链接模式](../core/LinkedAssets.cs)仅接收同一 NTFS 卷上完整核验的游戏资源。[切换存放方式](../core/ChangeStorage.cs) 校验大资源后更新原记录，保留引用，只释放无其他使用者的托管资源。资料库首次启用时升级到 schema 3，外部文件排除在托管池、供体和清理候选之外。连接前锁定源文件，解除时按卷及文件标识核对。中断后重新打开资料库时，活动环境重新锁定，离线环境解除链接。
+[链接模式](../core/LinkedAssets.cs)仅接收同一 NTFS 卷上完整核验的游戏资源。新库默认使用格式 2，首次登记链接基底时升级到格式 3。外部文件不进入托管池，也不参与供体选择和空间清理。借用、切换存放方式和中断恢复见[共享资源池与外部链接](#共享资源池与外部链接)。
 
 ## 渠道和管理后台
 
@@ -37,9 +37,20 @@ Hub 使用 Windows Forms + WebView2，本机核心使用 .NET 10。页面、插�
 | [Bridge](../app/Bridge.cs) | 校验消息源，限制路径和链接，向会话派发任务 | 路径经系统选择器确认，页面输入在核心重新检查 |
 | [Vault](../core/Vault.cs)、[Models](../core/Models.cs) | 独占写入、索引、变更日志、重启恢复 | 旧库兼容和提交失败路径 |
 | [Clients](../core/Clients.cs)、[SteamDepot](../integrations/SteamDepot.cs) | 关键哈希、构建证明、附加组件、外部登记 | 候选和已复核来源分开，扫描只读，移动附加项须[单独确认](guide.md#备份游戏目录中的附加项) |
-| [SharedAssets](../core/SharedAssets.cs)、[Reuse](../core/Reuse.cs)、[Space](../core/Space.cs) | 写保护、文件复用、按物理标识去重 | NTFS 权限拒绝、链接失败、同长度不同内容 |
-| [Planning](../core/Planning.cs)、[Ofcm](../integrations/Ofcm.cs) | 方案、运行端、依赖、冲突、清单解析 | 试装与直接启用走同一规则 |
-| [Worlds](../core/Worlds.cs)、[Integrity](../core/Integrity.cs)、[Repair](../core/Repair.cs) | 新建、调整、撤销、检查、修复 | 可写数据与回滚目录边界 |
+| [AssetFiles](../core/AssetFiles.cs)、[ResourcePool](../core/ResourcePool.cs) | 资源定位、借出归还、旧库整理、引用统计 | 借用归属、部分移动、重载后的查询 |
+| [ExternalLinks](../core/LinkedAssets.cs)、[StorageConversion](../core/ChangeStorage.cs) | 链接探测、持锁与解挂、转换前校验 | 重连失败、原文件被替换、提交后清理 |
+| [SharedAssets](../core/SharedAssets.cs)、[AssetReuse](../core/Reuse.cs)、[Space](../core/Space.cs) | 写保护、文件复用、按物理标识去重 | NTFS 权限拒绝、链接失败、同长度不同内容 |
+| [SetupPlanner](../core/Planning.cs)、[ModCompatibility](../core/ModCompatibility.cs) | 搭配差异、依赖顺序、空间、运行能力与水域提示 | 预览和实际安装使用同一套规则 |
+| [SharedPlans](../core/SharedPlans.cs) | v1 方案导出、设置过滤、导入匹配 | 跨库映射、缺失清单及格式校验 |
+| [BuildCatalog](../core/BuildCatalog.cs)、[InstallPreview](../core/InstallPreview.cs) | 本地版本排序、资源匹配、虚拟包与安装步骤 | 双端配对、显式锁定、离线优先与下载量 |
+| [InstallRunner](../core/InstallRunner.cs)、[Provision](../core/Provision.cs) | 复核预览、依次安装、按实际包复核搭配 | 取消、重载、缓存变化与失败重试 |
+| [FrameworkImport](../integrations/FrameworkImport.cs)、[ServerImport](../core/ServerImport.cs)、[ModImport](../integrations/ModImport.cs) | 校验来源和清单，准备暂存文件 | 框架入口、服务身份、MOD 组合包及预览 |
+| [StagedPackage](../core/StagedPackage.cs)、[Vault.RegisterPackage](../core/Archives.cs) | 摘要、复用条件、索引与登记 | 来源锁定、重载、取消及中断后重新打开 |
+| [Worlds](../core/Worlds.cs)、[WorldRepair](../core/Repair.cs) | 搭配复核、进度保护、发布环境、事务提交、撤销与修复 | 停服检查、替换基底、写入失败和恢复日志 |
+| [WorldIntegrity](../core/WorldIntegrity.cs)、[WorldLayout](../core/Integrity.cs)、[WorldAssets](../core/WorldAssets.cs) | 快速与深度校验、受管目录、共享资源的实际位置 | 启动与切换时的路径规则、额外程序、硬链接和资源借用 |
+| [PackageFiles](../core/PackageFiles.cs)、[ServerModInspection](../core/ModReview.cs) | 已登记包的索引与运行清单、后台 MOD 差异 | 作者原件、应用后的设置、停用记录及网关自管目录 |
+| [BaseDeployment](../core/BaseDeployment.cs)、[DeploymentPackages](../core/DeploymentPackages.cs) | 基底复用、文件时间记录、组件校验与部署 | 私有副本、资源池、外部链接、组合包附带文件 |
+| [WorldDeployment](../core/WorldDeployment.cs)、[WorldChange](../core/WorldChange.cs) | 新建环境的暂存布局、变更时的检查条件与交换路径 | 配置目标、框架切换、服务端来源记录、物品编号 |
 | [Saves](../core/Saves.cs)、[Maintenance](../core/Maintenance.cs) | 停服复制、校验、按备份新建、引用与移除 | 数据库及 WAL、备份丢失、空间不足 |
 | [Community](../integrations/Community.cs)、[Build](../integrations/Build.cs) | 完整包、社区名录、锁定上游构建 | SHA-256、版本变动、可重试与离线使用 |
 | [Runtime](../integrations/Runtime.cs)、[Join](../integrations/Join.cs)、[Session](../integrations/Session.cs) | 社区进程归属、登录交接、最近一次协商 | 真实路径、端口占用、控制中心和登录器分工 |
@@ -56,6 +67,7 @@ Hub 使用 Windows Forms + WebView2，本机核心使用 .NET 10。页面、插�
 <library>/
   .hub, .lock, library.json     格式标识、独占锁、已提交索引
   bases/<id>/                  files/ + index.json
+  resources/<sha256>/<相对路径>  未借出的托管共享资源
   packages/<id>/               files/ + index.json
   worlds/<id>/
     client/                    游戏、可选客户端框架及 Mods/OFCM
@@ -72,14 +84,61 @@ Hub 使用 Windows Forms + WebView2，本机核心使用 .NET 10。页面、插�
 
 环境名只用于界面。受管路径采用 GUID，所有包内相对路径都经 [Disk.Child](../core/Storage.cs) 检查。备份、搭配快照和待确认任务同样持有组件引用。删除登记只删除索引，删除受管环境要先确保存档处于可备份状态。
 
+## 包导入与登记
+
+Vault 持有暂存目录的生命周期。三个导入组件只接收本次操作的路径、参数和必要的查询或初始化函数，返回带文件清单的 StagedPackage。
+
+- 客户端框架先核对运行库清单与兼容性锁。源码构建在核对后替换插件。导入时从程序集元数据读取 API 版本，检查入口与所选发布版本。
+- 服务端在读取外层摘要前锁定 ZIP，直到复用或登记结束。核对摘要、大小和指定版本后，离线资源及核心包可按版本、游戏版本与来源复用已有身份。新核心包先通过[服务端清单校验](../core/ServerCore.cs)，再用随附工具初始化本机身份。完整包按构建信息及兼容声明核验后收录。
+- MOD 预览和安装共用同一次导入流程中的清单、依赖文件、运行端和组合包目录校验。预览只生成临时包描述，退出时释放暂存目录。
+
+登记时按当前库中的包类型和文件摘要复用，框架与增强服务端还需匹配来源和客户端归档摘要。未命中时，Vault 先写暂存记录的 `index.json`，检查取消，再将记录移到 `packages/<id>`，加入包列表并提交「添加组件」事件。目录已移动、索引尚未提交时若中断，重开后保留未登记目录。残留暂存目录沿用 [Vault 的恢复规则](../core/Vault.cs)，环境切换的事务日志仍独立处理。回归见[包导入测试](../tests/PackageImports.cs)、[核心包测试](../tests/ServerCore.cs)和 [MOD 测试](../tests/ModAssembly.cs)。
+
+## 环境创建与变更的部署
+
+[HubSession](../core/HubSession.cs) 先把安装意图解析成实际组件。首次游玩和整服迁移到副本也进入 `CreateCore`。普通修改、撤销以及后台 MOD 对账共用 `ApplySetup`。两个入口都按当前资料库重新执行 `CheckPlan`，每次操作重新绑定基底、组件清单和路径查询。
+
+**创建与修复**共用基底和组件的暂存布局。旧版基底优先硬链接受保护资源，失败后检查空间再复制。资源池和外部链接只在创建时核对来源、登记共享字节与时间，借用和挂接留给运行阶段。组件部署先验索引摘要，再逐文件核对。配置写入暂存目录，启动路径指向最终环境。
+
+创建时，Vault 在配置就绪后按来源复制、恢复或迁入进度。部署组件把[物品编号](../core/ItemBindings.cs)放到搭配对应的位置，再统计私有字节。Vault 检查取消后移动目录，登记环境、更新选择并提交。修复只重建受管文件，保留原环境中的进度目录。
+
+**变更**先检查后台 MOD 差异和存档中的装备归属。切换框架或服务端前核对现有布局。风险变更和后台对账在有进度时先单独提交备份，后续暂存失败仍保留该备份及待办。
+
+WorldChange 在暂存目录中准备文件并按顺序列出交换路径。切换服务端时，从已经核验的同一份包索引选择程序，连同构建声明、安装凭据一起交换，保留本机账号、证书、静态资源和进度。已有的服务端 MOD 目录按子项交换，保留[网关管理的数据](../core/ModReview.cs)。清单中的路径若仅在原环境存在，交换时会移走旧项。
+
+Vault 在交换前再次确认停服、取消状态和适用的后台对账记录。只有 `Swap` 写入事务日志并交换现有环境的文件。切换组件或后台对账后在事务内复核新布局，再清理待办并提交。独立部署、文件锁导致的提交失败和中断恢复见[部署回归测试](../tests/WorldDeployment.cs)。
+
+## 环境检查与修复
+
+`Vault.CheckWorld` 先按当前资料库复核搭配，再为本次检查绑定基底清单、组件查询和共享资源位置。WorldIntegrity、WorldLayout 和 WorldAssets 只读取文件。两种检查都核对本地配置、标准存档路径、组件索引和额外程序。切换组件前允许启动路径仍指向搬迁前的同一环境，换入后要求路径与当前环境一致。
+
+| 检查入口 | 普通游戏文件 | 服务端、框架和 MOD | 资料库写入 |
+| --- | --- | --- | --- |
+| 启动、登录、组件切换及修复复核 | 对照 `client-files.json` 检查数量、路径、长度和写入时间，时间变化时重算摘要 | 核对服务程序、加载器、插件、场景工具、客户端 MOD 清单和程序文件。增强服务端还检查后台 MOD 内容及停用记录 | 快速检查本身不提交 |
+| 手动深度检查 | 依据基底清单逐文件计算摘要 | 另查服务端静态数据库、完整框架和客户端 MOD 的其余文件 | 全部通过后由 Vault 更新检查时间、清除故障标记并提交事件 |
+
+布局和内容检查共用本次已核对的服务端、框架索引。MOD 运行清单按原包与当前设置还原后比较。共享资源按实际存放位置核验，检查不会借出、归还或重新挂接资源。外部链接还要核对借用环境和物理文件标识。
+
+修复前，Vault 确认停服并归还目标环境自己借用的资源。WorldRepair 优先使用原健康基底，否则按资料库顺序选择首个游戏版本和构建均匹配的健康基底，并请求复核搭配。已有标准存档时，Vault 在暂存前独立提交备份，即使配置文件丢失也能备份。WorldRepair 复用部署逻辑准备替换目录、物品编号、空间统计和交换清单。Vault 在 `Swap` 内执行快速复核，失败时回滚，先前的备份仍保留。回归见[完整性检查与修复测试](../tests/WorldIntegrity.cs)和[共享资源测试](../tests/WorldDeployment.cs)。
+
+## 共享资源池与外部链接
+
+AssetFiles 通过路径和只读索引查询定位文件。ResourcePool 每次从 Vault 获取当前格式和借用环境，按需查询基底与环境，避免 `Reload` 后继续使用旧资料库状态。AssetReuse 按大小初筛供体，核验新清单、摘要和供体写保护后才尝试硬链接。无法复用时先检查空间再复制。程序、配置、存档和 MOD 始终独立。
+
+**托管借用**从格式 2 开始使用资源池。Vault 切换借用者时先归还旧环境的资源，确认目标离线后提交 `ResourceWorld`，再由 ResourcePool 逐项同卷移动受保护的文件。中断后可从池或借用环境继续，跨基底查找借出文件时要求相对路径和 SHA-256 都相同。所有进程退出后桌面端自动归还。Vault 确认离线并完成归还后才清空归属，提交失败时恢复内存中的借用者。
+
+**旧库整理**先按卷号和文件编号核对所有待删硬链接，即使内容相同也保留独立文件并停止。预检通过后 Vault 提交格式 2 和 `Packing` 标记，再由 ResourcePool 逐项集中。重开时续做，完成后清除标记。旧客户端会拒绝格式 2。维护者可用 `dotnet run --project tests -- compact <资料库路径>` 执行同一迁移并复查各环境。
+
+**外部链接**由 ExternalLinks 先锁定并检查全部源文件，再创建环境硬链接。重连成功后才替换旧锁。关闭资料库只释放句柄，重开时活动环境重新挂接，离线环境解除链接。解除时只删除与原件物理标识相同的环境链接，源文件缺失或被替换时将环境中的文件移入 `recovery`，不修改原目录的写保护。
+
+**切换存放方式**保留基底标识和文件摘要。StorageConversion 核验文件，准备新时间记录和可清理的池文件清单。Vault 负责暂存、入池、写索引和提交资料库。提交失败时还原原记录和索引，已入池的副本可在重试时复用。转为链接后仅在提交成功后删除没有其他基底引用的托管文件。独立组件和临时库回归见[资源生命周期测试](../tests/AssetLifecycle.cs)。
+
 ## 文件变更与中断恢复
 
 - **新建**：先校验搭配、输入与可用空间，再到 staging 准备完整目录，最后改名并写索引。若在目录改名与索引写入之间断电，可能出现一份未登记目录。保留原件，在清点前不要直接删除。
 - **调整**：受管路径准备好后写 operation.json。逐项移走旧内容、换入新内容，最后把搭配快照与环境一起提交。出错时按相反顺序归位。重开时以索引中是否存在对应提交标识判断应回滚还是完成收尾。
-- **修复**：另建同一版本的完整树，备份标准存档，交换受管程序和配置，重新核对，保留旧目录在 recovery。数据库所在的 server/data 从头到尾留在原处。
+- **修复**：备份标准存档后另建受管目录，交换程序和配置并复核。成功提交后将旧文件移入 `recovery/<快照 ID>`。`server/data`、日志和网关自管目录始终留在原处。
 - **备份**：按目录和进程归属确认已停止，锁住标准进度集，确认 SQLite 文件头与文件集合稳定，复制并重读校验。备份为文件级副本，校验摘要判断内容一致性。恢复使用对应的原始搭配，在新目录再次核对。
-- **共享**：[资源池](../core/ResourcePool.cs) 按 SHA-256 和相对路径定位经清单核验、具备 NTFS 写保护的资源。索引格式 2 在启动前先记录使用环境，再用同卷改名将资源交给它；归还后才清空使用记录。每个文件可由这两个位置恢复。切换、修复和移除环境前先归还资源，所有进程退出后桌面端自动归还。程序、配置、存档和 Mod 始终独立。
-- **旧库升级**：先对照卷号和文件编号验证所有候选硬链接，确认后写入整理中标记并逐项集中，重开时续做。遇到未知的独立文件保留并停止。旧客户端会拒绝格式 2。维护者可用 `dotnet run --project tests -- compact <资料库路径>` 执行同一迁移并复查各环境。
 
 ## Hub 便携版更新
 
@@ -124,13 +183,25 @@ Hub 使用 Windows Forms + WebView2，本机核心使用 .NET 10。页面、插�
 
 随附名录来自 [社区索引](https://github.com/OpenFisherCommunity/OFCM/blob/main/community-mods/mods.json)，保留项目标识、作者与版本并简写介绍。刷新由用户发起。[发布包适配](../integrations/ModCatalog.cs) 限定作者仓库的发行附件并校验摘要、版本与标识。[组合包](../core/ModBundles.cs) 仅支持单个客户端清单及独立插件、工具子目录，检查路径归属和冲突。
 
-[前置解析](../core/ModDependencies.cs) 在暂存区读取已经校验的社区包。按 `dependencies` 递归查找已选、兼容本地包和社区候选，多个候选要求手选。`loadAfter` 只排列已选项。确认前展示补齐项、加载顺序和阻断原因，写入前再核对包摘要和实际清单。
+[前置解析](../core/ModDependencies.cs) 按 `dependencies` 递归查找已选、兼容本地包和社区候选，多个候选要求手选。需要社区清单时，[InstallPreview.Mod](../core/InstallPreview.cs) 依次查找同版本本地包、随附示例和已校验的缓存，委托 Vault 在暂存区读取归档。规划器按依赖和 `loadAfter` 排序，后者只影响已选项。
+
+## 搭配规划与共享方案
+
+[Vault](../core/Vault.cs) 保留 `Plan`、`CheckPlan`、`ExportPlan` 和 `ResolvePlan` 入口。`Reload` 会替换整个 `State`，每次调用都从当前库绑定查询或传入只读列表。规划器按需查询基底、包、原环境搭配、清单与运行能力。组合包检查只接收已落库的槽位。运行能力缺失可阻断应用，可选水域功能缺失只产生提示。
+
+共享方案按游戏版本和构建匹配健康基底，按版本与摘要匹配组件，MOD 还要匹配标识。导出默认省略设置，显式开启后仅保留通过键名与值过滤的设置。导入返回本库搭配和缺失项，不安装包或写入环境。独立规则和临时库回归见[规划测试](../tests/Planning.cs)。
 
 [MOD 后台](../integrations/ModAdmin.cs) 与原版后台使用独立入口。Hub 按环境核对本机证书，只向界面传数量、警告数和重启标记。停服后[核对](../core/ModReview.cs)服务端文件、清单及停用记录；同步会停用依赖方。恢复搭配时保留旧文件、信任名单和隔离区。
 
 ## 确认后准备
 
-新建和修改共用 Setup 草稿。@stock:、@enhanced、@client、@mod: 仅在预览中表达意图。PreviewInstall 结合已安装组件、离线来源和发布元数据生成步骤。创建、应用、排队前，Bridge 复核预览对应的库、环境和选择，Provision 准备缺项，将意图替换为真实包 ID，再按实际清单执行 CheckPlan。失败时保留已校验的组件，重试先刷新计划。环境文件仍由 Create 或 Change 分阶段写入。
+新建和修改共用 Setup 草稿。@stock:、@enhanced、@client、@mod: 仅在预览中表达意图。[PreviewInstall](../core/Provision.cs) 每次都用当前资料库创建只读目录视图，按本地模式生成步骤，刷新名录是单独的操作。双端都选 `latest` 时优先复用同一提交的完整组合。任一端显式锁定时分别选版。预览和存档内容移除检查优先查询本次虚拟包，再查已安装包。规划器分别计算新增占用和临时空间，后者还包含下载、解压及构建开销。
+
+[纯净服务端来源](../core/LocalServers.cs) 优先复用安装记录，依次检查下载缓存、库内和随程序提供的组件，再检查候选替代包、离线资源和续传文件。[OFCM 附件](../integrations/OfcmRelease.cs) 优先检查整合包中匹配的文件，再检查下载缓存。[客户端运行库](../core/ClientRuntimeSources.cs) 负责手动路径和自动候选的检查。界面可按长度提示候选，预览要核对发布附件摘要。已选的本地文件如果失效，需要重新预览。
+
+创建、应用、排队前，HubSession 复核预览对应的库、环境和选择。Provision 检查联网权限和临时空间，InstallRunner 按顺序执行步骤。每个锁定版本都从当前目录复核，允许日期和标题变化。纯净服务端的实际包 ID 只在本次执行中传给增强构建。构建步骤按各自的联网需求执行，客户端发布包和 interop 分别核算下载授权。所有步骤完成后，Vault 调用 CheckPlan，仅按当前库的实际包复核。
+
+[客户端源码构建](../integrations/ClientBuild.cs) 和[服务端源码构建](../integrations/Build.cs) 在 Vault 分配的暂存目录中工作。构建结果通过校验后，由 Vault 统一登记并释放暂存目录。失败时保留此前已入库的组件，重试先刷新计划。环境文件仍由 Create 或 Change 分阶段写入，提交、回滚和中断恢复沿用原有事务边界。相关回归见[安装与构建测试](../tests/Installation.cs)、[本地来源测试](../tests/LocalResources.cs)和[预编译测试](../tests/Prebuilt.cs)。
 
 [兼容契约](../integrations/Compatibility.cs) 从 RF4SS 的发布清单和 Core 内嵌身份读取游戏、Host API、能力集与两份静态资源摘要。OFCM 的发布清单记录编译时实际使用的上游提交和要求范围。Hub 在发现版本时核对附件身份，确认时复核选择，安装时比对内外清单、六个文件和资源摘要。旧纯净包仅限声明的基准版本，仍须逐项验资源。缺失或损坏的新清单不能降级为源码构建。
 

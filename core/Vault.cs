@@ -5,6 +5,9 @@ namespace Rf4Hub;
 public sealed partial class Vault : IDisposable
 {
     private readonly FileStream lease;
+    private readonly AssetFiles assetFiles;
+    private readonly ResourcePool resourcePool;
+    private readonly ExternalLinks externalLinks;
     public string Root
     {
         get;
@@ -21,6 +24,8 @@ public sealed partial class Vault : IDisposable
         Root = Disk.Canonical(root);
         Require(!Root.StartsWith(@"\\") && GetPathRoot(Root) != Root, "请选择本机磁盘上的独立资料目录。");
         Disk.NoLinks(Root);
+        assetFiles = new(Root, BasePath, WorldPath, id => Index("bases", id));
+        externalLinks = new(assetFiles);
         var marker = Combine(Root, ".hub");
         if (existingOnly)
         {
@@ -53,6 +58,8 @@ public sealed partial class Vault : IDisposable
             Disk.NoLinks(StateFile);
             Require(!existingOnly || File.Exists(StateFile), "原资料库不可用。");
             State = File.Exists(StateFile) ? ReadState() : new Library { Schema = 2 };
+            // Reload replaces State. Never retain a method group bound to the old library.
+            resourcePool = new(assetFiles, id => State.Base(id), id => State.World(id));
             Require(State.Schema is 1 or 2 or 3, "请使用支持此资料库版本的 Hub。");
             var bundled = Combine(Catalog, "mods", "community.json");
             if (State.Community.Count == 0 && File.Exists(bundled))
@@ -66,7 +73,7 @@ public sealed partial class Vault : IDisposable
             RegisterBundledDistribution();
             if (State.ResourceWorld is { } active && State.Base(State.World(active).Setup.BaseId) is { Linked: true } linked)
             {
-                if (Runtime().WorldId == active) AttachLinks(State.World(active), linked, new());
+                if (Runtime().WorldId == active) externalLinks.Attach(active, linked, State.Schema, new());
                 else ReturnAssets();
             }
             if (State.Packing)
@@ -74,11 +81,11 @@ public sealed partial class Vault : IDisposable
             if (!File.Exists(StateFile))
                 Commit();
         }
-        catch { ReleaseLocks(); lease.Dispose(); throw; }
+        catch { externalLinks.Dispose(); lease.Dispose(); throw; }
     }
     public void Dispose()
     {
-        ReleaseLocks();
+        externalLinks.Dispose();
         lease.Dispose();
     }
     public string Location(string group, string id)
@@ -116,6 +123,19 @@ public sealed partial class Vault : IDisposable
         State = ReadState();
         IncludePortrait();
     }
+
+    // Reload replaces the library. Bind lookups for this call only.
+    private SetupPlanner Planner(IReadOnlyDictionary<string, Package>? proposed = null) =>
+        new(State.Base, State.Package, id => State.World(id).Setup, ReadContract, s => PackagesForInspection().Companions(s),
+            new(SupportsContentProviders, framework => WaterFeatures(
+                Disk.Child(PackagePath(framework.Id), "BepInEx/plugins/OFCM/Rf4.Ofcm.BepInEx.dll"))), proposed);
+
+    public ChangeSet Plan(Setup s, string? existing = null) => Planner().Plan(s, existing);
+    public ChangeSet CheckPlan(Setup s, string? id = null) => Planner().CheckPlan(s, id);
+    public SharePlan ExportPlan(Setup s, bool includeSettings = false) =>
+        SharedPlans.Export(s, includeSettings, State.Base, State.Package);
+    public PlanCheck ResolvePlan(SharePlan plan) => SharedPlans.Resolve(plan, State.Bases, State.Packages);
+
     internal static string Title(string name)
     {
         name = name.Trim();

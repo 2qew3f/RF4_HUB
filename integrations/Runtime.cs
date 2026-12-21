@@ -117,7 +117,8 @@ public sealed partial class Vault
         var bin = Combine(WorldPath(id), "server", "bin");
         foreach (var name in new[] { "launcher.exe", "gateway.exe", "gameserver.exe", "admin.exe", "seed.exe" })
             Require(File.Exists(Combine(bin, name)), $"当前环境缺少 {name}。请检查安全软件的隔离记录，并核对服务包完整性。");
-        Configuration.Rebase(WorldPath(id), w.Setup, State.Package(w.Setup.ServerId).Kind == "enhanced", AllowedApis(w.Setup));
+        var service = State.Package(w.Setup.ServerId);
+        Configuration.Rebase(WorldPath(id), w.Setup, service.Kind == "enhanced", Configuration.AllowedApis(service));
         CheckWorld(id, work, false);
         var root = WorldPath(id);
         string server = Combine(root, "server");

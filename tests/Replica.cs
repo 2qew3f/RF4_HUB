@@ -66,7 +66,7 @@ internal static class Replica
             }
             var framework = v.State.Packages.Single(p => p.Kind == "framework");
             var api = Combine(v.PackagePath(framework.Id), "BepInEx/plugins/OFCM/Rf4.Ofcm.Api.dll");
-            Expect(Vault.ApiVersion(api) == framework.Version, "OFCM API version read without loading the assembly");
+            Expect(FrameworkImport.ApiVersion(api) == framework.Version, "OFCM API version read without loading the assembly");
             var measured = v.MeasureSpace(new());
             Expect(measured.Unreadable == 0 && measured.PooledSavings == v.State.Worlds.Sum(w => w.Shared) && measured.Reused == 0, "physical IDs match actual reused bytes");
             Real(v);

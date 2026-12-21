@@ -570,6 +570,7 @@ internal sealed partial class Offline
             CheckRequestArguments();
             CheckSessionCommands();
             CheckAsyncCommands().GetAwaiter().GetResult();
+            CheckTransferCommands();
             CheckOfflineResources();
             CheckFirstPlay();
             PortraitChecks();

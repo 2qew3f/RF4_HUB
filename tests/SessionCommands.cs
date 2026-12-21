@@ -45,6 +45,13 @@ internal sealed partial class Offline
         Expect(ReferenceEquals(await retry, vault.State.Releases), "async retry returns the underlying release list");
     }
 
+    private static void Reject(Action call, string message)
+    {
+        try { call(); }
+        catch (HubError e) when (e.Message == message) { return; }
+        throw new Exception("Expected HubError " + message);
+    }
+
     private void CheckSessionCommands()
     {
         using var requests = new NoRequests();
@@ -63,12 +70,6 @@ internal sealed partial class Offline
         object? Call(string action, object args, HubSession? target = null, Work? work = null) =>
             (target ?? session).Execute(action, JsonSerializer.SerializeToElement(args, Disk.Json), work ?? new())
                 .GetAwaiter().GetResult();
-        static void Reject(Action call, string message)
-        {
-            try { call(); }
-            catch (HubError e) when (e.Message == message) { return; }
-            throw new Exception("Expected HubError " + message);
-        }
 
         const string changed = "选择已变化，请重新预览。";
         foreach (var action in new[] { "State", "roomUnknown", "pick", "" })
@@ -77,7 +78,6 @@ internal sealed partial class Offline
             Reject(() => Call(action, new { }), "请先开启局域网服务。");
         Expect(Call("favoriteList", new { }) is Array { Length: 0 }, "empty favorites are returned as a list");
         Reject(() => Call("joinLan", new { path = game }), "picker denied");
-        Reject(() => Call("applyTransfer", new { stamp = "stale" }), "请先重新检查迁移方案。");
 
         var scan = (ScanResult)Call("scan", new { path = "picked", quick = true, manifest = "" })!;
         var move = new { token = scan.ExtraBackup!.Token };
@@ -133,5 +133,49 @@ internal sealed partial class Offline
             Call("selectWorld", new { id = world.Id }) is true && Call("measure", new { }) is SpaceUse,
             "replanning succeeds and world and library commands keep their result types");
         Reject(() => Call("create", create), changed);
+    }
+
+    private void CheckTransferCommands()
+    {
+        using var vault = new Vault(Combine(temp, "transfer-commands"));
+        var setup = Prepare(vault) with { FrameworkId = "" };
+        World WithPlayer(string name, int level)
+        {
+            var world = vault.Create(name, 0, setup, new());
+            var path = Configuration.Db(vault.WorldPath(world.Id));
+            File.WriteAllBytes(path, []);
+            using var db = new SaveDatabase(path);
+            db.Run("CREATE TABLE profile(uid INTEGER, name TEXT, level INTEGER, xp INTEGER, stars INTEGER)");
+            db.Run($"INSERT INTO profile VALUES (1, 'player', {level}, 0, 0)");
+            db.Run("CREATE TABLE item(uid INTEGER)");
+            db.Run("CREATE TABLE skill(uid INTEGER, skill_id INTEGER, points INTEGER)");
+            return world;
+        }
+
+        var source = WithPlayer("source", 7);
+        var target = WithPlayer("target", 1);
+        var transfer = new TransferRequest(source.Id, "", target.Id, "sql", "", "1", "1");
+        var session = new HubSession(vault, p => p, "test", false, "");
+        var second = new HubSession(vault, p => p, "test", false, "");
+        object? Call(string action, object args, HubSession? owner = null) =>
+            (owner ?? session).Execute(action, JsonSerializer.SerializeToElement(args, Disk.Json), new(internet: false))
+                .GetAwaiter().GetResult();
+        string Preview() => ((TransferPreview)Call("previewTransfer", new { transfer })!).Stamp;
+        const string stale = "请先重新检查迁移方案。";
+        var apply = new { stamp = Preview(), confirmation = target.Name };
+        Reject(() => Call("applyTransfer", apply, second), stale);
+        Reject(() => Call("applyTransfer", apply with { stamp = "changed" }), stale);
+        Reject(() => Call("applyTransfer", apply with { confirmation = "wrong" }), "请准确输入要覆盖的目标环境名称。");
+        Reject(() => Call("applyTransfer", apply), stale);
+        apply = apply with { stamp = Preview() };
+        Expect(Call("transferPlayers", new { transfer }) is PlayerPair { Targets: [{ Level: 1 }] },
+            "failed confirmation consumes the session preview without changing the target");
+        Reject(() => Call("applyTransfer", apply), stale);
+        apply = apply with { stamp = Preview() };
+        var result = (TransferResult)Call("applyTransfer", apply)!;
+        Reject(() => Call("applyTransfer", apply), stale);
+        Expect(result.Id == target.Id && result.BackupId != null &&
+            Call("transferPlayers", new { transfer }) is PlayerPair { Targets: [{ Level: 7 }] },
+            "selecting players invalidates the preview and a new review authorizes exactly one transfer");
     }
 }

@@ -1550,3 +1550,32 @@ legend {
   border-radius: 50%;
 }
 .portraitPicker .actions { flex-wrap: wrap; }
+
+.soloLogin {
+  padding: 9px 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--inset);
+}
+.soloLogin .soloTools + .soloTools {
+  border-top: 1px solid var(--line);
+  padding-top: 7px;
+  margin-top: 7px;
+}
+.soloTools, .soloRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.soloTools .hint, .soloTools .field { margin: 0; }
+.soloTools .hint { flex: 1 1 180px; }
+.soloTools:has(.field) { align-items: flex-end; }
+.soloRows { margin-top: 15px; }
+.soloRow { border-top: 1px solid var(--line); padding: 12px 0; }
+.soloRow > div:first-child { min-width: 0; flex: 1 1 170px; }
+.soloRow small { display: block; color: var(--soft); }
+.soloRow .actions { margin: 0; flex-wrap: wrap; }
+.soloLogin bdi { font-weight: 600; }
+#soloError:not(:empty) { margin-top: 10px; }

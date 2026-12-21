@@ -615,6 +615,7 @@ internal sealed partial class Offline
             CheckRequestArguments();
             CheckSessionRoutes().GetAwaiter().GetResult();
             CheckSessionCommands();
+            CheckSoloAccounts();
             CheckAsyncCommands().GetAwaiter().GetResult();
             CheckTransferCommands();
             CheckOfflineResources();

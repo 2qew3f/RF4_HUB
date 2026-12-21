@@ -1,6 +1,6 @@
 'use strict'
 
-function playerResult(state, id = '') {
+function playerResult(state, id = '', notice = '') {
   if (id) go('home', id)
   const prompt = state.signIn
   if (!prompt) {
@@ -10,9 +10,12 @@ function playerResult(state, id = '') {
   const message = prompt.reason === 'denied' ? tr('账号或密码不正确。') :
     prompt.reason === 'expired' ? tr('登录会话已过期。') : ''
   const title = id ? world(id)?.name : prompt.server
+  const solo = !!(id && state.worldId === id && world(id) && !state.lan && prompt.canRemember)
+  soloDialog = solo ? { id, prompt, token: prompt.token } : null
   popup(tr('玩家登录') + (title ? ' · ' + title : ''),
-    (message ? note(esc(message), 'warning') : '') +
-    input('playerAccount', tr('玩家账号'), prompt.account).replace('maxlength="80"', 'maxlength="128"') +
+    (notice ? note(esc(notice)) : message ? note(esc(message), 'warning') : '') +
+    (solo ? soloLoginTools(prompt) : '') +
+    input('playerAccount', tr('玩家账号'), prompt.account, '', 128) +
     '<label class="field">' + tr('玩家密码') +
     '<input type="password" id="playerPassword" autocomplete="new-password" maxlength="256"></label>' +
     (prompt.canRemember ? tick('rememberPlayer', tr('记住这个存档的账号和密码')) +

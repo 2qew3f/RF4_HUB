@@ -268,6 +268,7 @@
       expect(!dlg.querySelector('[data-action=quickOnline],[data-action=quickStart]') &&
         dlg.querySelector('[data-action=quickZip]'), 'A damaged package cannot fall through to online play')
       const calls = []
+      let requireAdmin = false
       post = async (action, args) => {
         if (action === 'state') return model
         calls.push(action)
@@ -282,7 +283,26 @@
           model.controls.solo = { status:'idle', primary:'start' }
           return solo
         }
-        if (action === 'start' && args.id === 'solo') return {worldId:'solo', signIn:{token:'first', account:'', canRemember:true}}
+        if (action === 'start' && args.id === 'solo') return {worldId:'solo', signIn:{token:'first', account:'', canRemember:true, defaultPlayer:true}}
+        if (action === 'soloAccounts' || action === 'soloAdminLogin') {
+          expect(args.id === 'solo' && args.token === 'first', 'Account management uses the local player prompt')
+          if (action === 'soloAccounts' && requireAdmin) return { login: 'owner' }
+          if (action === 'soloAdminLogin' && args.password !== 'test-admin') return { login: 'owner', denied: true }
+          return { accounts: [
+            {key:'p1', account:'angler_01', profile:'海边小渔夫', kind:'player'},
+            {key:'p2', account:'night_owl', profile:'<b>Test</b>', kind:'player', disabled:true},
+            {key:'p3', account:'player', profile:'', kind:'gateway'},
+            {key:'p4', account:'owner', profile:'', kind:'admin'}
+          ] }
+        }
+        if (action === 'soloCreate') {
+          expect(args.account === 'angler_02' && args.password === 'fixture' && !args.target, 'Create only sends player credentials')
+          return { account: args.account }
+        }
+        if (action === 'soloReset') {
+          expect(args.target === 'p2' && args.password === 'another' && !args.account, 'Reset uses an opaque account handle')
+          return { account:'night_owl', disabled:true }
+        }
         if (action === 'playerLogin') {
           expect(!('id' in args) && args.account === 'alice' && args.password === 'fixture' && !args.remember, 'Only player fields go to the bridge')
           return args.token === 'first' ? {worldId:'solo', signIn:{token:'again', account:'alice', reason:'denied', canRemember:true}} : {worldId:'solo', status:'game'}
@@ -298,18 +318,61 @@
       expect(calls.join(',') === 'pick,scan,firstPlayPlan,firstPlay,start' && db.worlds.length === 1 &&
         db.worlds[0].name === '我的单机' && !job, 'Two actions prepare and start exactly one local game')
       expect(dlg.open && $('playerPassword').type === 'password' && !$('rememberPlayer').checked, 'Hub owns login and remembering is opt-in')
+      expect(dlg.querySelector('[data-action=soloFill]') && dlg.querySelector('[data-action=soloOpen]'), 'Stock local login offers defaults and account management')
+      dlg.querySelector('[data-action=soloFill]').click()
+      expect($('playerAccount').value === 'player' && $('playerPassword').value === 'player123' &&
+        !$('rememberPlayer').checked && !calls.includes('playerLogin'), 'Default fill never logs in or saves automatically')
+      await actions.soloOpen('create')
+      expect($('soloName') && !$('playerPassword') && !$('soloPassword').value, 'Create directly from the login dialog')
+      $('soloName').value = 'angler_02'
+      $('soloPassword').value = 'fixture'
+      $('soloRepeat').value = 'differs'
+      await actions.soloSave('')
+      expect($('soloError').textContent && !calls.includes('soloCreate'), 'Mismatched passwords stay local')
+      $('soloRepeat').value = 'fixture'
+      await Promise.all([actions.soloSave(''), actions.soloSave('')])
+      expect(calls.filter(x => x === 'soloCreate').length === 1 && $('playerAccount').value === 'angler_02' &&
+        !$('playerPassword').value, 'Create returns to login once, with no password echo')
+      requireAdmin = true
+      await actions.soloOpen()
+      expect($('soloPassword') && !$('soloName') && !$('soloRows'), 'Custom admin requires verification')
+      $('soloPassword').value = 'wrong'
+      await actions.soloVerify()
+      expect(!$('soloPassword').value && $('soloError').textContent, 'Failed admin login clears the password and stays in place')
+      $('soloPassword').value = 'test-admin'
+      await actions.soloVerify()
+      expect($('soloRows').children.length === 4 && !$('soloRows').querySelector('b') &&
+        $('soloRows').querySelectorAll('[data-action=soloUse]').length === 2, 'Escaped account list excludes admin and disabled accounts from game sign-in')
+      if (window.captureServiceCheck) {
+        soloDialog.rows[1].profile = '夜钓客'
+        soloList()
+        window.soloCheckReady = true
+        await new Promise(resolve => { window.continueSoloCheck = resolve })
+      }
+      $('soloSearch').value = 'owl'
+      $('soloSearch').dispatchEvent(new Event('input'))
+      expect($('soloRows').children.length === 1, 'Account list filters as you type')
+      actions.soloEdit('p4')
+      expect(!$('soloName') && $('soloRepeat'), 'Administrator has a password reset form')
+      actions.dialogBack()
+      actions.soloEdit('p2')
+      $('soloPassword').value = $('soloRepeat').value = 'another'
+      await actions.soloSave('p2')
+      expect(!$('playerPassword').value && !$('playerAccount').value && dlg.textContent.includes('停用'), 'Reset preserves the disabled state')
       $('playerAccount').value = 'alice'
       $('playerPassword').value = 'fixture'
       dlg.querySelector('[data-action=playerLogin]').click()
       for (let i=0; i<100 && job; ++i) await new Promise(resolve => setTimeout(resolve, 10))
       expect(dlg.open && !$('playerPassword').value && dlg.querySelector('[data-action=playerLogin]').dataset.value === 'again', 'Rejected login clears password and rotates token')
+      expect(!dlg.querySelector('[data-action=soloFill]') && dlg.querySelector('[data-action=soloOpen]'), 'Custom credentials suppress the stock hint')
       $('playerPassword').value = 'fixture'
       await actions.playerLogin('again')
       expect(!dlg.open && !job, 'Successful login completes in Hub')
       actions.joinLan()
       $('lanInvite').value = '192.168.1.2:443|fixture'
       await actions.openGuest()
-      expect(dlg.open && $('playerPassword') && !$('rememberPlayer'), 'Guest sign-in stays in Hub')
+      expect(dlg.open && $('playerPassword') && !$('rememberPlayer') && !dlg.querySelector('[data-action=soloOpen]') &&
+        !dlg.querySelector('[data-action=soloFill]') && !soloDialog, 'Guest sign-in cannot manage local accounts or see defaults')
       dlg.close()
       await actions.useFavorite('test')
       expect(dlg.open && $('playerPassword') && !$('rememberPlayer'), 'Favorite uses guest sign-in')

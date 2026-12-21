@@ -25,6 +25,7 @@ internal sealed class WorldRepair
         Directory.CreateDirectory(next);
         var game = prepareBase(replacement, plan.Temporary);
         var shared = deployment.StageFiles(next, root, setup, game, work);
+        Configuration.PreserveAccounts(Combine(root, "server", "config.yaml"), Combine(next, "server", "config.yaml"));
         if (setup.HasClient) ItemBindings.StageBindings(root, world.Setup, next, setup, work);
         var changed = world with
         {

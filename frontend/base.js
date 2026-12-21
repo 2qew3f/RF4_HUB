@@ -632,7 +632,8 @@ dlg.addEventListener('close', () => {
   delete actions.copyRoom
   delete actions.accept
   delete actions.askBack
-  for (const input of dlg.querySelectorAll('#playerPassword, #lanInvite, #roomPassword, #guestPassword, #favoritePassword, #favoriteInvite')) input.value = ''
+  soloDialog = null
+  for (const input of dlg.querySelectorAll('#playerPassword, #soloPassword, #soloRepeat, #lanInvite, #roomPassword, #guestPassword, #favoritePassword, #favoriteInvite')) input.value = ''
 })
 wait.addEventListener('cancel', e => {
   e.preventDefault()
@@ -728,7 +729,10 @@ function editLogin(item, worldId = '', invite = '') {
   const [host = '', port = '443'] = (f.server || '').split(':')
   const back = local ? cancel() : plain(tr('返回收藏夹'), 'favorites')
   popup(local ? tr('单机账号') + ' · ' + w.name : tr(item ? '编辑收藏' : '收藏房间'),
-    (local ? hint(tr('保存后，启动这个存档会自动登录。每个存档单独设置。')) :
+    (local ? (live.busy && (live.worldId !== worldId || live.lan || live.status !== 'launcher') ? '' :
+      '<div class="soloTools">' + button(tr('账号管理'), 'soloPrompt', worldId, '', 'prefs') +
+      hint(live.busy ? tr('管理此存档的玩家和管理员。') : tr('只启动本地服务，不启动游戏。')) + '</div>') +
+      hint(tr('保存后，启动这个存档会自动登录。每个存档单独设置。')) :
      input('favoriteName', tr('房间名称'), f.name, tr('例如，老张的钓鱼房')) +
      input('favoriteInvite', tr('粘贴房主邀请，自动填写地址和公钥')).replace('maxlength="80"', 'maxlength="512"') +
      '<div class="row">' + input('favoriteHost', tr('局域网 IP'), host, '192.168.1.10') +

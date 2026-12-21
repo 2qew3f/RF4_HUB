@@ -8,7 +8,7 @@ public sealed partial class HubSession
     private ScanResult Remember(ScanResult result) =>
         lastScan = result with { ExtraBackup = Vault.PlanExtraBackup(result) };
 
-    private Task<object?>? TryScanCommand(string action, string id, RequestArguments args, Work work)
+    private ValueTask<object?>? TryScanCommand(string action, string id, RequestArguments args, Work work)
     {
         switch (action)
         {
@@ -30,12 +30,10 @@ public sealed partial class HubSession
                     throw new HubError("选择已变化，请重新预览。");
                 var confirmed = lastScan;
                 lastScan = null;
-                lastScan = vault.MoveExtras(confirmed, work, elevateBackup);
-                return Reply(lastScan);
+                return Reply(lastScan = vault.MoveExtras(confirmed, work, elevateBackup));
             case "firstPlayPlan":
                 firstPlay = null;
-                firstPlay = vault.ReviewFirstPlay(id, lastScan, work.LocalOnly());
-                return Reply(firstPlay);
+                return Reply(firstPlay = vault.ReviewFirstPlay(id, lastScan, work.LocalOnly()));
             case "firstPlay":
                 if (firstPlay is not { } accepted || accepted.Token != args.Text("token"))
                     throw new HubError("选择已变化，请重新预览。");

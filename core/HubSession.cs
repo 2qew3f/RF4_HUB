@@ -64,7 +64,7 @@ public sealed partial class HubSession(Vault vault, Func<string, string> Chosen,
         var args = new RequestArguments(a);
         var id = args.Text("id");
 
-        // A missing task means no match. A matched command can itself return null.
+        // Only an unmatched group returns null. A matched operation can yield a null result.
         var result = TryLibraryCommand(action, id, args, work)
             ?? TryScanCommand(action, id, args, work)
             ?? TryComponentCommand(action, id, args, work)
@@ -76,8 +76,8 @@ public sealed partial class HubSession(Vault vault, Func<string, string> Chosen,
         return await result;
     }
 
-    private static Task<object?> Reply(object? value) => Task.FromResult(value);
-    private static async Task<object?> ReplyAsync<T>(Task<T> task) => await task;
+    private static ValueTask<object?> Reply(object? value) => new(value);
+    private static async ValueTask<object?> ReplyAsync<T>(Task<T> task) => await task;
 
     private string? OptionalPath(RequestArguments args, string key) =>
         args.Text(key) is { Length: > 0 } path ? Chosen(path) : null;

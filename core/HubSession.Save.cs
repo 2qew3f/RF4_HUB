@@ -4,21 +4,14 @@ public sealed partial class HubSession
 {
     private (Vault Vault, TransferRequest Request, string Stamp)? transferPreview;
 
-    private Task<object?>? TrySaveCommand(string action, string id, RequestArguments args, Work work)
+    private ValueTask<object?>? TrySaveCommand(string action, string id, RequestArguments args, Work work)
     {
         switch (action)
         {
-            case "backup":
-                return Reply(vault.Backup(id, work));
-            case "checkBackup":
-                vault.CheckBackup(id, work);
-                break;
-            case "removeBackup":
-                vault.RemoveBackup(id, args.Text("name"));
-                break;
-            case "removeSnapshot":
-                vault.ForgetSnapshot(id);
-                break;
+            case "backup": return Reply(vault.Backup(id, work));
+            case "checkBackup": vault.CheckBackup(id, work); break;
+            case "removeBackup": vault.RemoveBackup(id, args.Text("name")); break;
+            case "removeSnapshot": vault.ForgetSnapshot(id); break;
             case "transferPlayers":
                 transferPreview = null;
                 return Reply(vault.TransferPlayers(args.Read<TransferRequest>("transfer"), work));

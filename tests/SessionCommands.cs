@@ -5,6 +5,46 @@ using static System.IO.Path;
 
 internal sealed partial class Offline
 {
+    private sealed class DeferredFeed : HttpMessageHandler
+    {
+        public TaskCompletionSource<HttpResponseMessage> Response { get; private set; } = new();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Response = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            return Response.Task.WaitAsync(token);
+        }
+    }
+
+    private async Task CheckAsyncCommands()
+    {
+        using var feed = new DeferredFeed();
+        using var http = new HttpClient(feed);
+        using var vault = new Vault(Combine(temp, "async-commands")) { ServerFeed = http };
+        var session = new HubSession(vault, p => p, "test", false, "");
+        var empty = JsonElement.Parse("{}");
+        var invalid = session.Execute("settings", empty, new());
+        Expect(invalid.IsFaulted && invalid.Exception?.InnerException is KeyNotFoundException,
+            "synchronous argument errors fault the returned task");
+
+        using var stop = new CancellationTokenSource();
+        var pending = session.Execute("refresh", empty, new(token: stop.Token));
+        Expect(!pending.IsCompleted, "refresh waits for the feed");
+        stop.Cancel();
+        try { await pending.WaitAsync(TimeSpan.FromSeconds(5)); throw new Exception("Expected cancellation"); }
+        catch (OperationCanceledException) when (pending.IsCanceled) { }
+
+        var failed = session.Execute("refresh", empty, new());
+        var error = new HubError("feed failed");
+        feed.Response.SetException(error);
+        try { await failed; throw new Exception("Expected the feed error"); }
+        catch (HubError e) when (ReferenceEquals(e, error) && failed.IsFaulted) { }
+
+        var retry = session.Execute("refresh", empty, new());
+        feed.Response.SetResult(new HttpResponseMessage { Content = new StringContent("[]") });
+        Expect(ReferenceEquals(await retry, vault.State.Releases), "async retry returns the underlying release list");
+    }
+
     private void CheckSessionCommands()
     {
         using var requests = new NoRequests();

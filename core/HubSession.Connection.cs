@@ -2,25 +2,18 @@ namespace Rf4Hub;
 
 public sealed partial class HubSession
 {
-    private Task<object?>? TryConnectionCommand(string action, string id, RequestArguments args, Work work)
+    private ValueTask<object?>? TryConnectionCommand(string action, string id, RequestArguments args, Work work)
     {
         switch (action)
         {
-            case "roomLogin":
-            case "roomStatus":
-            case "roomCreate":
-            case "roomInvite":
-            case "roomRevoke":
-            case "roomPlay":
+            case "roomLogin": case "roomStatus": case "roomCreate":
+            case "roomInvite": case "roomRevoke": case "roomPlay":
                 return ReplyAsync(vault.Room(id, action, args.Text("user"), args.Text("password"), args.Text("endpoint"), work));
-            case "favoriteList":
-                return Reply(vault.FavoriteList());
+            case "favoriteList": return Reply(vault.FavoriteList());
             case "favoriteSave":
                 return Reply(vault.SaveFavorite(args.Text("favoriteId"), args.Text("name"), args.Text("world"), args.Text("server"),
                     args.Text("key"), args.Text("account"), args.Text("password"), args.Flag("clear")));
-            case "favoriteDelete":
-                vault.DeleteFavorite(args.Text("favoriteId"));
-                break;
+            case "favoriteDelete": vault.DeleteFavorite(args.Text("favoriteId")); break;
             case "favoriteReset":
                 Disk.NoLinks(vault.FavoritePath);
                 File.Delete(vault.FavoritePath);
@@ -32,11 +25,8 @@ public sealed partial class HubSession
             case "playerLogin":
                 return Reply(vault.SubmitPlayer(args.Text("token"), args.Text("account"), args.Text("password"),
                     args.Flag("remember"), work));
-            case "restoreConnection":
-                vault.RestoreConnection(work);
-                break;
-            case "lanInvitations":
-                return Reply(vault.LanInvitations(id));
+            case "restoreConnection": vault.RestoreConnection(work); break;
+            case "lanInvitations": return Reply(vault.LanInvitations(id));
             case "hostLan":
                 vault.SelectWorld(id);
                 return Reply(vault.StartEnvironment(id, work, false, hostLan: true));

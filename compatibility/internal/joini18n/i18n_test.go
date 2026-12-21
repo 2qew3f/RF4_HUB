@@ -14,6 +14,7 @@ func TestResolvePrecedenceAndLocaleTags(t *testing.T) {
 		{"", "en-US", "fr", "ru", "en"},
 		{"", "", "fr-FR", "ru", "fr"},
 		{"", "", "", "ru-RU", "ru"},
+		{"", "", "", "pt-BR", "pt"},
 		{"", "", "", "ja-JP", "zh"},
 		{"", "", "", "de-DE", "zh"},
 	}
@@ -85,7 +86,7 @@ func TestCoreTranslationsHaveNoChineseForLatinAndCyrillicLanguages(t *testing.T)
 		"RF4 开源版启动器",
 		"RF4 诊断报告", "RF4 诊断工具", "报告已保存", "日志文件：", "配置文件正常", "各项检查正常。",
 	}
-	for _, lang := range []string{"en", "fr", "ru"} {
+	for _, lang := range []string{"en", "fr", "ru", "pt"} {
 		for _, key := range keys {
 			got := Text(lang, key)
 			if got == key || hasHan(got) {
@@ -97,11 +98,11 @@ func TestCoreTranslationsHaveNoChineseForLatinAndCyrillicLanguages(t *testing.T)
 
 func TestCatalogEntriesAreComplete(t *testing.T) {
 	for source, item := range catalog {
-		if item.En == "" || item.Fr == "" || item.Ru == "" {
+		if item.En == "" || item.Fr == "" || item.Ru == "" || item.Pt == "" {
 			t.Errorf("catalog entry %q is incomplete: %+v", source, item)
 			continue
 		}
-		for lang, value := range map[string]string{"en": item.En, "fr": item.Fr, "ru": item.Ru} {
+		for lang, value := range map[string]string{"en": item.En, "fr": item.Fr, "ru": item.Ru, "pt": item.Pt} {
 			if hasHan(value) {
 				t.Errorf("%s catalog value still contains Han characters: %q", lang, value)
 			}
@@ -111,11 +112,11 @@ func TestCatalogEntriesAreComplete(t *testing.T) {
 
 func TestRuleTranslationsAreComplete(t *testing.T) {
 	for i, rule := range textRules {
-		if rule.text.En == "" || rule.text.Fr == "" || rule.text.Ru == "" {
+		if rule.text.En == "" || rule.text.Fr == "" || rule.text.Ru == "" || rule.text.Pt == "" {
 			t.Errorf("rule %d is incomplete: %+v", i, rule.text)
 			continue
 		}
-		for lang, value := range map[string]string{"en": rule.text.En, "fr": rule.text.Fr, "ru": rule.text.Ru} {
+		for lang, value := range map[string]string{"en": rule.text.En, "fr": rule.text.Fr, "ru": rule.text.Ru, "pt": rule.text.Pt} {
 			if hasHan(value) {
 				t.Errorf("%s rule %d still contains Han characters: %q", lang, i, value)
 			}
@@ -127,7 +128,7 @@ func TestFormattedText(t *testing.T) {
 	if got := Sprintf("en", "阻断性问题 %d 个，待修复项 %d 个", 2, 3); got != "2 blocking issues, 3 items to repair" {
 		t.Fatalf("formatted translation=%q", got)
 	}
-	for _, lang := range []string{"en", "fr", "ru"} {
+	for _, lang := range []string{"en", "fr", "ru", "pt"} {
 		for _, src := range []string{"程序发生异常：test", "已识别虚拟局域网段: 虚拟局域网 (Radmin / 26段)（26.1.2.3）", "无法连接本地服务端 127.0.0.1:443（请确认本机服务端已启动）"} {
 			if got := Text(lang, src); got == src || hasHan(got) {
 				t.Errorf("%s: %q", lang, got)

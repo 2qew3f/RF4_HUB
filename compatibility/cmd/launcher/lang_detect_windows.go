@@ -76,8 +76,8 @@ func detectPanelDefaultLocaleName() string {
 	return strings.TrimSpace(windows.UTF16ToString(buf))
 }
 
-// panelLangIDToPrimarySubtag 把 LANGID 映射到主语言 subtag（zh/en/ru/fr）。
-// 只支持 launcher 面板当前受支持的四种语言；其他返回空字符串。
+// panelLangIDToPrimarySubtag 把 LANGID 映射到主语言 subtag（zh/en/ru/fr/pt）。
+// 只支持 launcher 面板当前受支持的语言；其他返回空字符串。
 func panelLangIDToPrimarySubtag(langID uint16) string {
 	switch langID & 0x3ff {
 	case 0x04:
@@ -88,6 +88,8 @@ func panelLangIDToPrimarySubtag(langID uint16) string {
 		return "fr"
 	case 0x19:
 		return "ru"
+	case 0x16:
+		return "pt"
 	default:
 		return ""
 	}
@@ -127,7 +129,7 @@ func panelPrimaryLangSubtag(tag string) string {
 	return strings.TrimSpace(tag)
 }
 
-// panelSystemPrimaryLanguage 返回 Windows 当前用户主语言的 subtag（zh/en/ru/fr），
+// panelSystemPrimaryLanguage 返回 Windows 当前用户主语言的 subtag（zh/en/ru/fr/pt），
 // 且该 subtag 必须是 launcher 面板支持的语言。返回空字符串表示无法检测或检测到不支持的语言。
 func panelSystemPrimaryLanguage() string {
 	tag, ok := detectPanelWindowsLanguageTag()

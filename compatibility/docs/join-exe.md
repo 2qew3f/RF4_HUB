@@ -23,27 +23,29 @@
 
 命令行提示和诊断报告按以下顺序选择语言。
 
-1. `--lang <zh|en|fr|ru>`
+1. `--lang <zh|en|fr|ru|pt>`
 2. `RF4_JOIN_LANG`（兼容 `RF4_LANG`）
 3. `join.json` 中已保存的 `language`
 4. Windows 显示语言
 5. 简体中文
 
-单机 Hub 会话在最终校验时向网关提交显式的 `--region`，并使用网关返回的有效游戏地区。该结果不会写入其他账号共用的本地地区配置。
+Hub 只有在玩家明确选择过界面语言时才把该语言作为 `--lang` 交给登录组件；自动检测的系统语言只影响本机界面，不会覆盖账号已保存的地区偏好。显式地区覆盖优先于界面语言：Hub 用户可通过环境变量 `RF4_HUB_JOIN_REGION`（两位地区代码）让 Hub 传入 `--region`，直接运行 `join.exe` 时仍可使用 `--region` 或 `RF4_JOIN_REGION`。
+
+单机 Hub 会话在最终校验时使用网关返回的有效游戏地区，该结果不会写入其他账号共用的本地地区配置。旧网关对 `game_locale=pt` 返回 HTTP 400 时，登录组件会改用 `game_region=EN` 重试一次；只有重试仍失败才报告网关错误。
 
 使用旧网关或账号尚无偏好时，启动 `rf4_x64.exe` 的本地 `-region` 参数优先级如下：
 
 1. `--region` / `RF4_JOIN_REGION`
-2. 显式语言（`--lang`、`RF4_JOIN_LANG`/`RF4_LANG`、`join.json` 的 `language`）对应的 `zh→CN`、`en→EN`、`fr→FR`、`ru→RU`
+2. 显式语言（`--lang`、`RF4_JOIN_LANG`/`RF4_LANG`、`join.json` 的 `language`）对应的 `zh→CN`、`en→EN`、`fr→FR`、`ru→RU`、`pt→EN`
 3. 远程签名配置、`join.json` 的 `region` 或打包默认值
-4. 电脑 Windows 语言自动匹配（`CN`/`EN`/`RU`/`FR`/`DE`/`PL`/`KR`/`ES`/`PT`/`IT`，未匹配时默认 `CN`），且不会把自动识别结果固化进 `join.json`
+4. 电脑 Windows 语言自动匹配（`CN`/`EN`/`RU`/`FR`/`DE`/`PL`/`KR`/`ES`/`IT`，葡萄牙语 `pt` 映射到 `EN`，未匹配时默认 `CN`），且不会把自动识别结果固化进 `join.json`
 
 ## 相关源码
 
 | 职责 | 文件 |
 | --- | --- |
 | Hub 会话与启动校验 | `cmd/join/hub_session.go`、`launch.go`、`main.go` |
-| 四语言目录与回退 | `internal/joini18n` |
+| 五语言目录与回退 | `internal/joini18n` |
 | 系统语言检测与持久化入口 | `cmd/join/i18n.go` |
 | 配置签名与证书校验 | `internal/joinconfig` |
 | 远程配置拉取与回退 | `cmd/join/runtime_config.go` |

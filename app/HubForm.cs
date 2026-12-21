@@ -70,8 +70,9 @@ internal sealed partial class HubForm : Form
                 if (MessageBox.Show(this, UiText("任务仍在进行。取消后会在可中断的步骤停止，已完成的操作会保留。",
                     "Stop at the next safe point? Completed work will be kept.",
                     "Arrêter dès que possible ? Les opérations terminées seront conservées.",
-                    "Остановить задачу при первой возможности? Выполненные действия сохранятся."),
-                    UiText("返回还是取消？","Cancel task?","Annuler la tâche ?","Отменить задачу?"),
+                    "Остановить задачу при первой возможности? Выполненные действия сохранятся.",
+                    "Interromper no próximo ponto seguro? O trabalho concluído será mantido."),
+                    UiText("返回还是取消？","Cancel task?","Annuler la tâche ?","Отменить задачу?","Cancelar a tarefa?"),
                     MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK && operation == current)
                     current.Cancel();
             }
@@ -84,7 +85,8 @@ internal sealed partial class HubForm : Form
                         "保持开服并最小化 Hub？选择“否”返回房间，点「停止开服」可查看在线人数并安全停服。",
                         "Keep hosting and minimize Hub? Choose No to return to the room and stop hosting safely.",
                         "Continuer à héberger et réduire Hub ? Non revient au salon pour arrêter le serveur.",
-                        "Оставить сервер включённым и свернуть Hub? Нет — вернуться в комнату для остановки."),
+                        "Оставить сервер включённым и свернуть Hub? Нет — вернуться в комнату для остановки.",
+                        "Continuar hospedando e minimizar o Hub? Escolha Não para voltar à sala e interromper a hospedagem com segurança."),
                         "RF4 Hub", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
                     e.Cancel = true;
                     if (choice == DialogResult.Yes) WindowState = FormWindowState.Minimized;
@@ -100,8 +102,8 @@ internal sealed partial class HubForm : Form
                     catch (Exception ex) when (ex is HubError or IOException or UnauthorizedAccessException)
                     {
                         e.Cancel = true;
-                        MessageBox.Show(this, UiText("链接模式需要保持 Hub 打开。请先退出游戏和本地服务，再关闭 Hub。","Exit the game and local services before closing Hub in linked mode.","Quittez le jeu et les services avant de fermer Hub.","Завершите игру и службы перед закрытием Hub.") + "\n" + ex.Message,
-                            UiText("保护原游戏资源","Linked files","Fichiers liés","Связанные файлы"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        MessageBox.Show(this, UiText("链接模式需要保持 Hub 打开。请先退出游戏和本地服务，再关闭 Hub。","Exit the game and local services before closing Hub in linked mode.","Quittez le jeu et les services avant de fermer Hub.","Завершите игру и службы перед закрытием Hub.","No modo vinculado, mantenha o Hub aberto. Feche o jogo e os serviços locais antes de encerrar o Hub.") + "\n" + ex.Message,
+                            UiText("保护原游戏资源","Linked files","Fichiers liés","Связанные файлы","Arquivos vinculados"), MessageBoxButtons.OK, MessageBoxIcon.Information);
                         return;
                     }
                 }
@@ -328,11 +330,13 @@ internal sealed partial class HubForm : Form
             SignalSessionIdle();
         }
     }
-    private string UiText(string zh, string en, string fr, string ru)
+    private string UiText(string zh, string en, string fr, string ru) => UiText(zh, en, fr, ru, en);
+
+    private string UiText(string zh, string en, string fr, string ru, string pt)
     {
         var language = vault.State.Preferences.Language;
         if (string.IsNullOrEmpty(language)) language = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
-        return language switch { "en" => en, "fr" => fr, "ru" => ru, _ => zh };
+        return language switch { "en" => en, "fr" => fr, "ru" => ru, "pt" => pt, _ => zh };
     }
     private IReadOnlyList<string> FindGames()
     {
@@ -379,12 +383,13 @@ internal sealed partial class HubForm : Form
                 var page = new TaskDialogPage {
                     Caption = "RF4 Hub",
                     Heading = UiText("找到本机游戏，选择要检查的目录", "Choose a game folder to check",
-                        "Choisissez le dossier du jeu à vérifier", "Выберите папку игры для проверки"),
+                        "Choisissez le dossier du jeu à vérifier", "Выберите папку игры для проверки",
+                        "Escolha a pasta do jogo para verificar"),
                     AllowCancel = true
                 };
                 var choices = candidates.Select(path => new TaskDialogCommandLinkButton(path)).ToArray();
                 foreach (var choice in choices) page.Buttons.Add(choice);
-                var browse = new TaskDialogCommandLinkButton(UiText("选择其他目录", "Browse…", "Parcourir…", "Обзор…"));
+                var browse = new TaskDialogCommandLinkButton(UiText("选择其他目录", "Browse…", "Parcourir…", "Обзор…", "Escolher outra pasta…"));
                 page.Buttons.Add(browse);
                 page.Buttons.Add(TaskDialogButton.Cancel);
                 var selected = TaskDialog.ShowDialog(this, page);
@@ -401,7 +406,7 @@ internal sealed partial class HubForm : Form
         }
         if (kind == "folder")
         {
-            using var folder = new FolderBrowserDialog { Description = UiText("选择本地目录","Choose a folder","Choisir un dossier","Выберите папку"), UseDescriptionForTitle = true };
+            using var folder = new FolderBrowserDialog { Description = UiText("选择本地目录","Choose a folder","Choisir un dossier","Выберите папку","Escolher uma pasta"), UseDescriptionForTitle = true };
             if (folder.ShowDialog(this) != DialogResult.OK)
                 return null;
             picks.Add(folder.SelectedPath);
@@ -413,11 +418,11 @@ internal sealed partial class HubForm : Form
             Multiselect = false,
             Filter = kind switch
             {
-                "plan" => UiText("RF4 Hub 方案","RF4 Hub preset","Profil RF4 Hub","Профиль RF4 Hub") + "|*.rf4profile;*.json",
-                "manifest" => UiText("Steam 本机清单","Steam manifest","Manifeste Steam","Манифест Steam") + "|*.manifest",
-                "go" => UiText("Go 工具链","Go","Go","Go") + "|go.exe",
-                "mod" => UiText("Mod 包或清单","Mod or manifest","Mod ou manifeste","Мод или манифест") + "|*.zip;mod.json",
-                _ => UiText("ZIP 压缩包","ZIP","ZIP","ZIP") + "|*.zip"
+                "plan" => UiText("RF4 Hub 方案","RF4 Hub preset","Profil RF4 Hub","Профиль RF4 Hub","Perfil do RF4 Hub") + "|*.rf4profile;*.json",
+                "manifest" => UiText("Steam 本机清单","Steam manifest","Manifeste Steam","Манифест Steam","Manifesto local do Steam") + "|*.manifest",
+                "go" => UiText("Go 工具链","Go","Go","Go","Ferramentas Go") + "|go.exe",
+                "mod" => UiText("Mod 包或清单","Mod or manifest","Mod ou manifeste","Мод или манифест","Pacote ou manifesto de MOD") + "|*.zip;mod.json",
+                _ => UiText("ZIP 压缩包","ZIP","ZIP","ZIP","Arquivo ZIP") + "|*.zip"
             }
         };
         if (dialog.ShowDialog(this) != DialogResult.OK)
@@ -434,7 +439,7 @@ internal sealed partial class HubForm : Form
     {
         using var dialog = new SaveFileDialog
         {
-            Filter = theme ? "RF4 Hub |*.json" : plan ? UiText("RF4 Hub 方案","RF4 Hub preset","Profil RF4 Hub","Профиль RF4 Hub") + "|*.rf4profile" : UiText("诊断摘要","Diagnostics","Diagnostic","Диагностика") + "|*.json",
+            Filter = theme ? "RF4 Hub |*.json" : plan ? UiText("RF4 Hub 方案","RF4 Hub preset","Profil RF4 Hub","Профиль RF4 Hub","Perfil do RF4 Hub") + "|*.rf4profile" : UiText("诊断摘要","Diagnostics","Diagnostic","Диагностика","Diagnóstico") + "|*.json",
             FileName = theme ? "theme.json" : plan ? "RF4-Profile.rf4profile" : "RF4-Hub-Report.json",
             AddExtension = true,
             OverwritePrompt = true

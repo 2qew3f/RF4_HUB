@@ -6,7 +6,7 @@
 
 1. 解压开发包，复制 `starter` 为 `my-theme`。在 `theme.json` 改成自己的标识、名称和作者。
 2. 用 Edge 或 Chrome 打开 `RF4-Free-Preview.html`，点「打开主题目录」选 `my-theme`。修改文件后点「重新读取」；浏览器只支持目录选择时，重选一次。
-3. 试试空列表、18 个长名称环境、四种语言和减少动效。用 Tab 和 Enter 操作一次，再缩窄窗口检查按钮。预览用示例数据，写操作留到 Hub 中验证。
+3. 试试空列表、18 个长名称环境、五种语言和减少动效。用 Tab 和 Enter 操作一次，再缩窄窗口检查按钮。预览用示例数据，写操作留到 Hub 中验证。
 4. 安装 Node.js 22+ 和 PowerShell 7，在开发包根目录运行：
 
 ```powershell
@@ -81,7 +81,7 @@ const unsubscribe = hub.subscribe(render)
 | 字段 | 用途 |
 | --- | --- |
 | page、selected、recent、preview | 页面、选中和最近环境的 ID、是否使用演示数据 |
-| language、locale、version、reducedMotion | zh / en / fr / ru、本地化格式、Hub 版本和动效偏好 |
+| language、locale、version、reducedMotion | zh / en / fr / ru / pt、本地化格式、Hub 版本和动效偏好 |
 | worlds | 环境的 id、name、game、service、created、lastRun、status、primary、current、panel、pinned、archived、hasSave、issues 数量，以及 client / server 增强开关、locked 纯净锁定、mods 搭配和 modDrift 后台差异提示 |
 | community、mods | 社区条目与本地包。用 id 查看社区详情，用 key 提交选择。可读 name、version、author、description、game、client、server、api、dependencies、loadAfter、nativePatch。社区条目的前置以预览读取的包清单为准 |
 | builds、services | 兼容版本（commit、date、stock、game、api、channel、tag、archived、clientAvailable、serverAvailable、clientBytes、overlayBytes）和可选的纯净服务端版本 |

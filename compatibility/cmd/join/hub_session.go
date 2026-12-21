@@ -17,8 +17,21 @@ import (
 	"unicode"
 	"unsafe"
 
+	"github.com/OpenFisherCommunity/RF4_HUB/compatibility/internal/joini18n"
 	"golang.org/x/sys/windows"
 )
+
+// Hub 1.0 用隐藏会话启动游戏，不再打开 join 窗口。
+// 明确的 --region 仍然优先；否则把用户显式选择的 --lang 交给网关，
+// 未选择时保持为空，让网关恢复账号已有地区偏好。
+func sessionLaunchLocale(cli runtimeOverrides) launchLocale {
+	env := runtimeOverridesFromEnv()
+	if region, _ := firstOverride(cli.Region, env.Region); region != "" {
+		return launchLocale{region: strings.ToUpper(strings.TrimSpace(region))}
+	}
+	lang, _ := firstOverride(cli.Language, env.Language)
+	return launchLocale{language: joini18n.Normalize(lang)}
+}
 
 // One request per process. The input remains open until the parent cancels
 // or acknowledges launch. Never put server errors or credentials on stdout.
@@ -209,7 +222,7 @@ func runHubSession(r hubRequest, cli runtimeOverrides, canceled func() bool, sen
 	}()
 	exited := make(chan struct{})
 	result := executeGameLaunch(launchRequest{
-		Locale: launchLocale{region: cli.Region}, Base: cfg, ConfigPath: path,
+		Locale: sessionLaunchLocale(cli), Base: cfg, ConfigPath: path,
 		ServerText: r.Server,
 		Session:    session, IsClosed: canceled,
 		EnsureLoginProxy: func(plan connectionPlan, port int, cert string) error {

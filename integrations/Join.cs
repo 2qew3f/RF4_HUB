@@ -49,12 +49,41 @@ public sealed partial class Vault
         var start = new ProcessStartInfo(UnifiedEntry.LoginPath) { WorkingDirectory = bin, UseShellExecute = false };
         start.ArgumentList.Add("--server");
         start.ArgumentList.Add(JoinAddress);
-        start.ArgumentList.Add("--region");
-        start.ArgumentList.Add(w.Setup.Region);
+        ApplyJoinLocale(start);
         LocalEnvironment(start, w);
         UnifiedEntry.Apply(start, w, root);
         if (State.Preferences.LocalResourcesOnly) start.Environment["RF4_HUB_LOCAL_ONLY"] = "1";
         return start;
+    }
+
+    internal static string? JoinRegionOverride()
+    {
+        var region = Environment.GetEnvironmentVariable("RF4_HUB_JOIN_REGION")?.Trim().ToUpperInvariant();
+        return region is { Length: 2 } && region.All(char.IsAsciiLetter) ? region : null;
+    }
+
+    internal string JoinLanguage()
+    {
+        // Only an explicit Hub choice may rewrite the account locale on the gateway.
+        // Automatic system-language detection stays local and preserves account preferences.
+        return State.Preferences.Language is "zh" or "en" or "fr" or "ru" or "pt"
+            ? State.Preferences.Language
+            : "";
+    }
+
+    internal void ApplyJoinLocale(ProcessStartInfo start)
+    {
+        if (JoinRegionOverride() is { } region)
+        {
+            start.ArgumentList.Add("--region");
+            start.ArgumentList.Add(region);
+            return;
+        }
+        if (JoinLanguage() is { Length: > 0 } language)
+        {
+            start.ArgumentList.Add("--lang");
+            start.ArgumentList.Add(language);
+        }
     }
 
     private static void LocalEnvironment(ProcessStartInfo start, World w)

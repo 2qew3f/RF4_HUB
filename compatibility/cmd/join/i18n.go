@@ -228,7 +228,8 @@ func gameRegionFromLocaleTag(tag string) string {
 	case "es":
 		return "ES"
 	case "pt":
-		return "PT"
+		// 4.0.25034 在 CN 不列出 Português (Brasil)，而网关也不接受地区 PT。
+		return "EN"
 	case "it":
 		return "IT"
 	default:
@@ -258,7 +259,7 @@ func joinTextf(format string, args ...any) string {
 	return joini18n.Sprintf(currentJoinLanguage(), format, args...)
 }
 
-func workflowText(zh, en, fr, ru string) string {
+func workflowText(zh, en, fr, ru, pt string) string {
 	switch currentJoinLanguage() {
 	case "en":
 		return en
@@ -266,6 +267,8 @@ func workflowText(zh, en, fr, ru string) string {
 		return fr
 	case "ru":
 		return ru
+	case "pt":
+		return pt
 	default:
 		return zh
 	}

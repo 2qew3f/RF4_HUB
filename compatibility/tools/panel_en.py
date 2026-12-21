@@ -319,6 +319,10 @@ EN_BY_ZH = {
     "服务端必须处于停止状态，是否继续？": "The server must be stopped. Continue?",
     "正在备份、替换并迁移数据库，请不要关闭面板。": "Backing up and migrating the database. Keep this panel open.",
     "存档迁移完成，可以启动服务端。": "Save migration is complete. You can start the server.",
+    "未识别": "Unrecognized",
+    "组件版本不一致": "Component versions differ",
+    "版本管理": "Version management",
+    "更新和修复请打开 RF4 Hub。": "Open RF4 Hub for updates and repair.",
     "· 外部启动": "· started externally",
 }
 

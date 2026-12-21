@@ -37,6 +37,7 @@ DEFAULT_REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 from panel_en import EN_BY_ZH, RULES, RAW_CAPTURE_PATTERNS  # noqa: E402
 from panel_fr import FR_BY_ZH, FR_RULES  # noqa: E402
+from panel_pt import PT_BY_ZH, PT_RULES  # noqa: E402
 from panel_ru import RU_BY_ZH, RU_RULES  # noqa: E402
 
 # 语言注册：code → (字典, 规则)。新增语言 = 加一个模块 + 在这里加一行。
@@ -44,6 +45,7 @@ LANG_TABLES = {
     "en": (EN_BY_ZH, RULES),
     "ru": (RU_BY_ZH, RU_RULES),
     "fr": (FR_BY_ZH, FR_RULES),
+    "pt": (PT_BY_ZH, PT_RULES),
 }
 
 # 回退链：每门语言一条，前面缺值往后借，最后一档是 zh 原文。
@@ -54,6 +56,7 @@ LANG_CHAIN = {
     "en": ["en", "zh"],
     "ru": ["ru", "en", "zh"],
     "fr": ["fr", "en", "zh"],
+    "pt": ["pt", "en", "zh"],
 }
 
 CJK_CLASS = "\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef"
@@ -68,13 +71,13 @@ END = "<!--RF4-I18N-END-->"
 
 ENGINE = r"""<script>window.RF4_LANG="zh";</script>
 <script>
-// 生成物：不要手改。源文件 tools/panel_en.py + tools/panel_ru.py，生成命令 tools/gen_panel_i18n.py。
+// 生成物：不要手改。源文件 tools/panel_en.py / panel_ru.py / panel_fr.py / panel_pt.py，生成命令 tools/gen_panel_i18n.py。
 // 口径：只翻「用户看得到的字」（文本节点 + title/placeholder/aria-label/alt）；
 // 日志正文、玩家数据不在字典里，因而保留中文。zh 页不做任何替换。
-// 回退链：每门语言一条（en→zh、ru→en→zh、fr→en→zh）。缺译不会露 key，也不会空白。
+// 回退链：每门语言一条（en→zh、ru→en→zh、fr→en→zh、pt→en→zh）。缺译不会露 key，也不会空白。
 (function () {
   // CHAIN 是 lang → [自己, 兜底…, "zh"] 的表，不是线性顺序：
-  // ru 缺译借 en 再借 zh，fr 同理。
+  // ru/fr/pt 缺译借 en 再借 zh。
   var CHAIN = __CHAIN__;
   var MAPS = __MAPS__;
   var RULES = __RULES__;
@@ -337,7 +340,7 @@ def main():
             return 2
 
     if missing:
-        print("先补 tools/panel_en.py / tools/panel_ru.py 再生成（%d 条未覆盖）。" % len(missing))
+        print("先补 tools/panel_*.py 再生成（%d 条未覆盖）。" % len(missing))
         return 1
     if args.check:
         print("check ok（未写文件）：%s" % panel)

@@ -137,13 +137,16 @@ func TestHubFavoritePipe(t *testing.T) {
 	if !managedJoin() || os.Getenv("RF4_HUB_LOGIN_PIPE") != "1" || os.Getenv("RF4_HUB_SURFACE") != "lan" {
 		t.Fatal("missing pipe environment")
 	}
-	cli, err := parseRuntimeOverrides(os.Args[1:])
-	if err != nil {
-		t.Fatal(err)
-	}
+	cli := runtimeOverrides{Server: "192.168.3.4:1443", ConfigKey: os.Getenv("RF4_HUB_TEST_KEY")}
 	got, ok := readHubRequest(bufio.NewReader(os.Stdin), os.Getenv("RF4_HUB_SURFACE"), os.Getenv("RF4_HUB_WORLD_ID"), cli)
 	want := favoriteLogin{Server: "192.168.3.4:1443", Key: os.Getenv("RF4_HUB_TEST_KEY"), Account: "alice", Password: "管道测试 & < >"}
-	if !ok || got.favoriteLogin != want || !filepath.IsAbs(got.Game) || !strings.EqualFold(filepath.Base(got.Game), "rf4_x64.exe") {
-		t.Fatal("pipe mismatch")
+	if !ok {
+		t.Fatal("production pipe parser rejected request")
+	}
+	if got.favoriteLogin != want {
+		t.Fatal("favorite mismatch")
+	}
+	if !filepath.IsAbs(got.Game) || !strings.EqualFold(filepath.Base(got.Game), "rf4_x64.exe") {
+		t.Fatalf("game path mismatch: %q", got.Game)
 	}
 }

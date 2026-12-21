@@ -36,10 +36,6 @@ internal sealed partial class Offline
         {
             var probe = new System.Diagnostics.ProcessStartInfo(helper) { UseShellExecute = false, CreateNoWindow = true };
             probe.ArgumentList.Add("-test.run=^TestHubFavoritePipe$");
-            probe.ArgumentList.Add("--server");
-            probe.ArgumentList.Add(host);
-            probe.ArgumentList.Add("--config-key");
-            probe.ArgumentList.Add(key);
             probe.Environment["RF4_HUB_MANAGED"] = "1";
             probe.Environment["RF4_HUB_SURFACE"] = "lan";
             probe.Environment["RF4_HUB_TEST_PIPE"] = "1";

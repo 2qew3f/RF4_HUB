@@ -94,7 +94,7 @@ public sealed partial class Vault
         {
             using var stream = process.StandardInput.BaseStream;
             JsonSerializer.Serialize(stream, new { saved.Server, saved.Account, saved.Password, saved.World, saved.Key,
-                Game = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rf4_x64.exe") }, Disk.Json);
+                Game = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rf4_x64.exe") });
             stream.WriteByte((byte)'\n');
             stream.Flush();
             return process;

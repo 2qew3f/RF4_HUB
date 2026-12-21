@@ -511,6 +511,19 @@
       'The live environment keeps its stop action')
     expect(!main.querySelector('[data-action=invitations]'), 'No invitation for local play')
     live = { ...live, lan: true, active:['gateway','admin','gameserver'] }
+    const roomDb = db
+    try {
+      const name = '玩家甲 · 登录服务 & MOD'
+      for (const language of ['en', 'fr', 'ru', 'zh']) {
+        db = { ...roomDb, preferences: { ...roomDb.preferences, language } }
+        const panel = document.createElement('div')
+        panel.innerHTML = currentEnvironment({ ...ok, name })
+        expect(panel.querySelector('h1')?.textContent === name &&
+          panel.querySelector('p')?.textContent.includes(tr('登录服务') + ' · ' + tr('运行中')),
+          'Localize live services and preserve the save name in ' + language)
+        expect(environmentLabels.joining[0] === tr('正在连接'), 'Joining status follows language ' + language)
+      }
+    } finally { db = roomDb }
     draw()
     expect(main.querySelector('[data-action=invitations]')?.dataset.value === ok.id, 'Ready host can invite guests')
     const realRun = run

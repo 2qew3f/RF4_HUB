@@ -113,10 +113,39 @@ public sealed partial class Vault : IDisposable
     private Library ReadState()
     {
         var state = Disk.Read<Library>(StateFile);
+        ValidateState(state);
         // Pre-0.3 profiles only offered dark colors. Start in daylight until the user chooses a palette.
         if (!state.Preferences.ThemeSelected)
             state.Preferences = state.Preferences with { Theme = "morning" };
         return state;
+    }
+    private static bool Items<T>(IEnumerable<T>? items) where T : class =>
+        items != null && items.All(x => x is not null);
+    private static bool Setups<T>(IEnumerable<T>? items, Func<T, Setup?> setup) where T : class =>
+        items != null && items.All(x => x is not null && setup(x) is { Mods: not null });
+    private static void ValidateState(Library state)
+    {
+        Require(state.Schema is 1 or 2 or 3 &&
+            state.Preferences is not null &&
+            Items(state.Bases) &&
+            Items(state.Externals) &&
+            Items(state.Packages) &&
+            Setups(state.Worlds, x => x.Setup) &&
+            Setups(state.Snapshots, x => x.Setup) &&
+            Setups(state.Backups, x => x.Setup) &&
+            Setups(state.Pending, x => x.Setup) &&
+            Items(state.Events) &&
+            Items(state.Releases) &&
+            Items(state.Revisions) &&
+            Items(state.Community) &&
+            Items(state.ModReceipts),
+            "资料格式不符合要求，检查版本和输入后重试。");
+        Require(!state.Bases.Any(b => b.Linked) || (state.Schema == 3 && !state.Packing),
+            "链接资源的资料库版本异常。");
+        Require(state.SelectedWorldId == null || state.Worlds.Any(w => w.Id == state.SelectedWorldId),
+            "资料库选中的环境不存在。");
+        Require(state.ResourceWorld == null || state.Worlds.Any(w => w.Id == state.ResourceWorld),
+            "资料库占用的环境不存在。");
     }
     public void Reload()
     {

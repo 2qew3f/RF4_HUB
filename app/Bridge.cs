@@ -45,37 +45,141 @@ internal sealed partial class HubForm
     }
 
     private (string WorldId, object Report)? previewReport;
-    private async void Receive(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    private bool reloadRequired;
+
+    private static bool StorageFailure(Exception ex) => ex is
+        IOException or UnauthorizedAccessException or System.Security.SecurityException or HubError or
+        JsonException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException;
+
+    // A failed operation may have changed State before its last write. Only a
+    // successful reload makes it safe for requests and the timer to commit again.
+    private bool TryReload()
     {
-        if (terminating || e.Source != Origin + "/index.html")
-            return;
-        string request = "", action = "", world = "";
-        bool started = false;
+        reloadRequired = true;
         try
         {
+            vault.Reload();
+            reloadRequired = false;
+            return true;
+        }
+        // Explicit JSON nulls can also leave required members (e.g. Preferences) null.
+        catch (Exception failure) when (StorageFailure(failure) || failure is NullReferenceException)
+        {
+            Trace.TraceWarning("Library reload failed: {0}", failure.GetType().Name);
+            return false;
+        }
+    }
+
+    private void EnsureRecovered()
+    {
+        if (reloadRequired && !TryReload())
+            throw new HubError("资料库重载失败，已暂停写入。请修复 library.json 或恢复访问权限后重试。");
+    }
+
+    private void RecordFailure(string action, string world, string error, bool cancelled)
+    {
+        if (!TryReload() || action is "state" or "plan" or "resolve")
+            return;
+        try
+        {
+            if (action == "verify" && !cancelled && vault.State.Worlds.Find(x => x.Id == world) is { } failed)
+                vault.State.Worlds[vault.State.Worlds.IndexOf(failed)] = failed with { Problem = error };
+            vault.Commit(action, error, world, cancelled ? "cancelled" : "error");
+        }
+        catch (Exception failure) when (StorageFailure(failure) || failure is NullReferenceException)
+        {
+            // Commit inserts the event in memory before replacing library.json.
+            Trace.TraceWarning("Failure event write failed: {0}", failure.GetType().Name);
+            TryReload();
+        }
+    }
+
+    private void LogFailure(string action, Exception original)
+    {
+        try
+        {
+            var path = Path.Combine(vault.Root, "reports", "last-error.log");
+            Disk.NoLinks(path);
+            File.WriteAllText(path, $"{DateTime.Now:O} {action} {original.GetType().Name}\n{original.StackTrace}");
+        }
+        catch (Exception failure) when (StorageFailure(failure))
+        {
+            Trace.TraceWarning("Diagnostic write failed: {0}", failure.GetType().Name);
+        }
+    }
+
+    // bridge.js puts id first. Read only the header so a size/depth rejection
+    // can still settle the original promise without parsing an unbounded body.
+    private static string? LeadingRequestId(string message)
+    {
+        var prefix = System.Text.Encoding.UTF8.GetBytes(message[..Math.Min(message.Length, 128)]);
+        var reader = new Utf8JsonReader(prefix, isFinalBlock: false, state: default);
+        return reader.Read() && reader.TokenType == JsonTokenType.StartObject &&
+            reader.Read() && reader.TokenType == JsonTokenType.PropertyName && reader.ValueTextEquals("id"u8) &&
+            reader.Read() && reader.TokenType == JsonTokenType.String ? reader.GetString() : null;
+    }
+
+    private async void Receive(CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        var version = documentVersion;
+        bool Current() => version == documentVersion && !BridgeClosed;
+        bool foreground = false;
+        string? request = null, reply = null;
+        string action = "", world = "";
+        CancellationTokenSource? running = null;
+        void ReleaseOperation()
+        {
+            if (running == null) return;
+            operation = null;
+            running.Dispose();
+            running = null;
+        }
+        try
+        {
+            if (e.Source != Origin + "/index.html")
+                return;
             var message = e.WebMessageAsJson;
+            request = LeadingRequestId(message);
             Require(message.Length < 6 << 20, "请求过大。");
             using var doc = JsonDocument.Parse(message);
             var root = doc.RootElement;
-            request = root.GetProperty("id").GetString()!;
-            action = root.GetProperty("action").GetString()!;
+            request = root.GetProperty("id").GetString();
+            if (request == null) return;
+            action = root.GetProperty("action").GetString() ?? throw new HubError("请求信息不完整。");
             var a = root.GetProperty("args");
             var args = new RequestArguments(a);
             world = args.Text("id");
             string id = world;
-            var token = request;
-            void Result(object? value) => Send(new
+            // Serialize while errors can still be mapped. Post only once, after cleanup.
+            void Result(object? value) => reply = JsonSerializer.Serialize(new
             {
                 type = "result",
-                id = token,
+                id = request,
                 result = value
-            });
+            }, Disk.Json);
+            if (openingDocument)
+            {
+                // The new page starts with state. Let the old session finish, including
+                // any file picker running a nested message loop, before clearing it.
+                Require(action == "state", "请先等待当前任务完成。");
+                await WaitForSession();
+                if (!Current()) return;
+                if (openingDocument)
+                {
+                    picks.Clear();
+                    previewReport = null;
+                    session = NewSession();
+                    liveJson = null;
+                    openingDocument = false;
+                }
+            }
             if (action == "cancel")
             {
                 operation?.Cancel();
                 Result(true);
                 return;
             }
+            EnsureRecovered();
             bool localResources = vault.State.Preferences.LocalResourcesOnly;
             if (action == "settings" && args.Read<Preferences>("prefs").LocalResourcesOnly && !localResources)
             {
@@ -99,7 +203,8 @@ internal sealed partial class HubForm
                 if (!terminating) Result(ready);
                 return;
             }
-            Require(operation == null, "请先等待当前任务完成。");
+            Require(!foregroundRequest && operation == null, "请先等待当前任务完成。");
+            foregroundRequest = foreground = true;
             switch (action)
             {
                 case "hubFile":
@@ -180,9 +285,9 @@ internal sealed partial class HubForm
                 case "modAdmin":
                 case "admin":
                     bool modAdmin = action == "modAdmin";
-                    operation = new CancellationTokenSource();
-                    started = true;
-                    var snapshot = await vault.Controller(id, operation.Token);
+                    operation = running = new CancellationTokenSource();
+                    var snapshot = await vault.Controller(id, running.Token);
+                    if (!Current()) return;
                     Require(snapshot.PathMatches && snapshot.RegionMatches && snapshot.AdminReady,
                         "请等待本环境的管理后台就绪，并确认控制中心的路径和区域。");
                     Require(!modAdmin || snapshot.Mods != null, "MOD 后台暂不可用，请刷新服务状态。");
@@ -254,24 +359,32 @@ internal sealed partial class HubForm
                     Result(session.Model());
                     return;
             }
-            operation = new CancellationTokenSource();
-            started = true;
+            operation = running = new CancellationTokenSource();
             var progress = new Progress<ProgressUpdate>(p =>
             {
-                if (!terminating && operation != null)
+                if (Current() && running != null && operation == running)
                     Send(new
                     {
                         type = "progress",
-                        id = token,
+                        id = request,
                         data = p
                     });
             });
-            var work = new Work(((IProgress<ProgressUpdate>)progress).Report, operation.Token);
+            var work = new Work(((IProgress<ProgressUpdate>)progress).Report, running.Token);
             if (action=="installHub")
             {
                 installingHub=true;
                 try { await InstallUpdate(args.Text("version"),args.Text("path")==""?null:Chosen(args.Text("path")),work); }
                 finally { installingHub=false; }
+                // FormClosing refuses to close with an active operation. Keep
+                // close failures inside the same error and single-reply path.
+                ReleaseOperation();
+                if (restartForUpdate && !WindowClosed)
+                {
+                    try { Close(); }
+                    finally { if (!WindowClosed) restartForUpdate = false; }
+                }
+                Require(WindowClosed, "无法启动更新程序。");
                 return;
             }
             var result = await Task.Run(() => session.Execute(action, a, work));
@@ -280,44 +393,29 @@ internal sealed partial class HubForm
         }
         catch (Exception ex)
         {
-            if (started && action!="installHub")
+            if (request == null)
             {
-                try
-                {
-                    vault.Reload();
-                    if (action is not ("state" or "plan" or "resolve"))
-                    {
-                        if (action == "verify" && ex is not OperationCanceledException && vault.State.Worlds.Find(x => x.Id == world) is { } failed)
-                            vault.State.Worlds[vault.State.Worlds.IndexOf(failed)] = failed with
-                            {
-                                Problem = Error(ex)
-                            };
-                        vault.Commit(action, Error(ex), world, ex is OperationCanceledException ? "cancelled" : "error");
-                    }
-                    File.WriteAllText(Path.Combine(vault.Root, "reports", "last-error.log"),
-                        $"{DateTime.Now:O} {action} {ex.GetType().Name}\n{ex.StackTrace}");
-                }
-                catch (IOException) { }
+                Trace.TraceWarning("Unreadable bridge request: {0}", ex.GetType().Name);
+                return;
             }
-            Send(new
+            var error = Error(ex);
+            reply = JsonSerializer.Serialize(new { type = "error", id = request, error }, Disk.Json);
+            if (running != null && action != "installHub" && !WindowClosed)
             {
-                type = "error",
-                id = request,
-                error = Error(ex)
-            });
+                RecordFailure(action, world, error, ex is OperationCanceledException);
+                LogFailure(action, ex);
+            }
         }
         finally
         {
-            if (started)
+            ReleaseOperation();
+            if (foreground)
             {
-                operation?.Dispose();
-                operation=null;
-                if (restartForUpdate)
-                {
-                    Close();
-                    if (!terminating) Send(new { type="error", id=request, error="无法启动更新程序。" });
-                }
+                foregroundRequest = false;
+                SignalSessionIdle();
             }
+            if (reply != null && Current())
+                PostJson(reply);
         }
     }
 }

@@ -17,9 +17,7 @@ internal sealed partial class HubForm
     private void UpdateIdle()
     {
         Require(Program.CanUpdate,"请从完整解压的便携版更新。");
-        var live=vault.Runtime();
-        Require(!live.Busy && live.WorldId==null && !live.Launching && live.Active.Length==0 && !vault.HoldingLinks,
-            "请先关闭游戏和本地服务，再更新 Hub。");
+        Require(vault.IdleForHubUpdate(), "请先关闭游戏和本地服务，再更新 Hub。");
     }
     private bool checkingUpdate;
     private async Task<HubUpdate> CheckUpdate(bool manual)
@@ -51,7 +49,7 @@ internal sealed partial class HubForm
             backgroundStop.Cancel();
             return false;
         }
-        if (checkingUpdate || prepared==null || !restartForUpdate && !AutoInstall) return true;
+        if (checkingUpdate || prepared==null || !restartForUpdate && (reloadRequired || !AutoInstall)) return true;
         try
         {
             UpdateIdle();

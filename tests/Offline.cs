@@ -524,6 +524,28 @@ internal sealed partial class Offline
         CheckCompatibility();
         CheckInteropBundle();
         CheckPrebuilt();
+        var occupied = new LiveState(null, "occupied", true, [], [8080], null);
+        var idleForUpdate = new LiveState(null, "idle", false, [], [], null);
+        bool CanUpdate(LiveState live, bool links, Running[] processes) =>
+            Vault.IdleForHubUpdate(live, links, processes, ports => Vault.UnrelatedListeners(ports, [(8080, 42)], pid => pid == 42));
+        Expect(CanUpdate(idleForUpdate, false, []) &&
+            !CanUpdate(idleForUpdate, false, [new("gameserver", 3, null, null)]),
+            "a starting service with no listening ports blocks a Hub update");
+        Expect(CanUpdate(occupied, false, []) && occupied.Busy,
+            "unrelated port conflict allows Hub update only");
+        Expect(!CanUpdate(occupied with { Conflicts = [8080, 443] }, false, []) &&
+            !Vault.UnrelatedListeners([8080], [], _ => true) &&
+            !Vault.UnrelatedListeners([8080], [(8080, 42), (8080, 43)], pid => pid == 42) &&
+            !CanUpdate(occupied with { Conflicts = [] }, false, []) &&
+            !CanUpdate(occupied with { Status = "service" }, false, []),
+            "missing, mixed and inconsistent listener ownership blocks updates");
+        Expect(!CanUpdate(occupied, true, []) &&
+            !CanUpdate(occupied with { WorldId = "world" }, false, []) &&
+            !CanUpdate(occupied with { Launching = true }, false, []) &&
+            !CanUpdate(occupied with { Active = ["launcher"] }, false, []) &&
+            !CanUpdate(occupied, false, [new("rf4_x64", 1, null, null)]) &&
+            !CanUpdate(occupied, false, [new("gateway", 2, null, null)]),
+            "games, services and linked assets still block a Hub update despite port conflicts");
         var supervisorRoot = Combine(temp, "supervisor");
         var oldLauncher = Combine(supervisorRoot, "server", "bin", "launcher.exe");
         Directory.CreateDirectory(GetDirectoryName(oldLauncher)!);
@@ -660,6 +682,28 @@ internal sealed partial class Offline
                 Expect(v.State.Preferences is { Theme: "dusk", Layout: "deck", Compact: true, KeepBackups: 5 },
                     "explicit dark selection survives restart");
                 Fails(() => v.Preferences(v.State.Preferences with { Theme = "invalid" }), "reject unknown palette");
+            }
+            var reloadRoot = Combine(temp, "reload-validation");
+            using (var v = new Vault(reloadRoot))
+            {
+                var state = Combine(reloadRoot, "library.json");
+                var valid = File.ReadAllBytes(state);
+                var original = v.State;
+                foreach (var invalid in new[] {
+                    """{"schema":4}""", """{"worlds":null}""", """{"events":null}""",
+                    """{"bases":null}""", """{"preferences":null}""",
+                    """{"worlds":[null]}""", """{"selectedWorldId":"missing"}""",
+                    """{"resourceWorld":"missing"}"""
+                })
+                {
+                    File.WriteAllText(state, invalid);
+                    Fails(v.Reload, "reload rejects semantically damaged library");
+                    Expect(ReferenceEquals(v.State, original), "failed reload keeps the last valid state");
+                }
+                File.WriteAllBytes(state, valid);
+                v.Reload();
+                Expect(v.State.Schema == 2 && v.State.Worlds.Count == 0 && v.State.Events.Count == 0,
+                    "valid library reloads after semantic damage is repaired");
             }
             var affected = new EditionImpact(true, false, [
                 new("first", true, false, false, ["second"]),

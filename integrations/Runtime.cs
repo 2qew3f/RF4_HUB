@@ -7,9 +7,10 @@ internal sealed record Running(string Name, int Id, string? Path, DateTime? Star
 public sealed partial class Vault
 {
     private static readonly int[] DefaultPorts = [443, 7515, 9341, 9401, 9500, 9501, 9502, 9503, 8080];
+    private static readonly string[] ProcessNames = ["rf4_x64", "launcher", "join", "gameserver", "gateway", "admin", "seed"];
     private static IEnumerable<Running> Processes()
     {
-        foreach (string name in new[] { "rf4_x64", "launcher", "join", "gameserver", "gateway", "admin", "seed" })
+        foreach (string name in ProcessNames)
         {
             foreach (var p in Process.GetProcessesByName(name))
             {
@@ -41,9 +42,46 @@ public sealed partial class Vault
             Require(p.Path != null && !CI.Equals(p.Path, UnifiedEntry.LoginPath) && !Disk.Inside(root, p.Path), "请在 RF4 Hub 关闭当前环境后重试。");
     }
     private void EnsureOffline(string id) => EnsurePathIdle(WorldPath(id));
-    public LiveState Runtime()
+    // The updater replaces Hub files without binding the game ports. A port
+    // conflict alone still blocks game launches, but need not block an update.
+    internal bool IdleForHubUpdate()
     {
         var active = Processes().ToList();
+        return IdleForHubUpdate(Runtime(active), HoldingLinks, active, ports =>
+            UnrelatedListeners(ports, ListenerOwners.Read(requireComplete: true), ExternalOwner));
+    }
+    internal static bool IdleForHubUpdate(LiveState live, bool holdingLinks, IReadOnlyCollection<Running> processes,
+        Func<int[], bool> unrelated) =>
+        !holdingLinks && processes.Count == 0 && live.WorldId == null && !live.Launching && live.Active.Length == 0 &&
+        !live.Ready && !live.Lan && live.Panel == null &&
+        (live is { Busy: false, Status: "idle", Conflicts.Length: 0 } ||
+         live is { Busy: true, Status: "occupied", Conflicts.Length: > 0 } && unrelated(live.Conflicts));
+
+    // A snapshot without a matching process is not proof that the listener is
+    // unrelated. Check every owner, including shared IPv4/IPv6 ports.
+    internal static bool UnrelatedListeners(int[] ports, HashSet<(int Port, int Pid)> sockets, Func<int, bool> external) =>
+        ports.All(port => sockets.Any(s => s.Port == port)) &&
+        sockets.Where(s => ports.Contains(s.Port)).Select(s => s.Pid).Distinct().All(external);
+
+    private bool ExternalOwner(int pid)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            return process.MainModule?.FileName is { Length: > 0 } path &&
+                !ProcessNames.Contains(process.ProcessName, CI) &&
+                !Disk.Inside(Root, path) && !Disk.Inside(AppContext.BaseDirectory, path);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or NotSupportedException or
+            System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    public LiveState Runtime() => Runtime(Processes().ToList());
+    private LiveState Runtime(List<Running> active)
+    {
         var listeners = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners();
         var all = listeners.Select(x => x.Port).ToHashSet();
         var conflicts = DefaultPorts.Where(all.Contains).ToArray();

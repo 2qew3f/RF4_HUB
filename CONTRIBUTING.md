@@ -20,6 +20,32 @@ node --test tests/Preview.cjs        # 模拟发布、替换和失败保护（No
 
 首次运行时选择空目录。测试目录和分发包写在 artifacts/ 与 dist/。发布脚本从新建的暂存目录取文件，本机 workspace.txt 仅用于定位本地测试资料库。PR 只做检查和打包。合并到 main 后，Windows 检查通过的包会自动发布为[滚动预览版](docs/acceptance.md#滚动预览版)。正式版仍由维护者核对后手动发布。
 
+### 启动器面板和桌面自检
+
+PR、推送到 main 和手动运行 Windows checks 都会在 GitHub 托管的 Windows 环境执行这两项检查。`offline` 要求 `panel`、`tests` 和 `package` 全部成功，任一失败、取消或跳过都会阻止预览发布。
+
+面板检查使用 Node.js 24。在仓库根目录打开 PowerShell，进入 `compatibility` 安装锁定的 Playwright 和配套的无头 Chromium。测试串行执行，避免多个浏览器争用 CPU 导致超时。
+
+~~~powershell
+Push-Location compatibility
+try {
+    npm ci --ignore-scripts
+    if ($LASTEXITCODE) { throw '安装面板依赖失败' }
+    node node_modules/playwright/cli.js install chromium --only-shell
+    if ($LASTEXITCODE) { throw '安装 Chromium 失败' }
+    $files = @(Get-ChildItem -LiteralPath cmd/launcher -File -Filter '*_test.cjs' -Force)
+    if (!$files.Count) { throw '未找到面板测试' }
+    node --test --test-concurrency=1 $files.FullName
+    if ($LASTEXITCODE) { throw '面板测试失败' }
+} finally { Pop-Location }
+~~~
+
+安装依赖后也可在 `compatibility` 运行 `make ui-test`。如需复用本机 Chromium 或 Edge，可将 `RF4_TEST_BROWSER` 设为其可执行文件路径，省去浏览器下载。使用配套 Chromium 前请清除此变量。
+
+`./scripts/check.ps1 -Desktop` 已包含还原、编译和离线回归。CI 会检查 WebView2 运行时，缺失时验证微软安装程序签名、静默安装并复查。自检复用已构建的 Go 辅助程序。桌面程序使用独立的 `artifacts/qa/desktop-<GUID>` 空库，必须在 180 秒内以 0 退出，且本轮 `reports/ui/success.txt` 有内容、无 `failed.txt`。
+
+桌面自检失败时，可在本机查看该空库中的 `reports/ui`。CI 仅上传运行器临时目录下本轮新建的 `desktop-check.txt`，保留 3 天。摘要包含失败状态、截图数量和可提取的源码行号。请勿上传资料库、截图或原始错误日志。
+
 ### 会话命令回归
 
 `./scripts/check.ps1` 会运行[会话路由检查](tests/SessionRoutes.cs)。测试从编译时嵌入的 `core/HubSession*.cs` 读取 `switch (action)` 的字符串分支。每条命令和三个未知操作都用同一组参数在临时空库中运行两次，一次正常执行，一次在调用前取消。许多命令预期会拒绝请求，成功流程另有场景测试。

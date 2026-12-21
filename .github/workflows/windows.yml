@@ -46,7 +46,35 @@ jobs:
           npm ci --ignore-scripts
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node --test Translations.cjs
-      - name: Build and run isolated tests
+      - name: Ensure WebView2 Runtime
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          function Test-WebView2Runtime {
+            $client = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+            $keys = "HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\$client", "HKEY_CURRENT_USER\Software\$client"
+            foreach ($key in $keys) {
+              $pv = [Microsoft.Win32.Registry]::GetValue($key, 'pv', $null)
+              $version = $null
+              if ([version]::TryParse($pv, [ref]$version) -and $version -gt [version]'0.0.0.0') {
+                Write-Host "WebView2 Runtime $version"
+                return $true
+              }
+            }
+            return $false
+          }
+          if (Test-WebView2Runtime) { return }
+          $setup = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+          Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $setup
+          $signature = Get-AuthenticodeSignature -LiteralPath $setup
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '^CN=Microsoft Corporation,') {
+            throw 'Invalid WebView2 installer signature'
+          }
+          $installer = Start-Process $setup -ArgumentList '/silent','/install' -Wait -PassThru -WindowStyle Hidden
+          if ($installer.ExitCode) { throw "WebView2 installation failed: $($installer.ExitCode)" }
+          if (!(Test-WebView2Runtime)) { throw 'WebView2 Runtime missing after installation' }
+      - name: Build and run isolated tests and desktop checks
+        id: desktop
         shell: pwsh
         run: |
           $env:RF4HUB_TEST_JOIN_EXE = Join-Path $env:RUNNER_TEMP 'pipe-join.test.exe'
@@ -57,13 +85,48 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           go -C compatibility build -o "$env:RF4HUB_CORE_BIN/launcher.exe" ./cmd/launcher
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ./scripts/check.ps1
+          ./scripts/check.ps1 -Desktop
+      - name: Keep isolated desktop failure summary
+        if: failure() && steps.desktop.outputs.diagnostics == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-check-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/desktop-check.txt
+          if-no-files-found: error
+          retention-days: 3
       - name: Check offline packaging without downloading services
         run: python tests/OfflinePackaging.py
       - name: Check themes
         run: node tests/FreeThemes.cjs
       - name: Test preview and stable publishing
         run: node --test tests/Preview.cjs tests/Stable.cjs
+
+  panel:
+    concurrency:
+      group: hub-panel-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Check launcher panels
+        working-directory: compatibility
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem -LiteralPath cmd/launcher -File -Filter '*_test.cjs' -Force)
+          if (!$files.Count) { throw 'No launcher *_test.cjs files found' }
+          npm ci --ignore-scripts
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node node_modules/playwright/cli.js install chromium --only-shell
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --test --test-concurrency=1 $files.FullName
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
   package:
     concurrency:
       group: hub-package-${{ github.event.pull_request.number || github.ref }}
@@ -109,15 +172,16 @@ jobs:
           overwrite: true
 
   offline:
-    needs: [tests, package]
+    needs: [tests, panel, package]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Require tests and checked artifacts
         env:
           TESTS: ${{ needs.tests.result }}
+          PANEL: ${{ needs.panel.result }}
           PACKAGE: ${{ needs.package.result }}
-        run: test "$TESTS" = success && test "$PACKAGE" = success
+        run: test "$TESTS" = success && test "$PANEL" = success && test "$PACKAGE" = success
 
   preview:
     needs: offline

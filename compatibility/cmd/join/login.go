@@ -208,10 +208,6 @@ func newJoinGatewayHTTPClient(cfg config, timeout time.Duration) (*http.Client, 
 	}, nil
 }
 
-func requestJoinLogin(cfg config, account, password string) (joinLoginResponse, error) {
-	return requestLoginProof(cfg, account, password, "")
-}
-
 func requestLoginProof(cfg config, account, password, ticket string) (joinLoginResponse, error) {
 	account = strings.TrimSpace(account)
 	if account == "" || (password == "") == (ticket == "") {
@@ -411,9 +407,6 @@ func installLoginCertificate(cfg *config, certPEM []byte, hash string) error {
 	return nil
 }
 
-func loginToGateway(cfg config, account, password string) (config, launcherSession, string, error) {
-	return loginWithTicket(cfg, account, password, "")
-}
 func loginWithTicket(cfg config, account, password, ticket string) (config, launcherSession, string, error) {
 	resp, err := requestLoginProof(cfg, account, password, ticket)
 	if err != nil {
@@ -556,37 +549,6 @@ func sessionMatches(session launcherSession, cfg config, account string, now tim
 		return fmt.Errorf("服务器证书已变化，请重新登录")
 	}
 	return nil
-}
-
-// loadCachedLoginSession 只接受绑定当前服务器、账号、证书且未过期的缓存。
-// 当前运行时证书已轮换时，允许回退到上次登录时保存的证书文件。
-func loadCachedLoginSession(cfg config, account string, now time.Time) (launcherSession, config, error) {
-	session, err := loadLoginSession(loginCachePath())
-	if err != nil {
-		return launcherSession{}, cfg, err
-	}
-	if err := sessionMatches(session, cfg, account, now); err == nil {
-		return session, cfg, nil
-	} else if len(session.CertSHA256) != sha256.Size*2 {
-		return launcherSession{}, cfg, err
-	}
-	if _, err := hex.DecodeString(session.CertSHA256); err != nil {
-		return launcherSession{}, cfg, fmt.Errorf("登录缓存证书指纹无效")
-	}
-	path := filepath.Join(resolveSecretCacheDir(), "login-cert-"+strings.ToLower(session.CertSHA256[:16])+".crt")
-	data, readErr := os.ReadFile(path)
-	if readErr != nil {
-		return launcherSession{}, cfg, err
-	}
-	if _, parseErr := joinconfig.ParseCertificate(data); parseErr != nil {
-		return launcherSession{}, cfg, fmt.Errorf("登录缓存证书不可用: %w", parseErr)
-	}
-	cachedCfg := cfg
-	cachedCfg.Cert, cachedCfg.certPEM, cachedCfg.certFromLocal = path, data, false
-	if err := sessionMatches(session, cachedCfg, account, now); err != nil {
-		return launcherSession{}, cfg, err
-	}
-	return session, cachedCfg, nil
 }
 
 func gameSessionPath(region, appData string) string {

@@ -6,54 +6,15 @@ import (
 	"strings"
 )
 
-// Default is the source language used by the join launcher UI.
+// Default is the source language used by the join diagnostics and CLI messages.
 const Default = "zh"
 
-type Language struct {
-	Code   string
-	Native string
-}
-
-var supported = []Language{
-	{Code: "zh", Native: "简体中文"},
-	{Code: "en", Native: "English"},
-	{Code: "fr", Native: "Français"},
-	{Code: "ru", Native: "Русский"},
-}
-
-// Supported returns the languages shared with the launcher control panel.
-func Supported() []Language {
-	out := make([]Language, len(supported))
-	copy(out, supported)
-	return out
-}
-
 func IsSupported(code string) bool {
-	for _, lang := range supported {
-		if lang.Code == code {
-			return true
-		}
+	switch code {
+	case "zh", "en", "fr", "ru":
+		return true
 	}
 	return false
-}
-
-func Native(code string) string {
-	for _, lang := range supported {
-		if lang.Code == code {
-			return lang.Native
-		}
-	}
-	return Native(Default)
-}
-
-func Next(code string) string {
-	code = Normalize(code)
-	for i, lang := range supported {
-		if lang.Code == code {
-			return supported[(i+1)%len(supported)].Code
-		}
-	}
-	return Default
 }
 
 // Normalize accepts common locale tags as well as the UI language codes.
@@ -202,46 +163,7 @@ var textRules []textRule
 
 func init() {
 	textRules = []textRule{
-		{
-			pattern: regexp.MustCompile(`^已登录 · (.*)$`),
-			text: translation{
-				En: "Signed in · ${1}",
-				Fr: "Connecté · ${1}",
-				Ru: "Вход выполнен · ${1}",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^内置配置 · (.*)$`),
-			text: translation{
-				En: "Built-in config · ${1}",
-				Fr: "Config intégrée · ${1}",
-				Ru: "Встроенная конфигурация · ${1}",
-			},
-			post: func(lang string, match []string) string {
-				t := translation{
-					En: "Built-in config · ${1}",
-					Fr: "Config intégrée · ${1}",
-					Ru: "Встроенная конфигурация · ${1}",
-				}.forLanguage(lang, match[0])
-				return strings.ReplaceAll(t, "${1}", Text(lang, match[1]))
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^已选择并保存：(.*)$`),
-			text: translation{
-				En: "Selected and saved: ${1}",
-				Fr: "Sélectionné et enregistré : ${1}",
-				Ru: "Выбрано и сохранено: ${1}",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^已自动识别游戏目录：(.*)$`),
-			text: translation{
-				En: "Detected game directory: ${1}",
-				Fr: "Dossier du jeu détecté : ${1}",
-				Ru: "Папка игры найдена: ${1}",
-			},
-		},
+
 		{
 			pattern: regexp.MustCompile(`^保存配置失败: (.*)$`),
 			text: translation{
@@ -250,38 +172,7 @@ func init() {
 				Ru: "Не удалось сохранить конфигурацию: ${1}",
 			},
 		},
-		{
-			pattern: regexp.MustCompile(`^登录失败：(.*)；已使用有效期内的本地登录缓存，可主动启动游戏$`),
-			text: translation{
-				En: "Sign-in failed: ${1}. A valid local session was used; you can start the game.",
-				Fr: "Connexion impossible : ${1}. Une session locale valide a été utilisée ; vous pouvez lancer le jeu.",
-				Ru: "Не удалось войти: ${1}. Использован действующий локальный сеанс; игру можно запустить.",
-			},
-			post: func(lang string, match []string) string {
-				t := translation{
-					En: "Sign-in failed: ${1}. A valid local session was used; you can start the game.",
-					Fr: "Connexion impossible : ${1}. Une session locale valide a été utilisée ; vous pouvez lancer le jeu.",
-					Ru: "Не удалось войти: ${1}. Использован действующий локальный сеанс; игру можно запустить.",
-				}.forLanguage(lang, match[0])
-				return strings.ReplaceAll(t, "${1}", Text(lang, match[1]))
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^解析服务器配置失败: (.*)$`),
-			text: translation{
-				En: "Failed to resolve server configuration: ${1}",
-				Fr: "Échec de la résolution de la configuration serveur : ${1}",
-				Ru: "Не удалось определить конфигурацию сервера: ${1}",
-			},
-			post: func(lang string, match []string) string {
-				t := translation{
-					En: "Failed to resolve server configuration: ${1}",
-					Fr: "Échec de la résolution de la configuration serveur : ${1}",
-					Ru: "Не удалось определить конфигурацию сервера: ${1}",
-				}.forLanguage(lang, match[0])
-				return strings.ReplaceAll(t, "${1}", Text(lang, match[1]))
-			},
-		},
+
 		{
 			pattern: regexp.MustCompile(`^游戏目录不存在或无法访问（网络盘/离线盘会超时）: (.*)$`),
 			text: translation{
@@ -298,14 +189,7 @@ func init() {
 				Ru: "В папке нет rf4_x64.exe: ${1}",
 			},
 		},
-		{
-			pattern: regexp.MustCompile(`^创建服务器配置窗口失败: (.*)$`),
-			text: translation{
-				En: "Failed to create the server settings window: ${1}",
-				Fr: "Échec de la création de la fenêtre de configuration serveur : ${1}",
-				Ru: "Не удалось создать окно настроек сервера: ${1}",
-			},
-		},
+
 		{
 			pattern: regexp.MustCompile(`^程序发生异常：(.*)$`),
 			text: translation{
@@ -314,63 +198,7 @@ func init() {
 				Ru: "В программе произошла ошибка: ${1}",
 			},
 		},
-		{
-			pattern: regexp.MustCompile(`^已修复 (.*)；部分失败：(.*)$`),
-			text: translation{
-				En: "Fixed ${1}; partially failed: ${2}",
-				Fr: "Corrigé : ${1} ; échecs partiels : ${2}",
-				Ru: "Исправлено: ${1}; частичные ошибки: ${2}",
-			},
-			post: func(lang string, match []string) string {
-				t := translation{
-					En: "Fixed ${1}; partially failed: ${2}",
-					Fr: "Corrigé : ${1} ; échecs partiels : ${2}",
-					Ru: "Исправлено: ${1}; частичные ошибки: ${2}",
-				}.forLanguage(lang, match[0])
-				t = strings.ReplaceAll(t, "${1}", translateJoinedList(lang, match[1], "、", ", "))
-				return strings.ReplaceAll(t, "${2}", translateJoinedList(lang, match[2], "；", "; "))
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^修复失败：(.*)$`),
-			text: translation{
-				En: "Repair failed: ${1}",
-				Fr: "Échec de la réparation : ${1}",
-				Ru: "Не удалось исправить: ${1}",
-			},
-			post: func(lang string, match []string) string {
-				t := translation{
-					En: "Repair failed: ${1}",
-					Fr: "Échec de la réparation : ${1}",
-					Ru: "Не удалось исправить: ${1}",
-				}.forLanguage(lang, match[0])
-				return strings.ReplaceAll(t, "${1}", translateJoinedList(lang, match[1], "；", "; "))
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^已自动修复：(.*)$`),
-			text: translation{
-				En: "Repaired automatically: ${1}",
-				Fr: "Réparé automatiquement : ${1}",
-				Ru: "Исправлено автоматически: ${1}",
-			},
-			post: func(lang string, match []string) string {
-				t := translation{
-					En: "Repaired automatically: ${1}",
-					Fr: "Réparé automatiquement : ${1}",
-					Ru: "Исправлено автоматически: ${1}",
-				}.forLanguage(lang, match[0])
-				return strings.ReplaceAll(t, "${1}", translateJoinedList(lang, match[1], "、", ", "))
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^无法解析地址 (.*)，请检查服务器地址是否正确$`),
-			text: translation{
-				En: "Could not resolve ${1}. Check the server address.",
-				Fr: "Impossible de résoudre ${1}. Vérifiez l’adresse du serveur.",
-				Ru: "Не удалось разрешить ${1}. Проверьте адрес сервера.",
-			},
-		},
+
 		{
 			pattern: regexp.MustCompile(`^无法连接本地服务端 (.*)（请确认.*）$`),
 			text: translation{
@@ -387,134 +215,7 @@ func init() {
 				Ru: "Не удалось подключиться к серверу LAN ${1}. Убедитесь, что сервер запущен и порт открыт в брандмауэре.",
 			},
 		},
-		{
-			pattern: regexp.MustCompile(`^已连通本地服务端 (.*)（延迟 (.*) ms）$`),
-			text: translation{
-				En: "Connected to the local server at ${1} (${2} ms)",
-				Fr: "Serveur local ${1} joignable (${2} ms)",
-				Ru: "Подключение к локальному серверу ${1} установлено (${2} мс)",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^已连通局域网服务端 (.*)（延迟 (.*) ms）$`),
-			text: translation{
-				En: "Connected to the LAN server at ${1} (${2} ms)",
-				Fr: "Serveur LAN ${1} joignable (${2} ms)",
-				Ru: "Подключение к серверу LAN ${1} установлено (${2} мс)",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^Hosts 已配置，但系统 DNS 仍解析为 (.*)（可一键刷新 DNS 缓存）$`),
-			text: translation{
-				En: "Hosts is configured, but system DNS still resolves to ${1} (DNS cache can be refreshed automatically)",
-				Fr: "Hosts est configuré, mais le DNS système résout encore ${1} (le cache DNS peut être actualisé automatiquement)",
-				Ru: "Hosts настроен, но системный DNS всё ещё разрешает ${1} (кэш DNS можно обновить автоматически)",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^证书加载失败：(.*)$`),
-			text: translation{
-				En: "Failed to load certificate: ${1}",
-				Fr: "Échec du chargement du certificat : ${1}",
-				Ru: "Не удалось загрузить сертификат: ${1}",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^证书文件不可用（(.*)）$`),
-			text: translation{
-				En: "Certificate file is unavailable (${1})",
-				Fr: "Fichier de certificat indisponible (${1})",
-				Ru: "Файл сертификата недоступен (${1})",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^证书已于 (.*) 过期，请联系服主更新证书$`),
-			text: translation{
-				En: "The certificate expired on ${1}. Ask the server owner to update it.",
-				Fr: "Le certificat a expiré le ${1}. Demandez au propriétaire du serveur de le renouveler.",
-				Ru: "Срок действия сертификата истёк ${1}. Попросите владельца сервера обновить его.",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^已信任且有效（到期 (.*)）$`),
-			text: translation{
-				En: "Trusted and valid (expires ${1})",
-				Fr: "Approuvé et valide (expire le ${1})",
-				Ru: "Доверенный и действительный (до ${1})",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^无法写入 (.*)（(.*)）$`),
-			text: translation{
-				En: "Cannot write to ${1} (${2})",
-				Fr: "Impossible d’écrire dans ${1} (${2})",
-				Ru: "Не удалось записать в ${1} (${2})",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^本机登录代理正在运行（→ (.*):([0-9]+)）$`),
-			text: translation{
-				En: "Local sign-in proxy is running (→ ${1}:${2})",
-				Fr: "Le proxy de connexion local fonctionne (→ ${1}:${2})",
-				Ru: "Локальный прокси входа работает (→ ${1}:${2})",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^直连远端 (.*):443，无需占用本机 443$`),
-			text: translation{
-				En: "Direct connection to remote ${1}:443; local port 443 is not required",
-				Fr: "Connexion directe au serveur distant ${1}:443 ; le port local 443 n’est pas nécessaire",
-				Ru: "Прямое подключение к ${1}:443; локальный порт 443 не требуется",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^本机网关 (.*) 未监听，请先启动服务端$`),
-			text: translation{
-				En: "Local gateway ${1} is not listening. Start the server first.",
-				Fr: "La passerelle locale ${1} n’écoute pas. Démarrez d’abord le serveur.",
-				Ru: "Локальный шлюз ${1} не прослушивается. Сначала запустите сервер.",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^本机网关 (.*) 监听正常$`),
-			text: translation{
-				En: "Local gateway ${1} is listening",
-				Fr: "La passerelle locale ${1} écoute correctement",
-				Ru: "Локальный шлюз ${1} работает",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^未配置目录，已自动检测到：(.*)$`),
-			text: translation{
-				En: "No directory configured; detected automatically: ${1}",
-				Fr: "Aucun dossier configuré ; détecté automatiquement : ${1}",
-				Ru: "Папка не задана; найдена автоматически: ${1}",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^客户端 DLL 检查失败：(.*)$`),
-			text: translation{
-				En: "Client DLL check failed: ${1}",
-				Fr: "Échec de la vérification de la DLL client : ${1}",
-				Ru: "Ошибка проверки DLL клиента: ${1}",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^无法读取配置文件（(.*)），可一键恢复默认$`),
-			text: translation{
-				En: "Cannot read the configuration file (${1}). Defaults can be restored automatically.",
-				Fr: "Impossible de lire le fichier de configuration (${1}). Les valeurs par défaut peuvent être restaurées automatiquement.",
-				Ru: "Не удалось прочитать файл конфигурации (${1}). Настройки по умолчанию можно восстановить автоматически.",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^本地 join\.json 内容异常（(.*)），可一键重置$`),
-			text: translation{
-				En: "Local join.json is invalid (${1}) and can be reset automatically",
-				Fr: "Le fichier join.json local est invalide (${1}) et peut être réinitialisé automatiquement",
-				Ru: "Локальный join.json содержит ошибку (${1}); его можно автоматически сбросить",
-			},
-		},
+
 		{
 			pattern: regexp.MustCompile(`^本机 443 已由服务端 (.*) \(PID ([0-9]+)\) 正常监听$`),
 			text: translation{
@@ -563,35 +264,7 @@ func init() {
 				Ru: "Адрес ${1} занят системным процессом System (PID 4, обычно IIS/HTTP.sys), а не gateway.exe. Остановите службу и запустите сервер снова.",
 			},
 		},
-		// ---- 新增：服务端管理、登录错误、自动识别、诊断/修复与贡献者页动态文案 ----
-		{
-			pattern: regexp.MustCompile(`^已自动识别游戏目录：(.*)$`),
-			text: translation{
-				En: "Detected game directory: ${1}",
-				Fr: "Dossier du jeu détecté : ${1}",
-				Ru: "Папка игры найдена: ${1}",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^登录成功，证书已安装并保存令牌；请主动点击「启动游戏加入服务器」(.*)$`),
-			text: translation{
-				En: "Signed in. The certificate was installed and the token saved. Click Start game and join when ready.${1}",
-				Fr: "Connexion réussie. Le certificat a été installé et le jeton enregistré. Cliquez sur Lancer le jeu et rejoindre.${1}",
-				Ru: "Вход выполнен. Сертификат установлен, токен сохранён. Нажмите «Запустить игру и войти».${1}",
-			},
-			post: func(lang string, match []string) string {
-				t := translation{
-					En: "Signed in. The certificate was installed and the token saved. Click Start game and join when ready.${1}",
-					Fr: "Connexion réussie. Le certificat a été installé et le jeton enregistré. Cliquez sur Lancer le jeu et rejoindre.${1}",
-					Ru: "Вход выполнен. Сертификат установлен, токен сохранён. Нажмите «Запустить игру и войти».${1}",
-				}.forLanguage(lang, match[0])
-				extra := strings.TrimPrefix(strings.TrimSpace(match[1]), "。")
-				if extra != "" {
-					extra = " " + Text(lang, extra)
-				}
-				return strings.ReplaceAll(t, "${1}", extra)
-			},
-		},
+
 		{
 			pattern: regexp.MustCompile(`^登录成功，但令牌缓存保存失败，本次运行仍可使用: (.*)$`),
 			text: translation{
@@ -688,102 +361,7 @@ func init() {
 				return strings.ReplaceAll(t, "${1}", Text(lang, match[1]))
 			},
 		},
-		{
-			pattern: regexp.MustCompile(`^缺少 (.*)：请从 RF4 Hub 检查本地服务包，加入朋友无需开服$`),
-			text: translation{
-				En: "Missing ${1}. Check the local server package in RF4 Hub. Guests do not need a server.",
-				Fr: "Fichier manquant (${1}). Vérifiez le serveur local dans RF4 Hub. Les invités n’ont pas besoin de serveur.",
-				Ru: "Отсутствует ${1}. Проверьте локальный сервер в RF4 Hub. Гостям сервер не нужен.",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^目录：(.*) · 配置：(.*)$`),
-			text: translation{
-				En: "Dir: ${1} · Config: ${2}",
-				Fr: "Dossier : ${1} · Config : ${2}",
-				Ru: "Папка: ${1} · Конфиг: ${2}",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^配置：(.*) · 程序目录：(.*)$`),
-			text: translation{
-				En: "Config: ${1} · Binaries: ${2}",
-				Fr: "Config : ${1} · Binaires : ${2}",
-				Ru: "Конфиг: ${1} · Каталог: ${2}",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^登录 (.*) · 实时 (.*)$`),
-			text: translation{
-				En: "Login ${1} · Realtime ${2}",
-				Fr: "Connexion ${1} · Temps réel ${2}",
-				Ru: "Вход ${1} · Реалтайм ${2}",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^正在启动 (.*)\.exe…$`),
-			text: translation{
-				En: "Starting ${1}.exe…",
-				Fr: "Démarrage de ${1}.exe…",
-				Ru: "Запуск ${1}.exe…",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^正在停止 (.*)\.exe…$`),
-			text: translation{
-				En: "Stopping ${1}.exe…",
-				Fr: "Arrêt de ${1}.exe…",
-				Ru: "Остановка ${1}.exe…",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^正在重启 (.*)\.exe…$`),
-			text: translation{
-				En: "Restarting ${1}.exe…",
-				Fr: "Redémarrage de ${1}.exe…",
-				Ru: "Перезапуск ${1}.exe…",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^正在执行 (.*) \((.*)\)…$`),
-			text: translation{
-				En: "Running ${1} (${2})…",
-				Fr: "Exécution de ${1} (${2})…",
-				Ru: "Выполнение ${1} (${2})…",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^seed\.exe 初始化失败: (.*)$`),
-			text: translation{
-				En: "seed.exe initialization failed: ${1}",
-				Fr: "Échec de l’initialisation de seed.exe : ${1}",
-				Ru: "Ошибка инициализации seed.exe: ${1}",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^启动服务器组件失败: (.*)$`),
-			text: translation{
-				En: "Failed to start server components: ${1}",
-				Fr: "Échec du démarrage des composants serveur : ${1}",
-				Ru: "Не удалось запустить компоненты сервера: ${1}",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^服务器组件异常: (.*)$`),
-			text: translation{
-				En: "Server component error: ${1}",
-				Fr: "Erreur du composant serveur : ${1}",
-				Ru: "Ошибка компонента сервера: ${1}",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^找不到 config\.yaml，无法启动 (.*)$`),
-			text: translation{
-				En: "config.yaml not found; cannot start ${1}",
-				Fr: "config.yaml introuvable ; impossible de démarrer ${1}",
-				Ru: "Файл config.yaml не найден; не удаётся запустить ${1}",
-			},
-		},
+
 		{
 			pattern: regexp.MustCompile(`^找不到 (.*)$`),
 			text: translation{
@@ -792,206 +370,7 @@ func init() {
 				Ru: "Не найден: ${1}",
 			},
 		},
-		{
-			pattern: regexp.MustCompile(`^停止外部进程 (.*) \(PID ([0-9]+)\) 失败: (.*)$`),
-			text: translation{
-				En: "Failed to stop external process ${1} (PID ${2}): ${3}",
-				Fr: "Échec de l’arrêt du processus externe ${1} (PID ${2}) : ${3}",
-				Ru: "Не удалось остановить внешний процесс ${1} (PID ${2}): ${3}",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^停止 (.*) \(PID ([0-9]+)\) 失败: (.*)$`),
-			text: translation{
-				En: "Failed to stop ${1} (PID ${2}): ${3}",
-				Fr: "Échec de l’arrêt de ${1} (PID ${2}) : ${3}",
-				Ru: "Не удалось остановить ${1} (PID ${2}): ${3}",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^停止 (.*) 失败: (.*)$`),
-			text: translation{
-				En: "Failed to stop ${1}: ${2}",
-				Fr: "Échec de l’arrêt de ${1} : ${2}",
-				Ru: "Не удалось остановить ${1}: ${2}",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^已停止 (.*) \(PID ([0-9]+)\)$`),
-			text: translation{
-				En: "Stopped ${1} (PID ${2})",
-				Fr: "${1} arrêté (PID ${2})",
-				Ru: "${1} остановлен (PID ${2})",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^已停止 (.*)$`),
-			text: translation{
-				En: "Stopped ${1}",
-				Fr: "${1} arrêté",
-				Ru: "${1} остановлен",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^(.*) 当前未运行$`),
-			text: translation{
-				En: "${1} is not currently running",
-				Fr: "${1} ne fonctionne pas actuellement",
-				Ru: "${1} сейчас не запущен",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^重启 (.*)\.exe 失败: (.*)$`),
-			text: translation{
-				En: "Failed to restart ${1}.exe: ${2}",
-				Fr: "Échec du redémarrage de ${1}.exe : ${2}",
-				Ru: "Не удалось перезапустить ${1}.exe: ${2}",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^已重启 (.*)\.exe$`),
-			text: translation{
-				En: "Restarted ${1}.exe",
-				Fr: "${1}.exe redémarré",
-				Ru: "${1}.exe перезапущен",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^停止旧进程 (.*)\.exe \(PID ([0-9]+)\) 失败: (.*)$`),
-			text: translation{
-				En: "Failed to stop previous ${1}.exe (PID ${2}): ${3}",
-				Fr: "Échec de l’arrêt de l’ancien processus ${1}.exe (PID ${2}) : ${3}",
-				Ru: "Не удалось остановить прежний ${1}.exe (PID ${2}): ${3}",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^启动 (.*) 失败: (.*)$`),
-			text: translation{
-				En: "Failed to start ${1}: ${2}",
-				Fr: "Échec du démarrage de ${1} : ${2}",
-				Ru: "Не удалось запустить ${1}: ${2}",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^(.*) 启动失败，请查看 logs/(.*)\.log$`),
-			text: translation{
-				En: "${1} failed to start; check logs/${2}.log",
-				Fr: "Échec du démarrage de ${1} ; consultez logs/${2}.log",
-				Ru: "Не удалось запустить ${1}; проверьте logs/${2}.log",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^(.*) 已启动 \(PID ([0-9]+)\)$`),
-			text: translation{
-				En: "${1} started (PID ${2})",
-				Fr: "${1} démarré (PID ${2})",
-				Ru: "${1} запущен (PID ${2})",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^(.*) 已在后台运行 \(PID ([0-9]+)\)$`),
-			text: translation{
-				En: "${1} is already running in background (PID ${2})",
-				Fr: "${1} fonctionne déjà en arrière-plan (PID ${2})",
-				Ru: "${1} уже работает в фоновом режиме (PID ${2})",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^(.*) 已在运行中$`),
-			text: translation{
-				En: "${1} is already running",
-				Fr: "${1} fonctionne déjà",
-				Ru: "${1} уже запущен",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^(.*) 正在启动中$`),
-			text: translation{
-				En: "${1} is starting…",
-				Fr: "${1} est en cours de démarrage…",
-				Ru: "${1} запускается…",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^launcher\.exe 已在运行 \(PID ([0-9]+) · (.*)\)$`),
-			text: translation{
-				En: "launcher.exe is already running (PID ${1} · ${2})",
-				Fr: "launcher.exe fonctionne déjà (PID ${1} · ${2})",
-				Ru: "launcher.exe уже запущен (PID ${1} · ${2})",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^已启动本地控制中心 launcher\.exe \(PID ([0-9]+) · (.*)\)$`),
-			text: translation{
-				En: "Started local control center launcher.exe (PID ${1} · ${2})",
-				Fr: "Centre de contrôle local launcher.exe démarré (PID ${1} · ${2})",
-				Ru: "Локальный центр управления launcher.exe запущен (PID ${1} · ${2})",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^未知服务端组件: (.*)$`),
-			text: translation{
-				En: "Unknown server component: ${1}",
-				Fr: "Composant serveur inconnu : ${1}",
-				Ru: "Неизвестный компонент сервера: ${1}",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^该组件不支持单独重启: (.*)$`),
-			text: translation{
-				En: "Component cannot be restarted individually: ${1}",
-				Fr: "Ce composant ne peut pas être redémarré séparément : ${1}",
-				Ru: "Этот компонент нельзя перезапустить отдельно: ${1}",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^1\. 本机 config\.yaml 当前配置单账号：(.*)，密码仍为默认 player123（来自 gateway\.login_password）。$`),
-			text: translation{
-				En: "1. Local config.yaml configured single account: ${1} with default password player123 (from gateway.login_password).",
-				Fr: "1. Compte unique config.yaml local : ${1}, mot de passe par défaut player123 (gateway.login_password).",
-				Ru: "1. Локальный config.yaml настроен на аккаунт: ${1}, пароль по умолчанию player123 (из gateway.login_password).",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^1\. 本机 config\.yaml 当前配置单账号：(.*)，密码已自定义（以本机 config\.yaml 为准）。$`),
-			text: translation{
-				En: "1. Local config.yaml configured single account: ${1} with a custom password (see local config.yaml).",
-				Fr: "1. Compte unique config.yaml local : ${1}, mot de passe personnalisé (voir config.yaml).",
-				Ru: "1. Локальный config.yaml настроен на аккаунт: ${1}, пароль изменён (см. config.yaml).",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^1\. 管理后台账号（(.*)，密码见 config\.yaml 的 admin\.password）保存在 admin_user 表，仅用于登录管理后台（(.*) 或控制中心 /admin/）。$`),
-			text: translation{
-				En: "1. Admin account (${1}; password in config.yaml admin.password) is stored in admin_user and works only for the Admin Console (${2} or /admin/).",
-				Fr: "1. Le compte admin (${1}, mot de passe dans config.yaml admin.password) est stocké dans admin_user et sert uniquement à la console d’administration (${2} ou /admin/).",
-				Ru: "1. Учётная запись админ-панели (${1}, пароль в config.yaml admin.password) хранится в admin_user и подходит только для админ-панели (${2} или /admin/).",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^本机默认配置账号 (.*) / player123（见 config\.yaml 的 gateway 段）；多账号请在管理后台「玩家账号」页创建$`),
-			text: translation{
-				En: "Default local config account: ${1} / player123 (from config.yaml gateway section); create additional player accounts in Admin Console.",
-				Fr: "Compte local par défaut : ${1} / player123 (section gateway de config.yaml) ; créez d’autres comptes dans la console admin.",
-				Ru: "Локальный аккаунт по умолчанию: ${1} / player123 (раздел gateway в config.yaml); дополнительные аккаунты создаются в админ-панели.",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^本机配置账号 (.*)（密码见 config\.yaml 的 gateway\.login_password）；多账号请在管理后台「玩家账号」页创建$`),
-			text: translation{
-				En: "Local config account: ${1} (password in config.yaml gateway.login_password); create additional player accounts in Admin Console.",
-				Fr: "Compte local configuré : ${1} (mot de passe dans gateway.login_password) ; créez d’autres comptes dans la console admin.",
-				Ru: "Локальный аккаунт: ${1} (пароль в config.yaml gateway.login_password); дополнительные аккаунты создаются в админ-панели.",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^启动器日志：(.*)$`),
-			text: translation{
-				En: "Launcher log: ${1}",
-				Fr: "Journal du lanceur : ${1}",
-				Ru: "Журнал лаунчера: ${1}",
-			},
-		},
+
 		{
 			pattern: regexp.MustCompile(`^api\.rf4game\.ru / \.com → (.*)$`),
 			text: translation{
@@ -1049,79 +428,7 @@ func init() {
 				Ru: "Для восстановления Hosts требуются права администратора: ${1}",
 			},
 		},
-		{
-			pattern: regexp.MustCompile(`^保存游戏目录失败: (.*)$`),
-			text: translation{
-				En: "Failed to save game directory: ${1}",
-				Fr: "Échec de l’enregistrement du dossier du jeu : ${1}",
-				Ru: "Не удалось сохранить папку игры: ${1}",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^准备 HTTPS 证书失败: (.*)$`),
-			text: translation{
-				En: "Failed to prepare HTTPS certificate: ${1}",
-				Fr: "Échec de préparation du certificat HTTPS : ${1}",
-				Ru: "Не удалось подготовить сертификат HTTPS: ${1}",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^安装 HTTPS 证书失败: (.*)$`),
-			text: translation{
-				En: "Failed to install HTTPS certificate: ${1}",
-				Fr: "Échec de l’installation du certificat HTTPS : ${1}",
-				Ru: "Не удалось установить сертификат HTTPS: ${1}",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^修改 Hosts 失败: (.*)$`),
-			text: translation{
-				En: "Failed to update Hosts: ${1}",
-				Fr: "Échec de modification de Hosts : ${1}",
-				Ru: "Не удалось изменить Hosts: ${1}",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^Hosts 写入校验未通过: (.*)$`),
-			text: translation{
-				En: "Hosts write verification failed: ${1}",
-				Fr: "Échec de vérification de l’écriture de Hosts : ${1}",
-				Ru: "Проверка записи Hosts не пройдена: ${1}",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^还原 GameAssembly\.dll 失败: (.*)$`),
-			text: translation{
-				En: "Failed to restore GameAssembly.dll: ${1}",
-				Fr: "Échec de restauration de GameAssembly.dll : ${1}",
-				Ru: "Не удалось восстановить GameAssembly.dll: ${1}",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^共 ([0-9]+) 位 · (.*)$`),
-			text: translation{
-				En: "${1} contributors · ${2}",
-				Fr: "${1} contributeurs · ${2}",
-				Ru: "${1} участников · ${2}",
-			},
-			post: func(lang string, match []string) string {
-				t := translation{
-					En: "${1} contributors · ${2}",
-					Fr: "${1} contributeurs · ${2}",
-					Ru: "${1} участников · ${2}",
-				}.forLanguage(lang, match[0])
-				t = strings.ReplaceAll(t, "${1}", match[1])
-				return strings.ReplaceAll(t, "${2}", Text(lang, match[2]))
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^自定义端口 ([0-9]+)：启动游戏时将自动启用本机 443 代理转发；密码不落盘。$`),
-			text: translation{
-				En: "Custom port ${1}: local 443 proxy forwarding will start automatically when launching. Password is not saved.",
-				Fr: "Port personnalisé ${1} : le relais local 443 démarrera automatiquement au lancement. Mot de passe non enregistré.",
-				Ru: "Порт ${1}: локальный прокси 443 запустится автоматически при старте игры. Пароль не сохраняется.",
-			},
-		},
+
 		{
 			pattern: regexp.MustCompile(`^已识别虚拟局域网段: (.*)（([^）]+)）$`),
 			text: translation{
@@ -1145,22 +452,6 @@ func init() {
 				En: "Target uses custom port ${1}; local 443 proxy will forward to ${2} on launch.",
 				Fr: "La cible utilise le port personnalisé ${1} ; le proxy local 443 redirigera vers ${2} au lancement.",
 				Ru: "Цель использует порт ${1}; при запуске локальный прокси 443 перенаправит на ${2}.",
-			},
-		},
-		{
-			pattern: regexp.MustCompile(`^(.*)（本机未检测到服务端程序：单机请使用完整服务端包，联机请切到顶部「局域网」并填房主 IP）$`),
-			text: translation{
-				En: "${1} (No local server found: use the full server package for solo play, or switch to LAN above and enter the host IP.)",
-				Fr: "${1} (Aucun serveur local détecté : utilisez le pack serveur complet en solo, ou passez en LAN ci-dessus avec l’IP de l’hôte.)",
-				Ru: "${1} (Локальный сервер не найден: для одиночной игры используйте полную сборку сервера, для сети выберите режим ЛВС сверху и укажите IP хоста.)",
-			},
-			post: func(lang string, match []string) string {
-				t := translation{
-					En: "${1} (No local server found: use the full server package for solo play, or switch to LAN above and enter the host IP.)",
-					Fr: "${1} (Aucun serveur local détecté : utilisez le pack serveur complet en solo, ou passez en LAN ci-dessus avec l’IP de l’hôte.)",
-					Ru: "${1} (Локальный сервер не найден: для одиночной игры используйте полную сборку сервера, для сети выберите режим ЛВС сверху и укажите IP хоста.)",
-				}.forLanguage(lang, match[0])
-				return strings.ReplaceAll(t, "${1}", Text(lang, match[1]))
 			},
 		},
 	}

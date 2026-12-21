@@ -108,7 +108,7 @@ func TestRequestJoinLogin(t *testing.T) {
 	defer server.Close()
 	certPEM = testServerCertPEM(server)
 	cfg := config{Host: "127.0.0.1", Port: testServerPort(t, server), certPEM: certPEM}
-	got, err := requestJoinLogin(cfg, "angler", "secret")
+	got, err := requestLoginProof(cfg, "angler", "secret", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestRequestJoinLoginRejectsCertificateMismatch(t *testing.T) {
 	}))
 	defer server.Close()
 	cfg := config{Host: "127.0.0.1", Port: testServerPort(t, server), certPEM: testServerCertPEM(server)}
-	if _, err := requestJoinLogin(cfg, "angler", "secret"); err == nil || !strings.Contains(err.Error(), "TLS 对端证书不一致") {
+	if _, err := requestLoginProof(cfg, "angler", "secret", ""); err == nil || !strings.Contains(err.Error(), "TLS 对端证书不一致") {
 		t.Fatalf("证书不一致应被拒绝: %v", err)
 	}
 }
@@ -344,8 +344,63 @@ func TestRequestJoinLoginReportsCredentialsError(t *testing.T) {
 	}))
 	defer server.Close()
 	cfg := config{Host: "127.0.0.1", Port: testServerPort(t, server), certPEM: testServerCertPEM(server)}
-	if _, err := requestJoinLogin(cfg, "angler", "wrong"); err == nil || !strings.Contains(err.Error(), "账号或密码错误") {
+	if _, err := requestLoginProof(cfg, "angler", "wrong", ""); err == nil || !strings.Contains(err.Error(), "账号或密码错误") {
 		t.Fatalf("错误密码提示不明确: %v", err)
+	}
+}
+
+func TestHubRejectedLoginDoesNotUseCachedSession(t *testing.T) {
+	clearRuntimeEnv(t)
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("RF4_HUB_MANAGED", "1")
+	t.Setenv("RF4_HUB_SURFACE", "lan")
+	game := filepath.Join(t.TempDir(), "rf4_x64.exe")
+	if err := os.WriteFile(game, []byte("stub"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Exercise the worker after request validation, using a loopback TLS fixture.
+	mux := http.NewServeMux()
+	server := httptest.NewTLSServer(mux)
+	defer server.Close()
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := testServerCertPEM(server)
+	cfg, err := joinconfig.NewConfig("127.0.0.1", testServerPort(t, server), "CN", "RF4_TEST", cert, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope, err := joinconfig.Seal(cfg, priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux.HandleFunc(joinconfig.EndpointPath, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(envelope)
+	})
+	mux.HandleFunc(joinLoginPath, func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "denied", http.StatusUnauthorized)
+	})
+	cli := runtimeOverrides{Server: server.Listener.Addr().String(), ConfigKey: joinconfig.EncodePublicKey(pub)}
+	sum := sha256.Sum256(cert)
+	cached := launcherSession{Version: 1, Server: cli.Server, Login: "angler", Userid: 1,
+		Token: "session", Logintoken: "login", ExpiresAt: time.Now().Add(time.Hour).Unix(), CertSHA256: hex.EncodeToString(sum[:])}
+	for _, tc := range []struct{ password, ticket, want string }{
+		{"wrong", "", "denied"},
+		{"", strings.Repeat("a", 64), "invitation"},
+	} {
+		if err := saveLoginSession(loginCachePath(), cached); err != nil {
+			t.Fatal(err)
+		}
+		req := hubRequest{favoriteLogin: favoriteLogin{Server: cli.Server, Key: cli.ConfigKey, Account: cached.Login, Password: tc.password},
+			Game: game, Ticket: tc.ticket}
+		// Stop before connection setup even if a rejected login accidentally succeeds.
+		var steps []string
+		got := runHubSession(req, cli, func() bool { return len(steps) >= 2 }, func(step string) { steps = append(steps, step) })
+		if got != tc.want || strings.Join(steps, ",") != "identity,auth" {
+			t.Fatalf("status %q, want %q, steps %v", got, tc.want, steps)
+		}
 	}
 }
 
@@ -358,13 +413,10 @@ func TestJoinBanNoticeIsNotAPasswordError(t *testing.T) {
 	}))
 	defer server.Close()
 	cfg := config{Host: "127.0.0.1", Port: testServerPort(t, server), certPEM: testServerCertPEM(server)}
-	resolved := runtimeConfig{Config: cfg}
-	result := completeLoginAttempt(loginTaskResult{Field: targetNone}, cfg, "angler", "test", resolved, nil, loginToGateway, func(config, launcherSession) error {
-		t.Fatal("封禁后不应回退缓存")
-		return nil
-	})
-	if result.BanNotice != notice || result.Field != targetNone || result.Cached != nil || result.Err == "" || strings.Contains(result.Err, "密码") || strings.Contains(result.Err, "聊天违规") {
-		t.Fatalf("封禁说明未正确传给登录窗口: %+v", result)
+	_, _, _, err := loginWithTicket(cfg, "angler", "test", "")
+	var banned *accountBanError
+	if !errors.As(err, &banned) || banned.notice != notice || errors.Is(err, errInvalidCredentials) {
+		t.Fatalf("封禁说明未正确识别: %v", err)
 	}
 }
 
@@ -428,8 +480,7 @@ func TestLaunchLocaleSync(t *testing.T) {
 			}))
 			defer srv.Close()
 			cfg := config{Host: "127.0.0.1", Port: testServerPort(t, srv), certPEM: testServerCertPEM(srv), Language: "zh", Region: "CN"}
-			d := joinDialog{base: cfg, lang: "zh", pendingGameLanguage: tc.selected, overrides: runtimeOverrides{Region: tc.forced}}
-			p := d.launchLocale()
+			p := launchLocale{language: tc.selected, region: tc.forced}
 			if err := p.verify(cfg, launcherSession{Login: "angler", Token: "test", Logintoken: "test"}); err != nil {
 				t.Fatal(err)
 			}
@@ -437,20 +488,5 @@ func TestLaunchLocaleSync(t *testing.T) {
 				t.Fatalf("resolved %q, want %q", p.resolved, tc.want)
 			}
 		})
-	}
-}
-
-func TestPendingGameLanguageStaysWithAccount(t *testing.T) {
-	clearRuntimeEnv(t)
-	prev := currentJoinLanguage()
-	t.Cleanup(func() { setJoinLanguage(prev) })
-	d := joinDialog{path: filepath.Join(t.TempDir(), "join.json"), session: &launcherSession{Login: "first"}}
-	d.selectLanguage("ru")
-	if p := d.launchLocale(); p.language != "ru" {
-		t.Fatal("explicit choice was not forwarded")
-	}
-	d.markFieldChanged(targetAccount)
-	if p := d.launchLocale(); p.language != "" || p.region != "" {
-		t.Fatal("next account would inherit unsubmitted choice")
 	}
 }

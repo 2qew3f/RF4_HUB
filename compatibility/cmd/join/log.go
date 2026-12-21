@@ -3,7 +3,7 @@ package main
 // 启动器运行日志。
 //
 // 这个程序是 windowsgui 子系统，没有控制台；用户反馈「打不开」时只能靠日志
-// 定位（窗口没出现 / 卡在提权 / 卡在哈希校验等）。日志优先写在 exe 同目录，
+// 定位（卡在提权 / 卡在哈希校验等）。日志优先写在 exe 同目录，
 // 目录不可写（放在只读目录、压缩包临时目录等）时退回
 // %LOCALAPPDATA%\RF4 开源版启动器\join.log，两条路径都会回显给用户。
 
@@ -88,7 +88,7 @@ func openLogFile(path string) (*os.File, error) {
 	return os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 }
 
-// logfAsync 供 WndProc 和窗口动作使用：日志盘卡住时只入队，不阻塞 UI 线程。
+// logfAsync 用于命令行提示，避免日志写入阻塞弹窗。
 // 队列满时丢弃普通交互日志，关键后台任务仍使用同步 logf 记录。
 func logfAsync(format string, args ...any) {
 	uiLogOnce.Do(func() {
@@ -103,11 +103,6 @@ func logfAsync(format string, args ...any) {
 	case uiLogQueue <- fmt.Sprintf(format, args...):
 	default:
 	}
-}
-
-// logPanicAsync 供 WndProc 的 panic 兜底使用，避免异常路径再次阻塞消息循环。
-func logPanicAsync(where string, r any) {
-	logfAsync("PANIC %s: %v\n%s", where, r, debug.Stack())
 }
 
 // logf 写一行日志并立即落盘，保证程序卡死或被强杀后仍能看到最后一步。

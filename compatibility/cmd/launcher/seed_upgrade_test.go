@@ -4,10 +4,12 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/OpenFisherCommunity/RF4_HUB/compatibility/internal/supervisor"
 )
 
 // 只使用发布包的二进制和静态库，所有可写数据均在测试临时目录。
@@ -18,19 +20,24 @@ func TestSeedReleaseUpgrade(t *testing.T) {
 	}
 	seed := func(root, release string) {
 		t.Helper()
-		if err := os.WriteFile(filepath.Join(root, "config.yaml"), []byte("sqlite:\n  path: data/rf4server.db\n"), 0600); err != nil {
+		a, log := guardTestApp(t, filepath.Join(root, "data"))
+		static, err := filepath.Abs(filepath.Join(release, "server_data", "static.sqlite3"))
+		if err != nil {
 			t.Fatal(err)
 		}
-		db := filepath.Join(root, "data", "rf4server.db")
-		out, err := runSeedProtected(db, func() string { return "" }, func() ([]byte, error) {
-			cmd := exec.Command(filepath.Join(release, "bin", "seed.exe"), "-config", "config.yaml", "-static-db", filepath.Join(release, "server_data", "static.sqlite3"))
-			cmd.Dir = root
-			return cmd.CombinedOutput()
-		})
+		cfg, err := json.Marshal(map[string]any{"sqlite": map[string]string{"path": a.cfg.SQLite.Path, "static_path": static}})
 		if err != nil {
-			t.Fatalf("%s: %v: %s", release, err, out)
+			t.Fatal(err)
 		}
-		t.Log(tailLines(string(out), 3))
+		if err := os.WriteFile(a.cfgPath, cfg, 0600); err != nil {
+			t.Fatal(err)
+		}
+		a.sup = supervisor.New(filepath.Join(release, "bin"), a.cfgPath, "")
+		a.sup.SetWorkDir(root)
+		a.sup.SetEnv([]string{"RF4_SQLITE_STATIC_PATH=" + static, "RF4_SQLITE_PATH=" + a.cfg.SQLite.Path})
+		if err := a.prepareServer(); err != nil {
+			t.Fatalf("%s: %v: %v", release, err, log.lines)
+		}
 	}
 	root := t.TempDir()
 	seed(root, old)

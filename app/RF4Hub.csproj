@@ -7,7 +7,7 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <PublishSingleFile>true</PublishSingleFile>
     <PublishSelfContained>true</PublishSelfContained>
-    <!-- Load WebView2Loader.dll beside the executable, even when TEMP is unwritable. -->
+    <!-- Keep native extraction out of the .NET host. TEMP may not be writable. -->
     <IncludeNativeLibrariesForSelfExtract>false</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <Product>RF4 Hub</Product>
@@ -17,7 +17,9 @@
   <ItemGroup>
     <ProjectReference Include="../core/Hub.Core.csproj" />
     <Compile Include="../mods/LocalPortrait/PortraitFile.cs" Link="PortraitFile.cs" />
-    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" GeneratePathProperty="true" />
+    <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)/runtimes/win-x64/native/WebView2Loader.dll"
+                      LogicalName="WebView2Loader.dll" />
     <EmbeddedResource Condition="'$(HubComponents)' != ''" Include="$(HubComponents)" LogicalName="HubComponents.zip" />
     <EmbeddedResource Condition="'$(Configuration)' == 'Debug'" Include="../tests/GuidedSetup.js" LogicalName="GuidedSetup.js" />
     <Content Include="../frontend/quick.js" Link="web/quick.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />

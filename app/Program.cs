@@ -42,6 +42,42 @@ internal static class Program
         Environment.SetEnvironmentVariable("TMP", folder);
         Environment.SetEnvironmentVariable("TEMP", folder);
     }
+    // Hub 0.4.4–0.4.6 cannot install a loose DLL. Use the locked SDK payload
+    // after choosing a writable profile, before creating the first WebView.
+    private static FileStream LoadWebViewRuntime()
+    {
+        const string name = "WebView2Loader.dll";
+        using var source = typeof(Program).Assembly.GetManifestResourceStream(name)
+            ?? throw new HubError("缺少内置 WebView2 加载组件，请重新安装 Hub。");
+        var digest = SHA256.HashData(source);
+        var folder = Path.Combine(Profile, "Runtime", Convert.ToHexStringLower(digest));
+        var path = Path.Combine(folder, name);
+        Disk.NoLinks(path);
+        if (!File.Exists(path) || Disk.Sha(path) != Convert.ToHexStringLower(digest))
+        {
+            Directory.CreateDirectory(folder);
+            var tmp = path + "." + Guard.NewId() + ".tmp";
+            try
+            {
+                source.Position = 0;
+                using (var file = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    source.CopyTo(file);
+                File.Move(tmp, path, true);
+            }
+            catch (IOException) when (File.Exists(path)) { /* another instance may have installed it */ }
+            finally { File.Delete(tmp); }
+        }
+        Disk.NoLinks(path);
+        var fileLock = File.OpenRead(path);
+        try
+        {
+            Guard.Require(SHA256.HashData(fileLock).AsSpan().SequenceEqual(digest), "内置 WebView2 加载组件校验失败。");
+            Microsoft.Web.WebView2.Core.CoreWebView2Environment.SetLoaderDllFolderPath(folder);
+            return fileLock;
+        }
+        catch { fileLock.Dispose(); throw; }
+    }
+
     private static bool Interactive => !CheckStartup && Environment.GetEnvironmentVariable("RF4HUB_UI_CHECK") != "1";
     private static string? ChooseLibrary(string reason)
     {
@@ -179,6 +215,7 @@ internal static class Program
                 if (components != null) HubPackage.OpenEmbedded(components);
             using var vault = Open(cli);
             if (vault == null) return;
+            using var loader = LoadWebViewRuntime();
             using var window = new HubForm(vault, safeTheme || (Control.ModifierKeys & Keys.Shift) != 0);
             Application.Run(window);
         }

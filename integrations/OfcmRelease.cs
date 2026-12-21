@@ -50,26 +50,18 @@ public sealed record OfcmRelease(string Tag, bool Preview, OfcmFile Client, Ofcm
     }
 }
 
-public sealed partial class Vault
+internal sealed class ReleaseAssets(string root, string bundleFolder, OfcmRelease? bundled)
 {
-    // Offline baseline verified against the release inventory shipped at the time of this Hub build.
-    internal static readonly BuildRevision PreviewBaseline = new(
-        "45553de2d5c56b202eafdbc59953303d09ad1986", "2026-12-13", "preview-45553de2d5c5",
-        "v0.1.13", "5cdae93eff49c6944a8e3947fd15652e0dcc13fb", "4.0.25034", OfcmVersion, "1.27.3",
-        new("preview-45553de2d5c5",true,
-            new(874945204,97958106,"1e98b6b9238db18c2c76e3b956e9a5ccd06dab4c62f9e163e24c033537c835f5"),
-            new(874945588,187243,"fd4d47c0d5a5ba82f429483f14003cd202d61700aba6e36e4f54f0a712af0a40")));
-
-    private string ReleasePath(OfcmFile file) => Disk.Child(Combine(Root,"downloads"),file.Sha256+".zip");
+    internal string ReleasePath(OfcmFile file) => Disk.Child(Combine(root, "downloads"), file.Sha256 + ".zip");
     private IEnumerable<string> AssetCandidates(OfcmFile file)
     {
-        if (BundleRevision?.Release is {} bundle)
-            foreach (var (name, item) in BundleFiles(bundle))
+        if (bundled is {} bundle)
+            foreach (var (name, item) in Vault.BundleFiles(bundle))
                 if (item.Sha256 == file.Sha256 && item.Bytes == file.Bytes)
-                    yield return Disk.Child(BundleFolder, "ofcm/" + name);
+                    yield return Disk.Child(bundleFolder, "ofcm/" + name);
         yield return ReleasePath(file);
     }
-    private string? LocalAsset(OfcmFile file, Work? work = null)
+    internal string? LocalAsset(OfcmFile file, Work? work = null)
     {
         foreach (var path in AssetCandidates(file))
         {
@@ -80,15 +72,28 @@ public sealed partial class Vault
         }
         return null;
     }
-    private bool VerifiedAsset(OfcmFile file, Work work) => LocalAsset(file, work) != null;
+    internal bool Verified(OfcmFile file, Work work) => LocalAsset(file, work) != null;
     private bool Cached(OfcmFile file) => LocalAsset(file) != null;
-    private bool Listed(BuildRevision r) => r.Release is { Archived:false } &&
-        (State.OfcmChecked != null || r.Commit != PreviewBaseline.Commit);
-    public bool CanPrepare(BuildRevision r, bool client) => r.Release is not {} release || Listed(r) ||
-        Built(client ? "framework" : "enhanced",r) != null ||
+    internal bool CanPrepare(BuildCatalog catalog, ClientRuntimeSources runtimes, BuildRevision r, bool client) =>
+        r.Release is not {} release || catalog.Listed(r) ||
+        catalog.Built(client ? "framework" : "enhanced", r) != null ||
         (client ? Cached(release.Client) && (release.Interop == null || Cached(release.Interop) ||
-            ClientSource(null, build:true, playerOnly:true, water:r.Api == WaterApi, complete:true).Length > 0)
+            runtimes.Select(null, build:true, playerOnly:true, water:r.Api == Vault.WaterApi, complete:true).Length > 0)
             : Cached(release.Server ?? release.Overlay));
+}
+
+public sealed partial class Vault
+{
+    // Offline baseline verified against the release inventory shipped at the time of this Hub build.
+    internal static readonly BuildRevision PreviewBaseline = new(
+        "45553de2d5c56b202eafdbc59953303d09ad1986", "2026-12-13", "preview-45553de2d5c5",
+        "v0.1.13", "5cdae93eff49c6944a8e3947fd15652e0dcc13fb", "4.0.25034", OfcmVersion, "1.27.3",
+        new("preview-45553de2d5c5",true,
+            new(874945204,97958106,"1e98b6b9238db18c2c76e3b956e9a5ccd06dab4c62f9e163e24c033537c835f5"),
+            new(874945588,187243,"fd4d47c0d5a5ba82f429483f14003cd202d61700aba6e36e4f54f0a712af0a40")));
+
+    private ReleaseAssets Assets => new(Root, BundleFolder, BundleRevision?.Release);
+    public bool CanPrepare(BuildRevision r, bool client) => Assets.CanPrepare(BuildIndex, Runtimes, r, client);
 
     internal async Task<string> ReleaseZip(BuildRevision revision, bool client, Work work, bool interop = false)
     {
@@ -97,12 +102,12 @@ public sealed partial class Vault
         var file=interop ? release.Interop : client ? release.Client : release.Server ?? release.Overlay;
         Require(file != null, interop ? "此预览版没有匹配的 interop 组件。" : "找不到发布组件。");
         var name=interop ? OfcmRelease.InteropName : client ? OfcmRelease.Player : release.Server != null ? OfcmRelease.ServerBinary : OfcmRelease.Patch;
-        var path=ReleasePath(file);
+        var path = Assets.ReleasePath(file);
         var part=ChangeExtension(path,"part");
         Disk.NoLinks(part);
-        if (LocalAsset(file, work) is {} verified) return verified;
+        if (Assets.LocalAsset(file, work) is {} verified) return verified;
         work.RequireInternet();
-        Require(Listed(revision),
+        Require(BuildIndex.Listed(revision),
             "此预览版已下架，请选择可用版本。");
         Disk.Space(Root,file.Bytes);
         var meta=new ServerRelease(release.Tag,revision.Game,name,file.Bytes,file.Sha256,file.Id);

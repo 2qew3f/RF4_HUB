@@ -371,6 +371,13 @@ func (g *Guard) RestoreExact(snap *Snapshot) error {
 	if _, err := os.Stat(snap.Dir); err != nil {
 		return fmt.Errorf("快照不可用: %w", err)
 	}
+	if err := g.clearCurrentData("清理当前 data 文件"); err != nil {
+		return err
+	}
+	return g.Restore(snap)
+}
+
+func (g *Guard) clearCurrentData(removeContext string) error {
 	entries, err := os.ReadDir(g.DataDir)
 	if err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("读取当前 data 目录: %w", err)
@@ -381,10 +388,10 @@ func (g *Guard) RestoreExact(snap *Snapshot) error {
 			continue
 		}
 		if err := os.RemoveAll(path); err != nil {
-			return fmt.Errorf("清理当前 data 文件 %s: %w", entry.Name(), err)
+			return fmt.Errorf("%s %s: %w", removeContext, entry.Name(), err)
 		}
 	}
-	return g.Restore(snap)
+	return nil
 }
 
 // ImportFrom 用另一份发布目录的 data 内容替换当前 data。
@@ -404,18 +411,8 @@ func (g *Guard) ImportFrom(source string) error {
 	if st, err := os.Stat(filepath.Join(source, g.DBName)); err != nil || st.IsDir() {
 		return fmt.Errorf("旧版本目录没有 %s", filepath.Join("data", g.DBName))
 	}
-	entries, err := os.ReadDir(g.DataDir)
-	if err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("读取当前 data 目录: %w", err)
-	}
-	for _, entry := range entries {
-		path := filepath.Join(g.DataDir, entry.Name())
-		if filepath.Clean(path) == filepath.Clean(g.BackupRoot) {
-			continue
-		}
-		if err := os.RemoveAll(path); err != nil {
-			return fmt.Errorf("清理当前存档 %s: %w", entry.Name(), err)
-		}
+	if err := g.clearCurrentData("清理当前存档"); err != nil {
+		return err
 	}
 	if err := os.MkdirAll(g.DataDir, 0o755); err != nil {
 		return fmt.Errorf("创建当前 data 目录: %w", err)

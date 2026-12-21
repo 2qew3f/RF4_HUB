@@ -1,16 +1,16 @@
 namespace Rf4Hub;
 
-public sealed partial class Vault
+internal static class ItemBindings
 {
     // OFCM allocates numeric IDs against the live catalog. Inactive reservations belong
     // to the save, not the mod package, and must survive even a full loader removal.
-    private const string BindingFile = "item-bindings.json";
-    private const string ReservedBindings = "hub-ofcm-bindings.json";
-    private static string BindingPath(Setup setup) => setup.HasClient
+    internal const string BindingFile = "item-bindings.json";
+    internal const string ReservedBindings = "hub-ofcm-bindings.json";
+    internal static string BindingPath(Setup setup) => setup.HasClient
         ? "client/Mods/OFCM/.ofcm/content/" + BindingFile
         : "hub-state/" + BindingFile;
 
-    private sealed record Binding(string ContentId, string SystemId, int NumericId);
+    internal sealed record Binding(string ContentId, string SystemId, int NumericId);
     private sealed record Allocation(int Schema, int NextCandidate, Binding[] Items);
     private static readonly JsonSerializerOptions BindingJson = new(Disk.Json)
     {
@@ -18,7 +18,7 @@ public sealed partial class Vault
         NumberHandling = JsonNumberHandling.Strict
     };
 
-    private static Binding[] ReadBindings(string path)
+    internal static Binding[] ReadBindings(string path)
     {
         Disk.NoLinks(path);
         const string message = "物品编号记录损坏或重复，请从匹配的备份恢复。";
@@ -38,7 +38,7 @@ public sealed partial class Vault
         catch (JsonException) { throw new HubError(message); }
     }
 
-    private static void CheckBindingFolder(string root)
+    internal static void CheckBindingFolder(string root)
     {
         const string error = "物品编号目录含未登记的文件，请检查 .ofcm/content。";
         Disk.NoLinks(root);
@@ -58,7 +58,7 @@ public sealed partial class Vault
         }
     }
 
-    private static string WorldBindings(string root, Setup setup)
+    internal static string WorldBindings(string root, Setup setup)
     {
         var file = Disk.Child(root, BindingPath(setup));
         Disk.NoLinks(file);
@@ -75,7 +75,7 @@ public sealed partial class Vault
         return file;
     }
 
-    private static void StageBindings(string root, Setup before, string next, Setup after, Work work)
+    internal static void StageBindings(string root, Setup before, string next, Setup after, Work work)
     {
         var source = WorldBindings(root, before);
         if (File.Exists(source))
@@ -84,11 +84,13 @@ public sealed partial class Vault
 
     // In a staged backup the mapping participates in the same file digest as the DB.
     // Unpack only into the location chosen by the host, never a path from a manifest.
-    private static void UnpackBindings(string data, string next, Setup setup)
+    internal static void UnpackBindings(string data, string next, Setup setup)
     {
         var file = Combine(data, ReservedBindings);
         if (!File.Exists(file)) return;
         ReadBindings(file);
-        MoveItem(file, Disk.Child(next, BindingPath(setup)));
+        var target = Disk.Child(next, BindingPath(setup));
+        Directory.CreateDirectory(GetDirectoryName(target)!);
+        File.Move(file, target);
     }
 }

@@ -38,28 +38,4 @@ public sealed partial class Vault
         }
         return result;
     }
-
-    private void ReviewWaterFeatures(IEnumerable<ModInfo> mods, Package framework, Package server, List<string> notes)
-    {
-        HashSet<string>? available = null;
-        foreach (var mod in mods)
-        {
-            if (mod.Contract?.Bindings?.WaterFeatures is not { Count: > 0 } wanted) continue;
-            available ??= framework.Id.StartsWith('@') ? [] :
-                WaterFeatures(Disk.Child(PackagePath(framework.Id), "BepInEx/plugins/OFCM/Rf4.Ofcm.BepInEx.dll"));
-            var missing = wanted.Except(available).Order(StringComparer.Ordinal).Select(key => key switch
-            {
-                "nativeShelf" => "原版货架",
-                "boatstation" => "码头售票",
-                _ => "站点传送"
-            }).ToArray();
-            if (missing.Length != 0)
-                notes.Add($"{mod.Name} 使用{string.Join("、", missing)}，当前客户端未确认支持。请核对地图作者指定的 OFCM 版本。");
-            if (!wanted.Contains("boatstation") && !wanted.Contains("nativeShelf")) continue;
-            static string Revision(Package p) => p.Source.StartsWith("local+", StringComparison.Ordinal) ? p.Source[6..] : p.Source;
-            var clientRevision = Revision(framework);
-            if (!HashId(clientRevision) || clientRevision != Revision(server))
-                notes.Add($"{mod.Name} 的商店需要配套服务端，无法确认双端来自同一 OFCM 版本。请核对两端的构建记录。");
-        }
-    }
 }

@@ -8,7 +8,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"unsafe"
 
@@ -171,17 +170,6 @@ func snapshotRunningProcesses() map[uint32]string {
 	return out
 }
 
-func findPIDsByExeName(snap map[uint32]string, exeName string) []uint32 {
-	var pids []uint32
-	for pid, name := range snap {
-		if strings.EqualFold(strings.TrimSpace(name), strings.TrimSpace(exeName)) {
-			pids = append(pids, pid)
-		}
-	}
-	sort.Slice(pids, func(i, j int) bool { return pids[i] < pids[j] })
-	return pids
-}
-
 func processInfoByPID(pid uint32, snap map[uint32]string) (name, exePath string) {
 	switch pid {
 	case 0:
@@ -273,9 +261,9 @@ func formatPort443ConflictDetail(owner port443Owner, forProxy bool) string {
 	}
 	if owner.PID == 4 {
 		if forProxy {
-			return "本机 443 被系统进程 System (PID 4，常见为 IIS/HTTP.sys) 占用，无法启动代理；请先停止相关系统服务后重试"
+			return joinText("本机 443 被系统进程 System (PID 4，常见为 IIS/HTTP.sys) 占用，无法启动代理；请先停止相关系统服务后重试")
 		}
-		return "本机 443 不是服务端占用，正被系统进程 System (PID 4，常见为 IIS/HTTP.sys) 占用；请先停止占用 443 的系统服务或关闭对应程序后重试"
+		return joinText("本机 443 不是服务端占用，正被系统进程 System (PID 4，常见为 IIS/HTTP.sys) 占用；请先停止占用 443 的系统服务或关闭对应程序后重试")
 	}
 	if forProxy && owner.IsServer {
 		return fmt.Sprintf("本机 443 被本地服务端 %s (PID %d) 占用，无法启动 443 代理；请先停止本地服务端或执行 taskkill /F /PID %d 后重试", procName, owner.PID, owner.PID)
@@ -299,20 +287,4 @@ func formatPort443ConflictReport(owner port443Owner, forProxy bool) string {
 		return base
 	}
 	return base + "（" + strings.Join(extra, "，") + "）"
-}
-
-func killProcessByPID(pid uint32) error {
-	if pid == 0 || pid == 4 {
-		return fmt.Errorf("拒绝结束系统进程 PID %d", pid)
-	}
-	h, err := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, pid)
-	if err != nil {
-		return fmt.Errorf("打开进程 PID %d 失败: %w", pid, err)
-	}
-	defer windows.CloseHandle(h)
-	if err := windows.TerminateProcess(h, 1); err != nil {
-		return fmt.Errorf("结束进程 PID %d 失败: %w", pid, err)
-	}
-	_, _ = windows.WaitForSingleObject(h, 5000)
-	return nil
 }

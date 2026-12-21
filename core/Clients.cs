@@ -271,7 +271,7 @@ public sealed partial class Vault
         bool standard = false;
         try
         {
-            CheckDataRoot(server);
+            Configuration.CheckDataRoot(server);
             standard = true;
         }
         catch (Exception ex) when (ex is HubError or IOException or YamlDotNet.Core.YamlException) { }
@@ -385,23 +385,7 @@ public sealed partial class Vault
         Require(item.Proof is "depot" or "package" && item.Healthy, "此基底需要完整构建核验后才能优化。");
         ReturnAssets();
         var files = Index("bases", id);
-        long size = files.Where(f => !f.Shared && SharedAssets.Eligible(f.Path, f.Bytes)).Sum(f => f.Bytes);
-        long n = 0;
-        for (int i = 0; i < files.Count; i++)
-        {
-            var f = files[i];
-            if (f.Shared || !SharedAssets.Eligible(f.Path, f.Bytes))
-                continue;
-            var path = Disk.Child(BasePath(id), f.Path);
-            Require(f.Sha256 == Disk.Transfer(path, null, f.Path, work, "检查可共享资源", n, size).Sha256, "基底文件变化，请完整检查。");
-            if (SharedAssets.Protect(path))
-                files[i] = f with
-                {
-                    Shared = true,
-                    VerifiedWrite = File.GetLastWriteTimeUtc(path).Ticks
-                };
-            n += f.Bytes;
-        }
+        AssetReuse.Optimize(assetFiles, id, files, work);
         Disk.Write(Combine(Location("bases", id), "index.json"), files);
         PoolImport(BasePath(id), files);
         var updated = item with

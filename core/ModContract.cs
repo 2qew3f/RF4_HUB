@@ -173,50 +173,15 @@ public sealed partial class Vault
     // Planning never executes a selected CLI, plug-in, or sidecar.
     internal static readonly string[] Client09 = ["content.provider@1", "content.registry@1", "map.primary@1",
         "placement.fish@1", "placement.item@1", "vehicle.seat@1", "water.services@1"];
-    private static readonly string[] Server09 = ["map.primary@1", "placement.fish@1", "placement.item@1",
-        "vehicle.seat@1", "water.habitat@1", "water.services@1"];
 
     private ModInfo ReadContract(Package package)
     {
         var mod = package.Mod!;
-        if (mod.Contract?.Bindings != null || package.Id.StartsWith('@')) return mod;
         var path = PackagePath(package.Id);
-        if (mod.ClientBundle) path = Disk.Child(path, BundleRoot(mod));
+        if (mod.ClientBundle) path = Disk.Child(path, ModBundle.Root(mod));
         var file = Disk.Child(path, "mod.json");
         Disk.NoLinks(file);
         var manifest = Disk.Read<JsonElement>(file, 1 << 20);
         return mod with { Contract = ModBindings.Inspect(path, manifest, mod) };
-    }
-
-    private static void CheckContracts(Dictionary<string, ModInfo> selected, Package? framework, Package srv,
-        List<string> blocks)
-    {
-        var owners = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var mod in selected.Values)
-        {
-            if (mod.ApiVersion == WaterApi)
-            {
-                if (mod.Client && framework?.Version != WaterApi)
-                    blocks.Add($"需要 OFCM 0.9.0 客户端：{mod.Id}");
-                if (mod.Server && srv.ServerApi != WaterApi)
-                    blocks.Add($"需要 OFCM 0.9.0 服务端：{mod.Id}");
-            }
-            if (mod.Contract is not { } contract) continue;
-            foreach (var feature in contract.Client)
-                if (framework?.Version != WaterApi || !Client09.Contains(feature) ||
-                    framework.ClientFeatures?.Contains(feature) != true)
-                    blocks.Add($"客户端缺少运行能力：{mod.Id} / {feature}");
-            foreach (var feature in contract.Server)
-                if (srv.ServerApi != WaterApi || !Server09.Contains(feature))
-                    blocks.Add($"服务端缺少运行能力：{mod.Id} / {feature}");
-            if (contract.Bindings is not { } index) continue;
-            foreach (var key in index.Claims.Keys)
-                if (!owners.TryAdd(key, mod.Id))
-                    blocks.Add($"内容标识冲突：{mod.Id} / {owners[key]} / {key}");
-            foreach (var (provider, key) in index.Imports.Distinct())
-                if (mod.Id == provider || !mod.Dependencies.Contains(provider) ||
-                    !selected.TryGetValue(provider, out var source) || source.Contract?.Bindings?.Exports.Contains(key) != true)
-                    blocks.Add($"缺少直接依赖或鱼种导出：{mod.Id} / {provider} / {key}");
-        }
     }
 }

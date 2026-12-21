@@ -53,15 +53,27 @@ func TestDiagnosePort443OccupierDetection(t *testing.T) {
 		probePort443TLS = origTLS
 	})
 
-	findCheck := func(s diagnoseSummary, key string) (diagCheck, bool) {
-		for _, c := range s.Checks {
-			if c.Key == key {
-				return c, true
+	clearRuntimeEnv(t)
+	t.Setenv("RF4_HUB_LOCAL_ONLY", "1")
+	check := func(s diagnoseSummary, level string, parts ...string) {
+		t.Helper()
+		for _, item := range s.Items {
+			if item.level != level {
+				continue
+			}
+			match := true
+			for _, part := range parts {
+				if !strings.Contains(item.text, part) {
+					match = false
+					break
+				}
+			}
+			if match {
+				return
 			}
 		}
-		return diagCheck{}, false
+		t.Fatalf("missing %s %v in report:\n%s", level, parts, s.Report)
 	}
-
 	// 1) Local 443 owned by gateway.exe -> ok and names gateway.exe + PID
 	probePort443Owner = func(string) port443Owner {
 		return port443Owner{
@@ -74,11 +86,8 @@ func TestDiagnosePort443OccupierDetection(t *testing.T) {
 		}
 	}
 	probePort443TLS = func(string) string { return "ours" }
-	s1 := collectDiagnose(diagOptions{Mode: connModeLocal, ModeExplicit: true, ServerOverride: "127.0.0.1:443"})
-	chk443, ok := findCheck(s1, "port443")
-	if !ok || chk443.Level != "ok" || !strings.Contains(chk443.Detail, "gateway.exe") || !strings.Contains(chk443.Detail, "11300") {
-		t.Fatalf("gateway.exe listening on 443 should pass and show PID: ok=%v chk=%+v", ok, chk443)
-	}
+	s1 := collectDiagnose(diagOptions{Args: []string{"--server", "127.0.0.1:443"}})
+	check(s1, "ok", "gateway.exe", "11300")
 
 	// 2) Local 443 occupied by non-server program -> both server & port443 fail, name process + PID + kill hint
 	probePort443Owner = func(string) port443Owner {
@@ -92,15 +101,10 @@ func TestDiagnosePort443OccupierDetection(t *testing.T) {
 		}
 	}
 	probePort443TLS = func(string) string { return "other" }
-	s2 := collectDiagnose(diagOptions{Mode: connModeLocal, ModeExplicit: true, ServerOverride: "127.0.0.1:443"})
-	chkSrv, okSrv := findCheck(s2, "server")
-	chk443, ok443 := findCheck(s2, "port443")
-	if !okSrv || chkSrv.Level != "fail" || !strings.Contains(chkSrv.Detail, "vmware-hostd.exe") || !strings.Contains(chkSrv.Detail, "4567") {
-		t.Fatalf("server check should fail when 443 is occupied by non-server: ok=%v chk=%+v", okSrv, chkSrv)
-	}
-	if !ok443 || chk443.Level != "fail" || !strings.Contains(chk443.Detail, "vmware-hostd.exe") || !strings.Contains(chk443.Detail, "taskkill /F /PID 4567") || !strings.Contains(chk443.Detail, "不是服务端占用") {
-		t.Fatalf("port443 check should fail with occupier name, PID, and kill instruction: ok=%v chk=%+v", ok443, chk443)
-	}
+	s2 := collectDiagnose(diagOptions{Args: []string{"--server", "127.0.0.1:443"}})
+	check(s2, "fail", "vmware-hostd.exe", "4567", "并非服务端")
+	check(s2, "fail", "vmware-hostd.exe", "taskkill /F /PID 4567", "不是服务端占用")
+
 	if !strings.Contains(s2.Report, "vmware-hostd.exe") || !strings.Contains(s2.Report, "4567") {
 		t.Fatalf("diagnose report missing occupier details:\n%s", s2.Report)
 	}
@@ -115,11 +119,8 @@ func TestDiagnosePort443OccupierDetection(t *testing.T) {
 			IsServer:  false,
 		}
 	}
-	s3 := collectDiagnose(diagOptions{Mode: connModeLocal, ModeExplicit: true, ServerOverride: "127.0.0.1:443"})
-	chk443, ok = findCheck(s3, "port443")
-	if !ok || chk443.Level != "fail" || !strings.Contains(chk443.Detail, "System") || !strings.Contains(chk443.Detail, "PID 4") {
-		t.Fatalf("System PID 4 conflict not reported properly: ok=%v chk=%+v", ok, chk443)
-	}
+	s3 := collectDiagnose(diagOptions{Args: []string{"--server", "127.0.0.1:443"}})
+	check(s3, "fail", "System", "PID 4")
 
 	// 4) Proxy mode (127.0.0.1:8443) when 443 is occupied by nginx.exe
 	probePort443Owner = func(string) port443Owner {
@@ -131,18 +132,12 @@ func TestDiagnosePort443OccupierDetection(t *testing.T) {
 			IsServer:  false,
 		}
 	}
-	s4 := collectDiagnose(diagOptions{Mode: connModeLocal, ModeExplicit: true, ServerOverride: "127.0.0.1:8443"})
-	chk443, ok = findCheck(s4, "port443")
-	if !ok || chk443.Level != "fail" || !strings.Contains(chk443.Detail, "nginx.exe") || !strings.Contains(chk443.Detail, "taskkill /F /PID 8899") {
-		t.Fatalf("proxy mode 443 conflict not reported properly: ok=%v chk=%+v", ok, chk443)
-	}
+	s4 := collectDiagnose(diagOptions{Args: []string{"--server", "127.0.0.1:8443"}})
+	check(s4, "fail", "nginx.exe", "taskkill /F /PID 8899")
 
 	// 5) Local 443 not listening
 	probePort443Owner = func(string) port443Owner { return port443Owner{} }
 	probePort443TLS = func(string) string { return "none" }
-	s5 := collectDiagnose(diagOptions{Mode: connModeLocal, ModeExplicit: true, ServerOverride: "127.0.0.1:443"})
-	chk443, ok = findCheck(s5, "port443")
-	if !ok || chk443.Level != "fail" || !strings.Contains(chk443.Detail, "gateway.exe") {
-		t.Fatalf("local 443 idle should instruct starting gateway.exe: ok=%v chk=%+v", ok, chk443)
-	}
+	s5 := collectDiagnose(diagOptions{Args: []string{"--server", "127.0.0.1:443"}})
+	check(s5, "fail", "gateway.exe", "443 未监听")
 }

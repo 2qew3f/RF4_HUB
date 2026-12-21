@@ -89,7 +89,7 @@ public sealed partial class Vault
         Require(input.Length == size && Convert.ToHexStringLower(SHA256.HashData(input)) == sha, BrokenDistribution);
         input.Position = 0;
         using var zip = new ZipArchive(input, ZipArchiveMode.Read);
-        Require(zip.Entries.Count == CoreFiles.Length + 1, BrokenDistribution);
+        Require(zip.Entries.Count == ServerManifest.CoreFiles.Length + 1, BrokenDistribution);
         var build = zip.Entries.Single(e => e.FullName == "rf4ss-build.json");
         Require(build.Length is > 0 and <= 16384, BrokenDistribution);
         using var stream = build.Open();
@@ -119,7 +119,7 @@ public sealed partial class Vault
         using var doc = Contracts.Parse(bytes);
         var date = row.GetProperty("published_at").GetDateTimeOffset().ToString("O");
         var revision = PublishedRevision(commit, date, release.Tag, release, doc.RootElement);
-        Require(ResourcesMatch(revision, server.Tag, GameVersion, server.Host), BrokenDistribution);
+        Require(BuildCatalog.ResourcesMatch(revision, server.Tag, GameVersion, server.Host), BrokenDistribution);
         foreach (var (name, file) in BundleFiles(release))
         {
             var asset = Disk.Child(BundleFolder, "ofcm/" + name);
@@ -129,7 +129,7 @@ public sealed partial class Vault
         return revision;
     }
 
-    private static IEnumerable<(string Name, OfcmFile File)> BundleFiles(OfcmRelease release)
+    internal static IEnumerable<(string Name, OfcmFile File)> BundleFiles(OfcmRelease release)
     {
         yield return (OfcmRelease.Player, release.Client);
         yield return (OfcmRelease.ServerBinary, release.Server!);

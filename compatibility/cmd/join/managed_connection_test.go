@@ -3,6 +3,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/windows"
@@ -45,15 +46,21 @@ func TestManagedHostsPreserveOtherChanges(t *testing.T) {
 }
 
 func TestTicketRequiresLockedEndpointAndAccount(t *testing.T) {
-	d := &joinDialog{roomTicket: "temporary", roomAccount: "guest", roomTarget: "127.0.0.1:443", serverLocked: true}
-	d.fields[targetServer] = newInputField(d.roomTarget, 260)
-	d.fields[targetAccount] = newInputField("guest", 128)
-	d.fields[targetPassword] = newSecretInputField("", 256)
-	if !d.ticketReady() {
+	req := hubRequest{favoriteLogin: favoriteLogin{Server: "127.0.0.1:443", World: "world", Account: "guest"}, Ticket: strings.Repeat("a", 64)}
+	cli := runtimeOverrides{Server: req.Server}
+	if !req.valid("hub", "world", cli) {
 		t.Fatal("host cannot join")
 	}
-	d.roomTarget = "192.168.1.20:443"
-	if d.ticketReady() {
-		t.Fatal("redirected ticket")
+	for _, change := range []func(*hubRequest){
+		func(r *hubRequest) { r.Server = "192.168.1.20:443" },
+		func(r *hubRequest) { r.Account = "" },
+		func(r *hubRequest) { r.Password = "secret" },
+		func(r *hubRequest) { r.Ticket = "temporary" },
+	} {
+		bad := req
+		change(&bad)
+		if bad.valid("hub", "world", cli) {
+			t.Fatal("invalid ticket request accepted")
+		}
 	}
 }

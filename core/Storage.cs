@@ -109,6 +109,18 @@ public static class Disk
         var data = string.Join("\n", entries.OrderBy(f => f.Path, StringComparer.Ordinal).Select(f => f.Sha256 + "  " + f.Path));
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(data)));
     }
+    internal static void VerifyFiles(string root, IReadOnlyList<FileRecord> entries, Work work, string stage, Func<FileRecord, string>? resolve = null)
+    {
+        long total = entries.Sum(x => x.Bytes), n = 0;
+        foreach (var entry in entries)
+        {
+            var file = resolve?.Invoke(entry) ?? Child(root, entry.Path);
+            Require(File.Exists(file) && new FileInfo(file).Length == entry.Bytes &&
+                Transfer(file, null, entry.Path, work, stage, n, total).Sha256 == entry.Sha256,
+                "文件缺失或内容发生变化：" + entry.Path);
+            n += entry.Bytes;
+        }
+    }
     public static FileRecord Transfer(string source, string? target, string rel, Work work,
         string stage = "校验文件", long offset = 0, long total = 0, string? depotSha = null)
     {

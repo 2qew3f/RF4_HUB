@@ -80,33 +80,10 @@ func TestReconcileStartupLanguage(t *testing.T) {
 	}
 }
 
-func TestLanguageCycle(t *testing.T) {
-	want := []string{"en", "fr", "ru", "zh"}
-	got := "zh"
-	for _, wantCode := range want {
-		got = Next(got)
-		if got != wantCode {
-			t.Fatalf("Next cycle got %q, want %q", got, wantCode)
-		}
-	}
-}
-
 func TestCoreTranslationsHaveNoChineseForLatinAndCyrillicLanguages(t *testing.T) {
 	keys := []string{
 		"RF4 开源版启动器",
-		"服务器地址",
-		"账号",
-		"密码",
-		"游戏根目录",
-		"一键还原官方配置",
-		"连接诊断",
-		"登录",
-		"启动游戏加入服务器",
-		"连接状态",
-		"本地",
-		"局域网",
-		"全部检查通过，可以直接启动游戏",
-		"RF4 诊断报告",
+		"RF4 诊断报告", "RF4 诊断工具", "报告已保存", "日志文件：", "配置文件正常", "各项检查正常。",
 	}
 	for _, lang := range []string{"en", "fr", "ru"} {
 		for _, key := range keys {
@@ -147,42 +124,14 @@ func TestRuleTranslationsAreComplete(t *testing.T) {
 }
 
 func TestFormattedText(t *testing.T) {
-	if got := Sprintf("en", "一键修复（%d 项）", 3); got != "Repair all (3)" {
+	if got := Sprintf("en", "阻断性问题 %d 个，待修复项 %d 个", 2, 3); got != "2 blocking issues, 3 items to repair" {
 		t.Fatalf("formatted translation=%q", got)
 	}
-	if got := Text("en", "已登录 · angler"); got != "Signed in · angler" {
-		t.Fatalf("rule translation=%q", got)
-	}
-}
-
-func TestHubPackageErrorTranslations(t *testing.T) {
-	sources := []string{
-		"缺少 gameserver.exe：请从 RF4 Hub 检查本地服务包，加入朋友无需开服",
-		"找不到 config.yaml，请从 RF4 Hub 检查本地服务包",
-		"缺少静态配置库 server_data/static.sqlite3，请从 RF4 Hub 检查本地服务包",
-	}
 	for _, lang := range []string{"en", "fr", "ru"} {
-		for _, source := range sources {
-			got := Text(lang, source)
-			if got == source || hasHan(got) || strings.Contains(strings.ToLower(got), "join.exe") {
-				t.Errorf("lang=%s 未正确翻译服务包提示: %q", lang, got)
+		for _, src := range []string{"程序发生异常：test", "已识别虚拟局域网段: 虚拟局域网 (Radmin / 26段)（26.1.2.3）", "无法连接本地服务端 127.0.0.1:443（请确认本机服务端已启动）"} {
+			if got := Text(lang, src); got == src || hasHan(got) {
+				t.Errorf("%s: %q", lang, got)
 			}
-		}
-	}
-}
-
-func TestOpenSourceNoticeUsesDiscordForNonChinese(t *testing.T) {
-	const src = "本项目免费开源，作者未收取任何费用，谨防被骗，三个QQ交流群：1128152596、1134665746、1135201674"
-	const discordURL = "https://discord.com/invite/qaEQEG3TS"
-
-	zh := Text("zh", src)
-	if !strings.Contains(zh, "QQ") || !strings.Contains(zh, "1128152596") || strings.Contains(zh, "discord.com") {
-		t.Fatalf("zh notice unexpected: %q", zh)
-	}
-	for _, lang := range []string{"en", "fr", "ru"} {
-		got := Text(lang, src)
-		if !strings.Contains(got, discordURL) || strings.Contains(got, "QQ") || strings.Contains(got, "1128152596") {
-			t.Fatalf("lang=%s notice should show Discord without QQ groups: %q", lang, got)
 		}
 	}
 }

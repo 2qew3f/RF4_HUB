@@ -3,11 +3,14 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"crypto/ed25519"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -18,8 +21,19 @@ func TestFavoriteBoundLogin(t *testing.T) {
 	f := favoriteLogin{Server: "192.168.2.10:1443", Key: "test-key", Account: "river", Password: "secret"}
 	cli := runtimeOverrides{Server: f.Server, ConfigKey: f.Key}
 	load := func(surface, world string, cli runtimeOverrides) favoriteLogin {
-		data, _ := json.Marshal(f)
-		return readFavorite(strings.NewReader(string(data)), surface, world, cli)
+		request := hubRequest{favoriteLogin: f}
+		if surface == "lan" {
+			request.Game = "C:\\fixture\\rf4_x64.exe"
+		}
+		data, err := json.Marshal(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, ok := readHubRequest(bufio.NewReader(bytes.NewReader(append(data, '\n'))), surface, world, cli)
+		if !ok {
+			return favoriteLogin{}
+		}
+		return got.favoriteLogin
 	}
 	if load("lan", "", cli) != f || load("hub", "abc", cli).Password != "" {
 		t.Fatal("surface")
@@ -29,22 +43,6 @@ func TestFavoriteBoundLogin(t *testing.T) {
 	}
 	if load("lan", "", runtimeOverrides{Server: "192.168.2.11:1443", ConfigKey: f.Key}).Password != "" {
 		t.Fatal("server")
-	}
-	d := joinDialog{favorite: f, serverLocked: true}
-	d.fields[targetAccount] = newInputField(f.Account, 128)
-	d.fields[targetServer] = newInputField(f.Server, 260)
-	d.fields[targetPassword] = newSecretInputField("", 256)
-	if !d.favoriteReady() || !d.canLogin() {
-		t.Fatal("saved login missing")
-	}
-	d.identityEdited = true
-	if d.favoriteReady() {
-		t.Fatal("edited identity")
-	}
-	d.identityEdited = false
-	d.roomTicket = "once"
-	if d.favoriteReady() {
-		t.Fatal("ticket takes precedence")
 	}
 	res := runtimeConfig{Config: config{Host: "192.168.2.10", Port: 1443, certPEM: []byte("fixture")}, Sources: configSources{Cert: sourceRemote, Key: sourceCLI}}
 	if !f.accepts(res) {
@@ -74,8 +72,23 @@ func TestFavoriteBoundLogin(t *testing.T) {
 			t.Fatal("unsigned or stale world identity", source)
 		}
 	}
-	if readFavorite(strings.NewReader(strings.Repeat("x", 8193)), "hub", "abc", cli).Password != "" {
-		t.Fatal("large input")
+}
+
+func TestHubSessionRejectsInvalidInput(t *testing.T) {
+	t.Setenv("RF4_HUB_MANAGED", "1")
+	t.Setenv("RF4_HUB_SURFACE", "lan")
+	t.Setenv("RF4_HUB_WORLD_ID", "")
+	r := hubRequest{favoriteLogin: favoriteLogin{Server: "192.168.1.8:443", Account: "angler", Password: "private", Key: "test"}, Game: "C:\\fixture\\rf4_x64.exe"}
+	data, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"--server", r.Server, "--config-key", r.Key}
+	for _, input := range []string{string(data), strings.Repeat(" ", 16384) + string(data) + "\n", strings.Replace(string(data), r.Server, "192.168.1.9:443", 1) + "\n"} {
+		var output strings.Builder
+		if code := serveHubSession(strings.NewReader(input), &output, args); code != 1 || output.String() != "RF4HUB/1 ready\nRF4HUB/1 invalid\n" {
+			t.Fatal("invalid request did not produce only fixed protocol statuses")
+		}
 	}
 }
 
@@ -121,8 +134,19 @@ func TestHubFavoritePipe(t *testing.T) {
 	if os.Getenv("RF4_HUB_TEST_PIPE") != "1" {
 		t.Skip("requires Hub test parent")
 	}
-	got := takeFavorite(runtimeOverrides{Server: "192.168.3.4:1443", ConfigKey: os.Getenv("RF4_HUB_TEST_KEY")})
-	if got.Account != "alice" || got.Password != "管道测试 & < >" || os.Getenv("RF4_HUB_LOGIN_PIPE") != "" {
-		t.Fatal("pipe mismatch")
+	if !managedJoin() || os.Getenv("RF4_HUB_LOGIN_PIPE") != "1" || os.Getenv("RF4_HUB_SURFACE") != "lan" {
+		t.Fatal("missing pipe environment")
+	}
+	cli := runtimeOverrides{Server: "192.168.3.4:1443", ConfigKey: os.Getenv("RF4_HUB_TEST_KEY")}
+	got, ok := readHubRequest(bufio.NewReader(os.Stdin), os.Getenv("RF4_HUB_SURFACE"), os.Getenv("RF4_HUB_WORLD_ID"), cli)
+	want := favoriteLogin{Server: "192.168.3.4:1443", Key: os.Getenv("RF4_HUB_TEST_KEY"), Account: "alice", Password: "管道测试 & < >"}
+	if !ok {
+		t.Fatal("production pipe parser rejected request")
+	}
+	if got.favoriteLogin != want {
+		t.Fatal("favorite mismatch")
+	}
+	if !filepath.IsAbs(got.Game) || !strings.EqualFold(filepath.Base(got.Game), "rf4_x64.exe") {
+		t.Fatalf("game path mismatch: %q", got.Game)
 	}
 }

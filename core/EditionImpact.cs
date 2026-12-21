@@ -1,7 +1,7 @@
 namespace Rf4Hub;
 
 // A draft can include unpublished package intents. This query never writes to
-// the library. Before applying any change PlanCore checks the installed manifests.
+// the library. Before applying any change SetupPlanner checks the installed manifests.
 public record ModNeeds(string Id, bool Client, bool Server, bool Required, string[] Dependencies);
 public record EditionImpact(bool Client, bool Server, ModNeeds[] Mods)
 {

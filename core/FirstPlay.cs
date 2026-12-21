@@ -81,7 +81,7 @@ public sealed partial class Vault
             long needed = 3 * supplied.Bytes;
             if (BundleRevision?.Release is {} release)
             {
-                Require(BundleFiles(release).All(item => VerifiedAsset(item.File, work)), BrokenDistribution);
+                Require(BundleFiles(release).All(item => Assets.Verified(item.File, work)), BrokenDistribution);
                 needed += (1280L << 20) + 3 * (release.Client.Bytes + release.Server!.Bytes + release.Interop!.Bytes);
             }
             var space = game != null ? game.Bytes - game.SharedBytes : scan!.Bytes - scan.LinkableBytes;

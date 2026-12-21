@@ -257,3 +257,16 @@ func joinText(source string) string {
 func joinTextf(format string, args ...any) string {
 	return joini18n.Sprintf(currentJoinLanguage(), format, args...)
 }
+
+func workflowText(zh, en, fr, ru string) string {
+	switch currentJoinLanguage() {
+	case "en":
+		return en
+	case "fr":
+		return fr
+	case "ru":
+		return ru
+	default:
+		return zh
+	}
+}

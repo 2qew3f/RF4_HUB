@@ -1,3 +1,4 @@
+using Microsoft.Win32.SafeHandles;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Security.AccessControl;
@@ -6,6 +7,24 @@ namespace Rf4Hub;
 
 internal static class SharedAssets
 {
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct FileIdentity
+    {
+        public uint Attributes;
+        public System.Runtime.InteropServices.ComTypes.FILETIME Created, Accessed, Modified;
+        public uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
+    }
+    [DllImport("kernel32.dll", SetLastError = true)]
+    internal static extern bool GetFileInformationByHandle(SafeFileHandle handle, out FileIdentity info);
+
+    internal static bool SameFile(string a, string b)
+    {
+        using var first = File.OpenHandle(a, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var second = File.OpenHandle(b, FileMode.Open, FileAccess.Read, FileShare.Read);
+        return GetFileInformationByHandle(first, out var left) && GetFileInformationByHandle(second, out var right)
+            && left.Links > 1 && (left.Volume, left.IndexHigh, left.IndexLow) == (right.Volume, right.IndexHigh, right.IndexLow);
+    }
+
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool CreateHardLink(string name, string existing, IntPtr security);
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
@@ -48,6 +67,16 @@ internal static class SharedAssets
         }
         return false;
     }
+    internal static void RequireProtected(string path, FileRecord f)
+    {
+        Disk.NoLinks(path);
+        var info = new FileInfo(path);
+        Require(info.Exists && info.Length == f.Bytes && Protected(path),
+            "共享资源缺失或写保护异常：" + f.Path);
+        if (info.LastWriteTimeUtc.Ticks != f.VerifiedWrite)
+            Require(Disk.Sha(path) == f.Sha256, "共享资源校验失败：" + f.Path);
+    }
+
     internal static int LinkExternal(string source, string target)
     {
         if (!OperatingSystem.IsWindows()) return 50; // ERROR_NOT_SUPPORTED

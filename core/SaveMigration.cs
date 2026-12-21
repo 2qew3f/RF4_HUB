@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using static Rf4Hub.ItemBindings;
 
 namespace Rf4Hub;
 
@@ -160,7 +161,7 @@ public sealed partial class Vault
             "目标环境已归档、异常或有待应用的修改，请先处理。");
         if (point == null || State.Worlds.Any(x => x.Id == request.Source)) EnsureOffline(request.Source);
         EnsureOffline(dst.Id);
-        CheckDataRoot(Combine(WorldPath(dst.Id), "server"));
+        Configuration.CheckDataRoot(Combine(WorldPath(dst.Id), "server"));
         var from = State.Package(src.ServerId);
         var to = State.Package(dst.Setup.ServerId);
         Require(State.Base(src.BaseId).Version == State.Base(dst.Setup.BaseId).Version,

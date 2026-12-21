@@ -138,12 +138,15 @@ public sealed partial class Vault
         }
         Require(game.Healthy && game.Channel == Standalone.Channel && game.Proof == Standalone.Proof &&
             game.Version == plan.Version, "请重新检查目录。");
+        var region = GameRegions.ForLanguage(string.IsNullOrWhiteSpace(State.Preferences.Language)
+            ? System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName
+            : State.Preferences.Language);
         if (plan.Enhanced != null)
         {
             Require(BundleRevision is {} && BundleRevision.Release?.Tag == plan.Enhanced &&
                 source.Tag == BundleServer?.Tag && source.Local, BrokenDistribution);
             var revision = BundleRevision.Commit;
-            var intent = new Setup(game.Id, ServerIntent, ClientIntent, "CN", "info", [],
+            var intent = new Setup(game.Id, ServerIntent, ClientIntent, region, "info", [],
                 ClientRevision:revision, ServerRevision:revision, StockTag:source.Tag);
             var local = work.LocalOnly();
             var review = await PreviewInstall(intent, null, null, local);
@@ -162,7 +165,7 @@ public sealed partial class Vault
         else service = await InstallServer(source, work);
         Require(service.Kind == "server" && service.GameVersion == game.Version && service.Version == source.Tag,
             "服务版本已变化，请重新检查。");
-        var setup = new Setup(game.Id, service.Id, "", "CN", "info", []);
+        var setup = new Setup(game.Id, service.Id, "", region, "info", []);
         work.Token.ThrowIfCancellationRequested();
         return CreateCore(name, 3, setup, work, firstPlayRequest:plan.Token);
     }

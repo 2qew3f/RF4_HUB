@@ -49,7 +49,7 @@ public sealed partial class Vault
         var start = new ProcessStartInfo(UnifiedEntry.LoginPath) { WorkingDirectory = bin, UseShellExecute = false };
         start.ArgumentList.Add("--server");
         start.ArgumentList.Add(JoinAddress);
-        ApplyJoinLocale(start);
+        ApplyJoinLocale(start, w);
         LocalEnvironment(start, w);
         UnifiedEntry.Apply(start, w, root);
         if (State.Preferences.LocalResourcesOnly) start.Environment["RF4_HUB_LOCAL_ONLY"] = "1";
@@ -71,12 +71,18 @@ public sealed partial class Vault
             : "";
     }
 
-    internal void ApplyJoinLocale(ProcessStartInfo start)
+    internal void ApplyJoinLocale(ProcessStartInfo start, World? world = null)
     {
         if (JoinRegionOverride() is { } region)
         {
             start.ArgumentList.Add("--region");
             start.ArgumentList.Add(region);
+            return;
+        }
+        if (world?.Setup.RegionExplicit == true)
+        {
+            start.ArgumentList.Add("--region");
+            start.ArgumentList.Add(world.Setup.Region);
             return;
         }
         if (JoinLanguage() is { Length: > 0 } language)
@@ -108,7 +114,7 @@ public sealed partial class Vault
         UnifiedEntry.CheckLogin();
         Require(ticket == "" || live.Lan, "房间已关闭，请重新开房。");
         if (w.Setup.HasClient && State.Package(w.Setup.ServerId).Kind=="enhanced")
-            Configuration.BindClientIdentity(WorldPath(id));
+            Configuration.BindClientIdentity(WorldPath(id), w.Setup.Region);
         var start = LoginCommand(w);
         if (password == "" && ticket == "" && !live.Lan)
         {

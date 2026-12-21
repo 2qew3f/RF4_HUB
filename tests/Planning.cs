@@ -65,6 +65,15 @@ internal sealed partial class Offline
         Expect(other.Missing.Count == 0 && other.Setup is
             { BaseId: "other-base", ServerId: "other-server", FrameworkId: "other-client", Mods: [{ PackageId: "other-mod" }] },
             "shared plans bind to destination ids without a vault");
+        var russian = before with { Region = "RU", RegionExplicit = true };
+        Expect(planner.CheckPlan(russian, null).Blocks.Count == 0, "planner accepts supported game regions");
+        var russianPlan = SharedPlans.Export(russian, false, _ => game, id => packages[id]);
+        var resolvedRussian = SharedPlans.Resolve(russianPlan, [game], [server, client, packages["core"]]);
+        Expect(russianPlan is { Region: "RU", RegionExplicit: true } &&
+            resolvedRussian.Setup is { Region: "RU", RegionExplicit: true },
+            "shared plans preserve explicit game region");
+        Fails(() => SharedPlans.Resolve(russianPlan with { Region = "XX" }, [game], [server, client, packages["core"]]),
+            "shared plans reject unsupported game regions");
     }
 
     private void CheckPlanningBoundary()

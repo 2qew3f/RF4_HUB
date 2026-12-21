@@ -12,6 +12,7 @@ internal sealed class WorldChange
     private readonly Setup proposed;
     private bool ClientChanged => before.FrameworkId != proposed.FrameworkId;
     private bool ServerChanged => before.ServerId != proposed.ServerId;
+    private bool RegionChanged => !CI.Equals(before.Region, proposed.Region);
     private bool ServerMods { get; }
     internal bool CheckGateway { get; }
     internal bool CheckBefore => ClientChanged || ServerChanged;
@@ -26,7 +27,7 @@ internal sealed class WorldChange
         proposed = plan.Proposed;
         ServerMods = packages.Get(before.ServerId).Kind == "enhanced" || packages.Get(proposed.ServerId).Kind == "enhanced";
         CheckGateway = ServerMods && !reconciling;
-        CheckAfter = CheckBefore || reconciling;
+        CheckAfter = CheckBefore || RegionChanged || reconciling;
         ProtectSave = plan.SaveRisk || reconciling;
     }
 

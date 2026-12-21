@@ -50,7 +50,8 @@ internal sealed class WorldDeployment(DeploymentPackages packages)
         if (setup.HasClient)
         {
             var overlay = setup.Mods.Any(slot => slot.Enabled && packages.Get(slot.PackageId).Mod!.Client);
-            Configuration.Client(Disk.Child(stage, Configuration.OfcmCfg), Combine(original, "server", "certs", "server.crt"), enhanced, overlay);
+            Configuration.Client(Disk.Child(stage, Configuration.OfcmCfg), Combine(original, "server", "certs", "server.crt"),
+                enhanced, overlay, setup.Region);
             Directory.CreateDirectory(clientMods);
         }
         foreach (var slot in setup.Mods.Where(x => x.Enabled))

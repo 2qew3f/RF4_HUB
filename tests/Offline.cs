@@ -593,6 +593,7 @@ internal sealed partial class Offline
             CheckServerSourceBuild();
             CheckPackageImports();
             CheckWorldDeployment();
+            CheckGameRegions();
             CheckDeploymentAssets();
             CheckStagedWorld();
             CheckDeploymentRecovery();
@@ -697,14 +698,25 @@ internal sealed partial class Offline
                 v.ApplyJoinLocale(start);
                 Expect(string.Join('|', start.ArgumentList) == "--lang|pt",
                     "explicit Hub language is passed to the login component");
+                var regionalWorld = new World("world", "World", 0,
+                    new Setup("", "", "", "RU", "info", [], RegionExplicit: true), Now());
+                var regional = new System.Diagnostics.ProcessStartInfo("join.exe");
+                v.ApplyJoinLocale(regional, regionalWorld);
+                Expect(string.Join('|', regional.ArgumentList) == "--region|RU",
+                    "explicit environment region wins over interface language");
+                var inherited = regionalWorld with { Setup = regionalWorld.Setup with { Region = "CN", RegionExplicit = false } };
+                var inheritedStart = new System.Diagnostics.ProcessStartInfo("join.exe");
+                v.ApplyJoinLocale(inheritedStart, inherited);
+                Expect(string.Join('|', inheritedStart.ArgumentList) == "--lang|pt",
+                    "unselected legacy region keeps Hub language behavior");
                 var previous = Environment.GetEnvironmentVariable("RF4_HUB_JOIN_REGION");
                 try
                 {
                     Environment.SetEnvironmentVariable("RF4_HUB_JOIN_REGION", "br");
                     var forced = new System.Diagnostics.ProcessStartInfo("join.exe");
-                    v.ApplyJoinLocale(forced);
+                    v.ApplyJoinLocale(forced, regionalWorld);
                     Expect(string.Join('|', forced.ArgumentList) == "--region|BR",
-                        "explicit Hub region override wins over interface language");
+                        "explicit Hub region override wins over environment region and interface language");
                 }
                 finally
                 {
@@ -908,6 +920,41 @@ internal sealed partial class Offline
         {
             Disk.Remove(GetTempPath(), temp);
         }
+    }
+    private void CheckGameRegions()
+    {
+        using var v = new Vault(Combine(temp, "game-regions"));
+        var work = new Work(internet: false);
+        var setup = Prepare(v) with { Region = "RU", RegionExplicit = true };
+        var plan = v.CheckPlan(setup);
+        Expect(plan.Blocks.Count == 0, "supported game region passes planning");
+        var world = v.Create("Русский", 0, setup, work);
+        var root = v.WorldPath(world.Id);
+        var yaml = Combine(root, "server", "config.yaml");
+        var loader = Combine(root, Configuration.OfcmCfg);
+        var config = Configuration.Load(yaml);
+        Expect(Configuration.Get(config, "launcher", "game_region") == "RU" &&
+            Configuration.Get(config, "gateway", "region") == "RU" &&
+            File.ReadAllText(loader).Contains("StartupRegion = RU", StringComparison.Ordinal),
+            "game region writes launcher, gateway and client startup configuration");
+        v.CheckWorld(world.Id, work, false);
+
+        Configuration.Server(yaml, yaml, Configuration.GameExe(root), setup with { Region = "CN" }, false);
+        Fails(() => v.CheckWorld(world.Id, work, false), "manual gateway region drift blocks integrity check");
+        v.Change(world.Id, setup with { Region = "EN" }, work);
+        config = Configuration.Load(yaml);
+        Expect(Configuration.Get(config, "launcher", "game_region") == "EN" &&
+            Configuration.Get(config, "gateway", "region") == "EN" &&
+            File.ReadAllText(loader).Contains("StartupRegion = EN", StringComparison.Ordinal),
+            "region change repairs launcher, gateway and client startup configuration");
+        v.CheckWorld(world.Id, work, false);
+
+        var exported = v.ExportPlan(setup);
+        var imported = SharedPlans.Resolve(exported, v.State.Bases, v.State.Packages);
+        Expect(exported is { Region: "RU", RegionExplicit: true } &&
+            imported.Setup is { Region: "RU", RegionExplicit: true },
+            "exported plan preserves explicit region");
+        Fails(() => v.CheckPlan(setup with { Region = "XX" }), "unsupported game region is rejected");
     }
     private string MakeExternal()
     {

@@ -308,6 +308,17 @@
     db.packages = []
     db.releases = [{ gameVersion: version, tag: model.ofcm.stock, bytes: 100 }]
     actions.new()
+    expect(gameRegionForLanguage('ru') === 'RU' && gameRegionForLanguage('pt') === 'EN' &&
+      draft.setup.region === gameRegionForLanguage(language()) && draft.setup.regionExplicit,
+      'New environments suggest a game region from the interface language')
+    const previousRegion = draft.setup.region
+    const selectedRegion = previousRegion === 'RU' ? 'EN' : 'RU'
+    $('gameRegion').value = selectedRegion
+    readDraft(false)
+    expect(draft.setup.region === selectedRegion && draft.setup.regionExplicit,
+      'Game region selector updates the draft')
+    $('gameRegion').value = previousRegion
+    readDraft(false)
     $('envName').value = 'Deferred'
     await actions.switchEdition('client')
     await actions.switchEdition('server')

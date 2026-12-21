@@ -8,7 +8,12 @@ function post(action, args = {}) {
       return
     }
     pending.set(id, { resolve, reject })
-    window.chrome.webview.postMessage({ id, action, args })
+    try {
+      window.chrome.webview.postMessage({ id, action, args })
+    } catch (error) {
+      pending.delete(id)
+      reject(error)
+    }
   })
 }
 function receive({ data }) {

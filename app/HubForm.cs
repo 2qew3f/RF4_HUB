@@ -86,7 +86,11 @@ internal sealed partial class HubForm : Form
                 }
                 if (vault.HoldingLinks && e.CloseReason == CloseReason.UserClosing)
                 {
-                    try { vault.ReturnAssets(); }
+                    try
+                    {
+                        EnsureRecovered();
+                        vault.ReturnAssets();
+                    }
                     catch (Exception ex) when (ex is HubError or IOException or UnauthorizedAccessException)
                     {
                         e.Cancel = true;
@@ -186,23 +190,34 @@ internal sealed partial class HubForm : Form
             Close();
         }
     }
-    private void Send(object message)
+    private bool WindowClosed => terminating || Disposing || IsDisposed;
+    private bool BridgeClosed => WindowClosed || view.Disposing || view.IsDisposed;
+    private void Send(object message) => PostJson(JsonSerializer.Serialize(message, Disk.Json));
+    private void PostJson(string json)
     {
-        if (!terminating && !view.IsDisposed)
-            view.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(message, Disk.Json));
+        if (BridgeClosed) return;
+        try
+        {
+            view.CoreWebView2?.PostWebMessageAsJson(json);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            // WebView2 may shut down between the check and the post. Never retry a possibly delivered message.
+            System.Diagnostics.Trace.TraceWarning("WebView2 post failed: {0}", ex.GetType().Name);
+        }
     }
     private async Task Pulse()
     {
-        if (operation != null || checking || terminating)
+        if (operation != null || checking || terminating || reloadRequired)
             return;
         checking = true;
         try
         {
             var store = vault;
             var current = await Task.Run(store.Runtime);
-            if (operation != null || terminating || store != vault) return;
+            if (operation != null || terminating || reloadRequired || store != vault) return;
             var update = await Task.Run(() => store.CaptureDiagnostics(current));
-            if (operation != null || terminating || store != vault)
+            if (operation != null || terminating || reloadRequired || store != vault)
                 return;
             if (store.TakeRestoreWarning()) Send(new { type = "restoreWarning" });
             if (update != null) Send(new { type = "diagnostic", update });

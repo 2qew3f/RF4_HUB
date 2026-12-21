@@ -13,6 +13,133 @@ internal sealed partial class HubForm
         File.WriteAllText(Path.Combine(CaptureFolder, "failed.txt"), e.ToString());
         Environment.ExitCode = 10;
     }
+    private async Task CheckBridge(Func<string, Task<string>> js, Func<string, Task> until)
+    {
+        using var isolated = new Vault(Path.Combine(CaptureFolder, "bridge-" + Guid.NewGuid().ToString("N")));
+        var state = Path.Combine(isolated.Root, "library.json");
+        var log = Path.Combine(isolated.Root, "reports", "last-error.log");
+        var previous = (vault, session);
+        pulse.Stop();
+        try
+        {
+            vault = isolated;
+            session = NewSession();
+            // Observe the real bridge.js promises AND raw messages. A duplicate
+            // terminal message would otherwise be ignored after pending.delete().
+            await js("""
+                window.bridgeTest = {
+                  calls: new Map(),
+                  onMessage({data}) {
+                    const call = bridgeTest.calls.get(data.id)
+                    if (call && data.type !== 'progress') call.replies.push(data.type)
+                  },
+                  send(action, args, expected) {
+                    const promise = post(action, args)
+                    const id = String(seq)
+                    const call = { replies: [], expected }
+                    bridgeTest.calls.set(id, call)
+                    promise.then(value => call.result = value, e => call.error = e.message)
+                      .finally(() => call.done = !pending.has(id))
+                  },
+                  done() { return [...this.calls.values()].every(c => c.done) },
+                  valid() {
+                    return [...this.calls.values()].every(c => c.replies.length === 1 &&
+                      (c.expected ? c.replies[0] === 'error' && c.error === c.expected :
+                        c.replies[0] === 'result' && c.result === true))
+                  }
+                }
+                chrome.webview.addEventListener('message', bridgeTest.onMessage)
+                """);
+            async Task Check(string calls)
+            {
+                if (await js(calls + ";true") != "true") throw new Exception("Bridge test script failed");
+                await until("bridgeTest.done()");
+                if (operation != null || await js("bridgeTest.valid()") != "true")
+                    throw new Exception("Incorrect bridge response or busy slot for " + calls);
+            }
+
+            await js("""
+                post('base', {toJSON() { throw Error('sync') }}).catch(() => bridgeTest.rejected = true)
+                bridgeTest.syncId = String(seq)
+                """);
+            await until("bridgeTest.rejected && !pending.has(bridgeTest.syncId)");
+            await Check("bridgeTest.send('base',{x:'x'.repeat(6<<20)},'请求过大。')");
+            await Check("bridgeTest.send('base',{x:Array.from({length:70}).reduce(x=>[x],0)},'资料格式不符合要求，检查版本和输入后重试。')");
+            if (vault.State.Events.Count != 0) throw new Exception("Rejected request executed");
+
+            const string fail = "bridgeTest.send('base',{password:'private-probe'},'请先检查目录。')";
+            await Check(fail);
+            if (Disk.Read<Library>(state).Events[0] is not { Task: "base", State: "error", Detail: "请先检查目录。" } ||
+                File.ReadAllText(log).Contains("private-probe") || File.ReadAllText(state).Contains("private-probe"))
+                throw new Exception("Incorrect failure event or leaked request");
+
+            foreach (var invalid in new[] { "{", "null", """{"preferences":null}""" })
+            {
+                var saved = File.ReadAllBytes(state);
+                File.Delete(log);
+                File.WriteAllText(state, invalid);
+                await Check(fail);
+                if (!reloadRequired || !File.ReadAllText(log).Contains("base HubError"))
+                    throw new Exception("Missing recovery guard or independent diagnostics");
+                await Check("bridgeTest.send('clear',{},'资料库重载失败，已暂停写入。请修复 library.json 或恢复访问权限后重试。')");
+                if (File.ReadAllText(state) != invalid) throw new Exception("Overwrote damaged state");
+                vault.State.SelectedWorldId = "uncommitted";
+                File.WriteAllBytes(state, saved);
+                await Check("bridgeTest.send('clear',{})");
+                if (reloadRequired || Disk.Read<Library>(state).SelectedWorldId != null)
+                    throw new Exception("Library did not recover");
+            }
+
+            var events = vault.State.Events.Count;
+            await Check("bridgeTest.send('plan',{},'资料格式不符合要求，检查版本和输入后重试。')");
+            await Check("bridgeTest.send('installHub',{},'请从完整解压的便携版更新。')");
+            if (Disk.Read<Library>(state).Events.Count != events || installingHub || restartForUpdate)
+                throw new Exception("Preview or rejected update changed the library or scheduled a restart");
+
+            // Readers may reload, but atomic replacement must fail.
+            var before = File.ReadAllBytes(state);
+            File.Delete(log);
+            using (File.Open(state, FileMode.Open, FileAccess.Read, FileShare.Read))
+                await Check(fail);
+            if (!before.SequenceEqual(File.ReadAllBytes(state)) ||
+                !vault.State.Events.SequenceEqual(Disk.Read<Library>(state).Events) ||
+                !File.ReadAllText(log).Contains("base HubError"))
+                throw new Exception("Failed event leaked into memory or suppressed diagnostics");
+
+            // Block the scan at the path callback until a real cancel message arrives.
+            CancellationTokenSource? source = null;
+            session = new HubSession(vault, path =>
+            {
+                source = operation!;
+                var token = source.Token;
+                if (!token.WaitHandle.WaitOne(5000)) throw new TimeoutException();
+                token.ThrowIfCancellationRequested();
+                return path;
+            }, null, false, "");
+            await Check("""
+                bridgeTest.send('scan',{path:'probe'},'任务已停止，已完成的备份与下载进度将保留。')
+                bridgeTest.send('base',{},'请先等待当前任务完成。')
+                bridgeTest.send('cancel',{})
+                """);
+            if (source == null || Disk.Read<Library>(state).Events[0] is not { Task: "scan", State: "cancelled" })
+                throw new Exception("Cancellation not recorded");
+            try { _ = source.Token; throw new Exception("Cancellation source not disposed"); }
+            catch (ObjectDisposedException) { }
+
+            File.Delete(log);
+            Directory.CreateDirectory(log);
+            await Check(fail);
+            if (Disk.Read<Library>(state).Events[0].Task != "base") throw new Exception("Log denial lost the event");
+            await Check("bridgeTest.send('clear',{})");
+        }
+        finally
+        {
+            (vault, session) = previous;
+            reloadRequired = false;
+            pulse.Start();
+            await js("chrome.webview.removeEventListener('message',bridgeTest.onMessage);delete window.bridgeTest");
+        }
+    }
     private async Task Smoke()
     {
         Directory.CreateDirectory(CaptureFolder);
@@ -75,6 +202,8 @@ internal sealed partial class HubForm
                 if (vault.State.Preferences.Language != lang) throw new Exception("Language not saved: " + lang);
                 await Capture("language-" + lang);
             }
+            await CheckBridge(Js, Until);
+            log.Add("Bridge failures, recovery, cancellation and single replies passed");
             using var fixture = new StreamReader(typeof(HubForm).Assembly.GetManifestResourceStream("GuidedSetup.js")!);
             await Js("window.guidedResult=null;window.captureServiceCheck=true;" + await fixture.ReadToEndAsync() +
                 ".then(x=>window.guidedResult=x, e=>window.guidedResult=String(e))");

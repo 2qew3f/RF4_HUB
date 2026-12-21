@@ -522,6 +522,7 @@ const translations = {
   "请求过大。": {"en":"Request too large.","fr":"Demande trop grande.","ru":"Запрос слишком большой.","native":true},
   "请求信息不完整。": {"en":"Incomplete request.","fr":"Demande incomplète.","ru":"Неполный запрос.","native":true},
   "请先等待当前任务完成。": {"en":"Wait for the current task.","fr":"Attendez la tâche actuelle.","ru":"Дождитесь текущей задачи.","native":true},
+  "资料库重载失败，已暂停写入。请修复 library.json 或恢复访问权限后重试。": {"en":"The library could not be reloaded. Writes are paused. Repair library.json or restore access, then retry.","fr":"Impossible de recharger la bibliothèque. Les écritures sont suspendues. Réparez library.json ou rétablissez les droits d’accès, puis réessayez.","ru":"Не удалось перечитать библиотеку. Запись приостановлена. Исправьте library.json или восстановите права доступа и повторите попытку.","native":true},
   "反馈摘要过长，请改用导出。": {"en":"Summary too long. Export instead.","fr":"Résumé trop long. Exportez plutôt.","ru":"Резюме слишком длинное. Экспорт вместо этого.","native":true},
   "请先预览诊断摘要。": {"en":"Preview the summary first.","fr":"Prévisualiser le résumé d'abord.","ru":"Сначала просмотрите резюме.","native":true},
   "请等待本环境的管理后台就绪，并确认控制中心的路径和区域。": {"en":"Wait for the admin panel and confirm path and region.","fr":"Attendez le panneau d'administration et confirmez le chemin et la région.","ru":"Дождитесь панели администратора и подтвердите путь и регион.","native":true},

@@ -13,11 +13,15 @@ internal sealed partial class Offline
         public Dictionary<string, string> Texts = new(StringComparer.Ordinal);
         public HashSet<string> Fail = new(StringComparer.Ordinal);
         public List<string> Requested = [];
+        public List<(string Url, HttpMethod Method)> Methods = [];
+        public Dictionary<string, HttpStatusCode> Status = [];
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             var url = request.RequestUri!.AbsoluteUri;
             Requested.Add(url);
+            Methods.Add((url, request.Method));
+            if (Status.TryGetValue(url, out var status)) return Task.FromResult(new HttpResponseMessage(status));
             if (Fail.Contains(url))
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
             if (Texts.TryGetValue(url, out var text))

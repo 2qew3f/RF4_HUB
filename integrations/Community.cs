@@ -36,18 +36,30 @@ public sealed partial class Vault
         token.CancelAfter(TimeSpan.FromSeconds(30));
         Exception? last = null;
         var official = Api + "/releases?per_page=100";
-        foreach (var url in GitHubSource.ApiUrls(State.Preferences.UpdateMirror, official, mirrorFirst:true))
+        var mirror = State.Preferences.UpdateMirror;
+        var latest = $"https://github.com/{Repo}/releases/latest/download/rf4ss-compatibility.json";
+        var feeds = GitHubSource.ApiUrls(mirror, official, mirrorFirst:true).Select(url => (Url: url, Asset: false));
+        if (!preview) feeds = feeds.Concat(GitHubSource.ApiUrls(mirror, latest, mirrorFirst:true).Select(url => (url, true)));
+        var tryingAssets = false;
+        foreach (var (url, asset) in feeds)
         {
+            // API rate limits and long runs of preview builds must not pin new
+            // installations to an old offline catalog. Never mask a digest conflict.
+            if (asset && !tryingAssets && last is not (HttpRequestException or IOException or OperationCanceledException)) break;
+            tryingAssets = asset;
             List<ServerRelease> known;
             try
             {
                 using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token.Token);
-                attempt.CancelAfter(TimeSpan.FromSeconds(8));
-                var bytes = await ServerFeed.GetByteArrayAsync(url, attempt.Token);
-                Require(bytes.Length < 6 << 20, "发布记录超过上限。");
-                using var doc = Contracts.Parse(bytes);
-                Require(doc.RootElement.ValueKind == JsonValueKind.Array, "无法读取社区发布版本。");
-                known = await ReadServerReleases(doc, preview, url != official, token.Token);
+                attempt.CancelAfter(TimeSpan.FromSeconds(asset ? 12 : 8));
+                if (asset) known = await LatestServerAssets(url, url == latest ? "" : mirror, attempt.Token);
+                else
+                {
+                    var bytes = await ReleaseMetadata(url, 6 << 20, attempt.Token);
+                    using var doc = Contracts.Parse(bytes);
+                    Require(doc.RootElement.ValueKind == JsonValueKind.Array, "无法读取社区发布版本。");
+                    known = await ReadServerReleases(doc, preview, url != official, token.Token);
+                }
             }
             catch (Exception e) when (!work.Token.IsCancellationRequested &&
                 e is HttpRequestException or OperationCanceledException or IOException or JsonException or
@@ -139,6 +151,7 @@ public sealed partial class Vault
             }
             var candidate = core != null ? core with { Standalone = standalone } : full! with { GameVersion = version };
             Require(old?.Manifest == null || old.Manifest == manifest, Contracts.Error);
+            Require(old?.Host == null || manifest != null, Contracts.Error);
             if (manifest != null)
             {
                 Require(manifest.Id != core?.AssetId && manifest.Id != full?.AssetId, Contracts.Error);
@@ -149,13 +162,14 @@ public sealed partial class Vault
                         State.Preferences.UpdateMirror, preferMirror);
                     host = Contracts.ReleaseHost(data.RootElement, candidate);
                 }
+                Require(old?.Host == null || old.Host == host, Contracts.Error);
                 candidate = candidate with { Host=host, Manifest=manifest };
             }
             known.Add(candidate);
             found = true;
         }
         // An empty mirror response must not make the offline seed look current.
-        Require(preview || found, "无法读取社区发布版本。");
+        if (!preview && !found) throw new HttpRequestException("No stable release on the first page.");
         return known;
     }
     public async Task<List<CommunityMod>> RefreshCommunity(Work work)

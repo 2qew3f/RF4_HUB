@@ -23,7 +23,8 @@ if (args is ["published-server-check", var catalogScratch])
     using var v = new Vault(scratch);
     var releases = await v.Releases(new());
     var latest = releases.First(r => Vault.ValidServerTag(r.Tag, false));
-    Require(v.State.StableCheckedAt != null && latest.AssetId > 0, "未获取正式版本。");
+    Require(v.State.StableCheckedAt != null && (latest.AssetId > 0 || latest.Host != null && latest.CoreCommit != null) &&
+        latest.Bytes > 0 && ServerResources.Digest(latest.Sha256), "未获取正式版本。");
     Console.WriteLine($"Latest stable {latest.Tag} · {latest.Name} · {latest.Bytes} bytes");
     return;
 }

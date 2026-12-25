@@ -1,11 +1,11 @@
-﻿{
+{
     "schemaVersion":  1,
     "platform":  "steam-win64",
     "gameVersion":  "4.0.25725",
     "appId":  "766570",
     "buildId":  "27652027",
     "depotId":  "766571",
-    "depotManifestId":  "",
+    "depotManifestId":  "7517550554706041765",
     "scope":  "key-files",
     "source":  "local-steam-client",
     "review":  "candidate",
